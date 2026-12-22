@@ -356,3 +356,186 @@ Machine was under heavy load, so times are loose; query counts are exact.
 
 I wrote 7 tests and removed one line from my own draft (a test that compared a value with itself). Nothing else
 deleted. The base-diff and perf harness lives only in the container's `/tmp` and is not committed.
+
+---
+
+# Round 3 (final), 22 Dec 2026
+
+Local only. Nothing pushed, nothing deployed, no dev or production touched. Code: branch tip `2099cd00` (20 commits over
+`origin/dev` `15dffc80`), plus my commits `dd0f8c4d` (round 3 tests) and this report. Site: `test_site`, built fresh
+the way CI builds one (new-site, erpnext, hrms, alvoraa_portal, alvoraa_goals, crm), schema from this tip, so the new
+tick column came from install, not from a hand migrate. I ran one test stream at a time.
+
+## Verdict: NOT READY. The CI gate was not completed, and I found one real gap in the new tick.
+
+**Bad news first.**
+
+1. **The full CI split was NOT run.** On this machine (Docker VM swap full, other sessions holding 2.7 GB) part 1 ran
+   106 of its 2,296 tests in 14 minutes. That is about 5 hours for one part, 30 hours for six. I stopped it, as you
+   said to. Part 1: **106 passed, 0 failed, then stopped by me. Parts 2, 3, 4, 5, 6: never started.** `hrms_test_site`
+   payment tests: not run. What I ran instead is the list below (913 tests, one red). That is a **substitute, not the
+   gate**. The gate needs a quieter machine or GitHub's runners.
+2. **D7 (new, P3, caused by this change):** with the tick OFF, a draft that carries lines can be submitted with a
+   lowered **Additional Salary record** and it pays **30,990.00 instead of 27,900.00** (3,090 too much). Reproduction
+   below. It needs a direct database edit of a submitted Additional Salary, so it is not a screen path. It exists
+   because "tick off" makes the submit check return first.
+
+## D7 reproduction (test `test_a_tampered_draft_cannot_ride_through_the_gap`, red on purpose)
+
+1. Tick ON. A slip for April, 27 days present and 3 absent, Basic 31,000: draft carries Absence 3,100 and the rest.
+2. Lower the amount on the live engine Additional Salary record with a direct database write (a submitted record
+   has no screen to change it).
+3. Switch the tick OFF on the rule set. Do not save the draft.
+4. Submit the draft. It submits; Net is 30,990.00. Right is 27,900.00.
+
+The other four tampers, same steps, are safe with the tick off: a lowered slip row amount (Frappe reprices it from the
+record), a deleted line row, Basic raised by hand, and an engine record cancelled (each refused or submitted at 27,900.00).
+With the tick still ON all tampers end safe (control test passes). **Fix, if the engineer wants one:** when the tick
+is off and a draft still carries engine lines, refuse the submit with "Save the slip again first". A legitimate untouched
+draft submitted in this gap pays the right Net (27,900.00; test passes), so nothing is lost by refusing.
+
+## Counts (ran it, `test_site`, one module per command, both batch summaries read)
+
+| Run | Tests | Result |
+|---|---|---|
+| CI part 1 | 106 of 2,296 | 0 failed, **stopped by me, not complete** |
+| CI parts 2 to 6 | 0 | **not run** |
+| `alvoraa_goals` | 50 | OK (2 skipped) |
+| ALV-752: engineer's `..._alv752` | 52 | OK |
+| ALV-752: my `_qa` | 23 (3+20) | OK |
+| ALV-752: my `_qa_round2` | 7 | OK |
+| ALV-752: my new `_qa_round3` | 9 | **8 OK, 1 red: D7** |
+| `test_double_deduction_column_alv752` | 22 | OK |
+| `test_salary_report` | 28 (24+4) | OK |
+| `test_pay_slip_marks_067` | 24 (22+2) | OK |
+| `test_leave_credit_rows_063` | 43 (19+24) | OK |
+| `test_payroll_month` / `test_payroll_rules` | 42 / 87 | OK |
+| `test_recovery_limit_181` | 77 (51+26) | OK |
+| `test_alv734_slip_submit_paid_days` / `test_held_slip_085` | 10 / 8 | OK |
+| `test_portal_security_010` | 50 (45+5) | OK (D1 stays closed) |
+| `test_payroll_flags` / `test_payroll_reprocess` | 16 / 12 | OK |
+| `test_org_label_469` / `test_leave_063_rules` / `test_day_marks` / `test_grooming_066` | 24 / 43 / 52 / 66 | OK |
+| `test_pay_screen_043`, `test_payslips_gate_043`, `test_payslips_payload_043`, `test_payslip_sharing_alv592` | 27 / 15 / 13 / 15 | OK |
+| `test_typed_punch_pay_alv492`, `test_leaver_report_089`, `test_salary_screen_051`, `test_salary_slip_history_487`, `test_advance_hr_payroll_095` | 16 / 47 / 5 / 9 / 21 | OK |
+| **Total of the substitute list** | **913** | **912 OK, 1 red (D7)** |
+
+Static checks (all steps in `ci.yml`'s static job, read again): all pass in the container. On the Mac two show FAIL
+(`check_scope_traps.py`: Python 3.9 cannot parse an hrms file; `check_event_refusals.sh --self-test`: BSD `date`); both
+pass in the container (OK / 5 of 5). Environment artefacts, not code. The new `check_no_demo_passwords.py --self-test`
+passes (10 must-fail, 12 must-pass).
+
+## Item 2: tick OFF is the base (my own proof, not the engineer's)
+
+**Ran it.** Real base file `git show 15dffc80:alvoraa_portal/alvoraa_portal/payroll_slip.py` loaded in memory as the hooks
+(validate, both submit hooks), next to the tip with the tick off. 14 month shapes (28, 30, 31 days; odd Basic; many small
+lines; every line plus leave credit; loss bigger than Basic; nobody present; joiner on last day; leaver on day one; leave
+credit bigger than leave; two held days with short hours; 11 AM with doubling) times 2 structures (plain, and PF at 12% of
+Basic) = **28 slips**. Compared: every earnings and deductions row (component, default amount, amount, flag,
+Additional-Salary link), Net, Gross, total deduction, payment, working and absent days, **every Additional Salary row for
+the employee**, every comment on the slip, then submitted both. **28 of 28 identical; 0 differ.**
+Control: the same harness with the tick ON shows 28 of 28 differ, so it can tell.
+The harness is a throwaway in the container, not committed.
+
+* Tick switched off with a draft that carries lines: the next save takes the lines back; Net unchanged; no engine record
+  live; Basic back to the days earned; the slip submits at the old Net. Test passes. Break (take-back branch removed):
+  fails with Net 24,800.00 vs 27,900.00.
+* A draft with lines SUBMITTED after the tick went off, no save between: untouched draft pays 27,900.00 (right). A
+  tampered one: see D7.
+
+## Item 3: round 2 fixes
+
+* **A line HR typed on a line component** (Absence 1,000): no block; both rows on the slip; Net = old pay less the 1,000
+  exactly once; submits. Break (engine counts foreign rows): fails.
+* **A real stock Leave Encashment record** (component "Leave Encashment", ref "Leave Encashment", 700): **the engineer's
+  test for this does not test it.** His test writes the record on the constant `CREDIT`, which is now "Leave Credit Pay"
+  after round 3(b), so it no longer uses the stock component. I wrote it against the real name, with the component flag
+  "depends on payment days" both 0 and 1 (DTC's) and the tick on and off: one row, 700 once, Net and amount the same on
+  and off, submits. Passes. **Not break-tested** (the invariant holds without any special code).
+* **Net-at-submit:** a draft saved on a plain structure, then the structure changes to one with PF at 12% of Basic:
+  refused at submit. Break (probe removed): submitted at 27,900.00 instead of 35,712.00. Caught.
+* **`LinesStuck`:** the take-back is made to fail; the save raises `LinesStuck`; the slip, Net and live engine lines
+  are as they were. Break (plain ValidationError): caught. **Not proven:** the savepoint rollback itself (my
+  failure is injected before any write, so there is nothing to roll back).
+
+## Item 4: recovery limit
+
+55% of pay earned recovered, over the 50% default. Four shapes (three absences; many absences; held and short-hours;
+a leave-credit month with credit larger than leave), each with the tick on and off: **state, percentage, total, gross and
+limit identical in all four, verdict "over" in all four.** Break (plain gross): "within" instead of "over", caught.
+Slip banner path only. **The Payroll Entry line:** the engineer's test covers it (51+26 OK) and I did not write my
+own. Labelled that way.
+
+## Item 5: `test_slip_notes_186`
+
+On a fresh CI-style site, `test_ac32_the_live_room_of_an_employee_advance_is_unchanged` **errors** ("Choose a reason from
+the list", from `fixtures_095.advance` through `advance_loans.check_reason`) when the module is run alone: 46 tests, 1 error;
+the other 12 pass. In round 2 it passed inside part 6 on a fresh site. So **it depends on what ran before it** (the
+advance reason list is set up by an earlier module). None of `advance_loans.py`, `fixtures_095.py` or `test_slip_notes_186.py`
+is in this branch's diff. **Not caused by this change (inference from the file list); on `origin/dev` I did not run it**
+(cannot swap worktree files). It is an order-dependent test.
+
+## Item 6: what a person sees (ran it, sample people, rendered from `test_site`)
+
+Saved under `screens/`: `print_tick_on.png/.pdf/.html`, `print_tick_off.*` (standard print format, rendered by Chrome
+from the site's HTML; **the site's stylesheet is not loaded, so it is plain, not the styled page**),
+`desk_slip_tick_on.txt/off.txt`, `portal_payload_tick_on.json/off.json`, `report_tick_on.txt/off.txt`.
+**Not done:** no browser session on the Desk or the portal (no port from the container to this Mac), so the Desk form,
+the portal payslip screen and the report grid are **not screenshots**: they are the exact rows and figures each screen
+reads, plus the portal code (`portal.js`, `next-pay.js`) read for how they are drawn. The print format is the only real
+rendering.
+
+Sample month: 30 days; 3 absent, 2 held, short hours, 11 AM, two doubled days, a leave credit.
+
+| | Tick on | Tick off |
+|---|---|---|
+| Earnings | L067 Basic 31,000.00; Leave Credit Pay 3,100.00 | Basic 24,800.00 |
+| Deductions | Absence 3,099.99; Short Hours 2,066.67; Late Window 516.67; Double Deduction 1,550.00; Held Days (Not Paid Yet) 2,066.67 | none |
+| Gross / Total deduction / **Net** | 34,100.00 / 9,300.00 / **24,800.00** | 24,800.00 / 0 / **24,800.00** |
+| Days on the slip | Working 30, Absent 3, Payment Days 24 | same |
+
+* **Held Days (Not Paid Yet) 2,066.67** reads as a deduction in the Deductions list, with a "Why?" button. The word "Not
+  Paid Yet" helps; the slip comment (HR only) says it is neither paid nor deducted until supplied. The portal's own
+  "Held days, not paid" banner with the dates (slice 085) still shows. **An employee will likely read the line as money
+  taken, not as money waiting.** Judgement, not tested.
+* **Double Deduction 1,550.00**: a bare amount. The "Why?" sheet says only "Worked out from your attendance this month.
+  Ask HR for the day-by-day workings." It does not say a day counted twice. **Days Not On Payroll**: for a joiner or leaver,
+  Basic is whole and this deducts the days outside employment; I did not render that shape (label only).
+* **"Payment Days 24" / "Paid days 24" beside Basic 31,000.00 does read confusingly.** The old slip showed Basic 24,800 for
+  24 days. Now the number says 24 and the Basic says the whole month. The portal shows "Working days 30, Paid days 24"
+  above Basic 31,000. Net is right, but nothing on the slip explains the difference.
+* **Gross Pay changes.** Gross is now 34,100.00 (whole Basic plus the Leave Credit Pay earning) where it was 24,800.00.
+  Anything that reads gross (statutory contributions, tax, loans) sees a different figure. The recovery limit was fixed
+  for this; I did not check other readers of `gross_pay`. **Not checked.**
+* **Report:** tick on: Absence 3,100.00, Short hours 2,066.67, Held 2,066.67, Leave credit pay 3,100.00, Basic shown
+  31,000.00, Net 24,800.00. Tick off: those columns and "Basic shown" are blank; 11 AM (516.67) and Double deduction
+  (1,550.00) stay filled; Net the same. **Report Absence 3,100.00 vs slip Absence 3,099.99** (the paise are put on the
+  largest line): P4, 1 paisa.
+
+## Item 7: submit cost for 30 slips (ran it, same container, slips submitted one by one, **not through a real Payroll Entry**)
+
+| | Save 30 | Submit 30 |
+|---|---|---|
+| Tick off | 2.8 to 3.1 s, 1,853 queries (62 a slip) | 2.7 to 3.2 s, 1,832 queries (61 a slip) |
+| Tick on | 4.7 to 5.5 s, 2,696 to 3,227 queries (90 to 108 a slip) | 4.1 to 4.7 s, 2,221 to 2,299 queries (74 to 77 a slip) |
+
+Net the same in every run (27,900.00). Tick on costs about 13 to 16 more queries a slip at submit and about 1.4 times the
+time. Machine under load, so seconds are loose; query counts are exact. For 534 slips that is about 8,000 more
+queries (inference).
+
+## Break-tests (each in memory, repo untouched)
+
+Take-back off, foreign lines counted, net probe off, `LinesStuck` plain, recovery plain gross: **5 of 5 caught**, control
+(no break) passes. D7's red test is the only red.
+
+## Not run / not checked
+
+* **CI parts 2 to 6, rest of part 1, hrms_test_site payment tests: not run.** The gate is open.
+* Desk form, portal payslip screen and report grid as real screens; the Desk and portal were not driven in a browser.
+* Other readers of `gross_pay`; the Payroll Entry recovery line by my own test; a real Payroll Entry submit of 30 slips.
+* A joiner/leaver slip's "Days Not On Payroll" as the employee sees it.
+* Counsel review (answer 8).
+
+## Subtract pass
+
+Nine tests written; none removed. One loop turned into `subTest` so the five tampers all report. The base-diff, perf and
+render scripts live in the container only.

@@ -1,0 +1,16 @@
+{
+ "total_working_days": 30.0,
+ "payment_days": 24.0,
+ "leave_without_pay": 0.0,
+ "absent_days": 3.0,
+ "gross_pay": 24800.0,
+ "total_deduction": 0.0,
+ "net_pay": 24800.0,
+ "earnings": [
+  {
+   "component": "L067 Basic",
+   "amount": 24800.0
+  }
+ ],
+ "deductions": []
+}

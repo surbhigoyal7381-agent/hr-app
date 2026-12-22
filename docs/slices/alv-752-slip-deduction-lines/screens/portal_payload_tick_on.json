@@ -1,0 +1,47 @@
+{
+ "total_working_days": 30.0,
+ "payment_days": 24.0,
+ "leave_without_pay": 0.0,
+ "absent_days": 3.0,
+ "gross_pay": 34100.0,
+ "total_deduction": 9300.0,
+ "net_pay": 24800.0,
+ "earnings": [
+  {
+   "component": "L067 Basic",
+   "amount": 31000.0
+  },
+  {
+   "component": "Leave Credit Pay",
+   "amount": 3100.0,
+   "additional_salary": "HR-ADS-26-12-00301"
+  }
+ ],
+ "deductions": [
+  {
+   "component": "Absence",
+   "amount": 3099.99,
+   "additional_salary": "HR-ADS-26-12-00296"
+  },
+  {
+   "component": "Short Hours Deduction",
+   "amount": 2066.67,
+   "additional_salary": "HR-ADS-26-12-00297"
+  },
+  {
+   "component": "Late Window Deduction",
+   "amount": 516.67,
+   "additional_salary": "HR-ADS-26-12-00298"
+  },
+  {
+   "component": "Double Deduction",
+   "amount": 1550.0,
+   "additional_salary": "HR-ADS-26-12-00299"
+  },
+  {
+   "component": "Held Days (Not Paid Yet)",
+   "amount": 2066.67,
+   "additional_salary": "HR-ADS-26-12-00300"
+  }
+ ]
+}

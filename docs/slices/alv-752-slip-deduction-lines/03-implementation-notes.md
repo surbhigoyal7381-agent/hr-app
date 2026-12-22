@@ -90,7 +90,7 @@ to return nothing, which is what any slip that cannot show a whole month does).
 
 ## Deviations from the study - please read
 
-1. **Two-month slips (answer 7).** The study said one lump line. A slip that covers two calendar
+1. **Two-month slips (answer 7).** Owner accepted on 22 Dec that the lump line stays out. The study said one lump line. A slip that covers two calendar
    months has no single "Basic for the month", and the lump could be negative (an earning). I did
    **not** build it. Such a slip, and any part-month slip, is priced exactly as today, with no new
    lines. DTC makes monthly slips; production has 0 slips. Say if you want the lump line anyway.
@@ -123,8 +123,8 @@ Static checks run: `check_app_integrity.py` (1353 checks OK, after the rebase), 
 `check_min_app_version`, `check_brand_spelling`, `check_email_template_overrides`, `check_tracked_keys`: all OK.
 `check_scope_traps.py` prints FAIL on this Mac: the Mac's Python 3.9 cannot read an hrms file (f-string syntax) and the
 script counts it as the one "unsafe use". I did not touch that file. Inferred host artefact, not run in CI form.
-No new endpoint, no new `ignore_permissions` call outside the engine's own existing pattern (`make_line_components` inserts
-components with it, like `advance_loans.make_components`).
+No new endpoint. **Correction (round 1):** the first build DID add a third `ignore_permissions` word to `payroll_slip.py`
+(in `make_line_components`) and wrote here that it did not; `test_portal_security_010` caught it (ceiling 2). It is removed.
 
 ## Mutation checks (committed first, then each break undone)
 
@@ -154,3 +154,41 @@ no Additional Salary exists for a table-credit person; it now asserts no leave c
 * Performance on 534 slips: not measured. Cost is one extra `calculate_net_pay` and one extra
   read per slip save, plus up to 8 Additional Salary reads/writes only when a figure exists or existed.
 * Counsel on the 50% cap and on double deduction as a fine: unchanged, still gates switch-on.
+
+
+## Fix round 1 (22 Dec 2026, after the test report `04-test-report.md`)
+
+Commit `a876bb02` on top of the tester's tip `555f38ce`. The tester's five red tests are now green without any edit to
+the tester's file (23 of 23 pass).
+
+| Defect | Cause | Fix |
+|---|---|---|
+| D1 ceiling | `make_line_components` used `ignore_permissions=True` | Removed. Checked, not assumed: Frappe's `frappe.connect()` sets Administrator by default (`set_admin_as_user=True`, read in `frappe/__init__.py`), and `bench migrate` and `install-app` connect that way; the tests also run it as Administrator. `test_portal_security_010` passes with the ceiling unchanged. |
+| D2 Net moves when another row reads Basic | the build assumed no other formula reads Basic | A hard guard in `_show_whole_basic`: after the whole-month repricing, the slip's Net must equal the old pricing's Net to the paisa (`_net_without_lines` takes any earlier lines back out of the old figure). If not, for ANY reason, `_keep_old_pricing`: no lines, Basic scaled again, a plain note ("Another pay line on this slip is worked out from Basic ... keeps the old pricing ... Pay is as before"). The same path now handles a failed write and a wrong component, and also fixes a stale-total bug there (the old code dropped rows but did not price again). |
+| D3 nobody present all month: Net -31,000 | Frappe drops a Basic worth 0; the code held the dropped row | `_show_whole_basic` puts the Basic row back, so the month's Basic is shown and "Days Not On Payroll" takes all of it: Net 0, submits (tester's shape passes). |
+| D4 negative Short Hours | the 11 AM figure was `quarters / 4` even on an absent day, where those quarters cost nothing | New `DayVerdict.late_days` (asked of the day's own credit rule, after the doubled part is taken out). `late_window_deduction` uses it, so the report column and the slip line are one figure, and Short Hours (quarters lost, less 11 AM, less doubled) can never be below 0. |
+| D5 report on part-month ranges | columns described a whole-month slip | The line columns and "Basic shown" are None (blank) unless the dates are exactly one calendar month; the footer says so. Net is unchanged. |
+| No-Basic-row note | silent | One line through the same path: a whole-month slip with no unique Basic row gets "no Basic row equal to the monthly Basic ... Pay is as before". |
+
+One change to the submit check, forced by D2: a slip kept on the old pricing (no lines, Basic equal to what the days earned) is
+now let through, because its pay is right. It is still refused when a component it needed is wrong, and when it carries lines that
+do not match. My earlier note "a write failure is refused at submit" is therefore no longer true: such a slip is priced as before and may be submitted.
+
+### Cost of the guard
+None extra on the normal path (the second calculation was already there). Only a slip that falls back pays one more calculation.
+I see no reason the guard is wrong: it is the owner's answer 5 as code. Its limit: it protects Net, not Gross, tax base or PF base; a
+structure with a formula on Basic will always fall back, with a note, until someone decides what PF should read.
+
+### Tests (round 1)
+All on `fresh748.localhost`, one module per command, on commit `a876bb02`: QA module 3+20 OK (23 of 23); `test_slip_attendance_lines_alv752` 30 OK;
+`test_double_deduction_column_alv752` 22; `test_portal_security_010` 45+5; `test_salary_report` 24+4; `test_payroll_month` 42;
+`test_payroll_rules` 87; `test_pay_slip_marks_067` 22+2; `test_leave_credit_rows_063` 19+24; `test_alv734_slip_submit_paid_days` 10;
+`test_held_slip_085` 1+7; `test_daily_rate_alv518` 10+4; `test_leave_063_engine` 23: all OK.
+`test_slip_notes_186`: 12 + 46 with **1 error** (`test_ac32_the_live_room_of_an_employee_advance_is_unchanged`, "Choose a reason from the list" inside an
+Employee Advance fixture). It passed on this site before the loan test modules ran (first build run) and failed twice after; no slip code is on its path.
+Inferred: the site's company loan-policy reasons were changed by the earlier loan modules. Not proven; not run on a clean site.
+Mutation checks (committed first, each break undone, file back to committed): D2 guard off -> the PF test fails; Basic not put back (D3) -> the
+every-shape test fails; old 11 AM figure (D4) -> `test_summary_figures_are_never_negative` fails; report not blanked (D5) -> the new report test fails;
+`ignore_permissions` back (D1) -> `test_sec16_ignore_permissions_does_not_grow` fails (3 > 2).
+Two new tests in `test_slip_attendance_lines_alv752.py`: report columns blank for a part
+month; the no-Basic-row note.

@@ -93,4 +93,4 @@ class Note197(Base197):
 		self.assertIn(p, message)
 		self.assertIn(self.kit.company, message)
 		self.assertNotIn("Zorbaz", title + message)
-		self.assertTrue(log.call_args.kwargs["defer_insert"], "the row must survive the rollback")
+		self.assertTrue(log.call_args.kwargs.get("defer_insert"), "the row must survive the rollback")

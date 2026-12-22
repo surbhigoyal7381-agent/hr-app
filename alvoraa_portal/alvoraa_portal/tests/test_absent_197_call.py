@@ -243,10 +243,10 @@ class MarkLeftCall197(Base197):
 		p = self.listed("Anil")
 		real = frappe.db.get_value
 
-		def get_value(doctype, name=None, fieldname=None, *a, **k):
-			if doctype == "Employee" and fieldname == ["status", "relieving_date"]:
+		def get_value(*a, **k):
+			if a[:1] == ("Employee",) and (a[2] if len(a) > 2 else k.get("fieldname")) == ["status", "relieving_date"]:
 				return frappe._dict(status="Active", relieving_date=None)
-			return real(doctype, name, fieldname, *a, **k)
+			return real(*a, **k)
 
 		frappe.db.savepoint("t197")
 		with mock.patch.object(frappe.db, "get_value", side_effect=get_value):

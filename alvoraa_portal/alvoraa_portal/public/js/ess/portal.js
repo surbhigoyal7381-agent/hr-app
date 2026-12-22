@@ -6930,7 +6930,8 @@ window.acPfLoad = async function (date) {
 };
 
 /* How many times this day asks for: a held day misses one scan, a short day two. */
-function pfxNeeds(d) { return d.short_day && !d.held ? 2 : 1; }
+/* ALV-770: a day with no scan at all takes two as well: when you came in, when you left. */
+function pfxNeeds(d) { return (d.short_day && !d.held) || d.no_punch ? 2 : 1; }
 function pfxScans(d) {
   return (d.punches || []).filter(function (p) { return p.counted && !p.aside; })
     .sort(function (a, b) { return pfM(a) - pfM(b); });
@@ -6993,7 +6994,7 @@ function pfxVerdict(d, st, who) {
     if (near !== null) return {text: ptFmt(near) + " is " + (who ? who + "\u2019s" : "your") + " machine scan already. Pick the time that is missing.", bad: true, ok: false};
   }
   if (ts.length === 2 && Math.abs(ts[0] - ts[1]) < 5) {
-    return {text: "The two times are the same. Pick when you came back, and when you left.", bad: true, ok: false};
+    return {text: d.no_punch ? "The two times are the same. Pick when you came in, and when you left." : "The two times are the same. Pick when you came back, and when you left.", bad: true, ok: false};
   }
   var rows = pfxRows(d, ts), txt = [];
   if (who) {
@@ -7099,7 +7100,7 @@ function acPfPaint() {
      A Held day whose scans already pair - a punch typed in later, or a machine punch after midnight - is
      neither, and offering the button here walked people into a refusal they could do nothing about. */
   var odd = pfxScans(d).length % 2 === 1;
-  var canAdd = !locked && !waiting && (odd || d.short_day) && !(r && r.state === "approved" && r.time_2);
+  var canAdd = !locked && !waiting && (odd || d.short_day || d.no_punch) && !(r && r.state === "approved" && r.time_2);
   /* one status line */
   if (locked) {
     html += '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This day cannot be fixed here</span></div>'
@@ -7131,7 +7132,7 @@ function acPfPaint() {
       + (r.hr_note ? '<p class="pfx-sub">Reason from HR: ' + gpEsc(r.hr_note) + "</p>" : "");
   } else if (d.held) {
     html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>Held &middot; not paid yet</span></div>';
-  } else if (d.short_day || odd) {
+  } else if (d.short_day || odd || d.no_punch) {
     /* The pill in the panel head says "Short day" (or the message says a scan is missing); no Frappe status beside it. */
   } else {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + "</span></div>"
@@ -7148,6 +7149,9 @@ function acPfPaint() {
     html += odd
       ? '<p class="pfx-msg">One scan is missing.' + (scans.length > 1
           ? '<br><span class="pfx-quiet">It can be at the start of the day, or in the middle, for example when you came back from lunch.</span>' : "") + "</p>"
+      : d.no_punch
+      ? '<p class="pfx-msg">There are no scans on this day.' + (d.shift ? " Your shift is " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) + "." : "")
+        + '<br><span class="pfx-quiet">Did you work? Add when you came in and when you left.</span></p>'
       : '<p class="pfx-msg">Your day is short: you worked <b>' + Math.floor(worked / 60) + "h" + (worked % 60 ? " " + (worked % 60) + "m" : "") + "</b>."
         + (d.shift ? " Your shift is " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) + "." : "")
         + '<br><span class="pfx-quiet">Did you come back after a break and leave without scanning? Add both times.</span></p>';
@@ -7171,7 +7175,7 @@ function acPfPaint() {
       + (r && r.state === "declined" && r.level ? gpEsc(drT("Raise again")) : "Add missing time") + "</button>";
   } else if (fixing) {
     var v = pfxVerdict(d, acPf, acPf.who), two = pfxNeeds(d) === 2;
-    html += (two ? '<p class="pfx-q first">When did you come back?</p>' + pfxPicker("") + '<p class="pfx-q">When did you leave?</p>' + pfxPicker("2")
+    html += (two ? '<p class="pfx-q first">' + (d.no_punch ? "When did you come in?" : "When did you come back?") + "</p>" + pfxPicker("") + '<p class="pfx-q">When did you leave?</p>' + pfxPicker("2")
                  : '<p class="pfx-q first">Missing time</p>' + pfxPicker(""))
       + '<div id="pfx-says" class="pfx-says2' + (v.bad ? " bad" : "") + (v.text ? "" : " empty") + '" role="' + (v.bad ? "alert" : "status") + '" aria-live="polite">' + v.text + "</div>"
       + '<p class="pfx-q">Why?</p><div class="pfx-why">'
@@ -7199,7 +7203,7 @@ function acPfPaint() {
     html += '<p class="pfx-sub">' + (scans.length
       ? whose + " scans on this day already go in and out, so there is no missing time to add. The day is still held. Ask HR to look at it."
       : "There are no scans on this day, so there is no missing time to add. Ask HR to look at it.") + "</p>";
-  } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
+  } else if (!locked && !waiting && !d.held && !d.short_day && !d.no_punch && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
   el.innerHTML = html;

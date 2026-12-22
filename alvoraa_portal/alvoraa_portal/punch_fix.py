@@ -511,6 +511,8 @@ def validate(doc, method=None):
 	_own_the_confirm_fields(doc, before)
 	if not doc.docstatus and doc.get(SECOND) not in (None, "") and not held_day._has_time(doc):
 		frappe.throw(_("A second time needs a first time. Add the first time too."))
+	if doc.is_new() and not doc.docstatus and frappe.session.user == frappe.db.get_value("Employee", doc.employee, "user_id"):
+		refuse_no_time_on_no_punch_day(doc, "filing")
 	if doc.docstatus or not is_punch_fix(doc):
 		return
 
@@ -578,13 +580,17 @@ def _keep_to_what_can_be_added(doc, row, types, aside):
 	if len(types) == 1 and doc.get("alvoraa_replaces"):
 		return
 	logs = counted(doc.employee, doc.from_date, aside)
+	# ALV-770: a day with no punch at all takes two times, when you came in and when you left.
+	empty = not logs and can_be_short(row)
+	if empty and len(types) == 1:
+		frappe.throw(_("This day has no punches, so it needs two times: when you came in and when you left."))
 	if (len(logs) + len(types)) % 2:
 		frappe.throw(_("That would leave a scan missing on this day. A day with one scan missing takes one "
 		               "time. A short day takes two: when you came back and when you left."))
 	if len(types) == 1:
 		return
-	if not can_be_short(row) or not short_day(
-			[_mins(x.time, doc.from_date) for x in logs], _shift_minutes(row.shift, doc.from_date)):
+	if not empty and (not can_be_short(row) or not short_day(
+			[_mins(x.time, doc.from_date) for x in logs], _shift_minutes(row.shift, doc.from_date))):
 		frappe.throw(_("Two times can be added only to a short day: one worked at least {0} hours under "
 		               "its shift. This day is not one. Add one time, or ask HR.").format(SHORT_DAY_MINUTES // 60))
 	start, end = shift_window(row.shift, doc.from_date)
@@ -884,6 +890,8 @@ def day_sheet(date):
 	out["short_day"] = bool(
 		can_be_short(row) and short_day(
 			[_mins(p.time, date) for p in every if p.name in counting], _shift_minutes(row.shift, date)))
+	# ALV-770: a day with no counted scan takes two times (came in, left), whatever its status.
+	out["no_punch"] = bool(can_be_short(row) and not counting)
 	out["punches"] = [{"name": p.name, "time": _hhmm(p.time), "m": _mins(p.time, date), "log_type": p.log_type,
 	                   "source": _source(p),
 	                   "added": bool(p.get(ADDED)), "aside": bool(p.get(ASIDE)),
@@ -1102,9 +1110,43 @@ def card(row, ctx=None):
 
 # ── approving ────────────────────────────────────────────────────────────────
 
+# ALV-770 (owner, 22 Dec 2026): "person should state their time". These four reasons are work away from the punch
+# clock for the whole day, so a day with no punches is right for them. Every other reason on a no-punch day is a
+# missed punch and carries the times.
+AWAY_REASONS = ("Work From Home", "On Duty", "Field Work", "Training")
+
+
+def _no_time_on_no_punch_day(doc):
+	"""True for a one-day, whole-day request with no time, no set-aside and a reason that is not work away,
+	on a day marked Absent that has no counted punch."""
+	if is_punch_fix(doc) or cint(doc.get("half_day")) or doc.reason in AWAY_REASONS \
+			or str(doc.from_date) != str(doc.to_date):
+		return False
+	row = day_row(doc.employee, doc.from_date)
+	return bool(row and row.status == "Absent" and not counted(doc.employee, doc.from_date))
+
+
+def refuse_no_time_on_no_punch_day(doc, at):
+	"""`at` is "filing" (said to the employee) or "approval" (said to HR). Slice 096's manager status fix, a
+	request filed for somebody else with one of its six reasons, is left exactly as it was."""
+	if at == "approval" and doc.reason in held_day.RANGE_REASONS \
+			and _filed_for_someone_else(doc.owner, doc.employee):
+		return
+	if not _no_time_on_no_punch_day(doc):
+		return
+	if at == "filing":
+		frappe.throw(_("This day has no punches, so HR needs the times. Open the day, press Add missing time and "
+		               "enter when you came in and when you left. For work away from the office, choose On Duty, "
+		               "Work From Home, Field Work or Training."))
+	frappe.throw(_("This request has no times and the day has no punches, so approving it would leave the day "
+	               "held with no hours. Decline it and ask the employee to open the day, press Add missing time "
+	               "and enter when they came in and left. Then approve that request."))
+
+
 def before_submit(doc, method=None):
 	"""One door (SEC-1) and HR in scope (SEC-3). The own-day and raiser rules are the
 	two hooks listed before this one."""
+	refuse_no_time_on_no_punch_day(doc, "approval")
 	if not is_punch_fix(doc):
 		return
 	if not doc.flags.get("punch_fix_decided"):

@@ -1,0 +1,174 @@
+"""ALV-770 (slice 203): a day with no punch takes two times from the person, and a missed-punch request
+with no time can no longer be approved into a Held, 0-hour day.
+
+Fixture shift 09:00-18:00 from the 085 tests. The day is marked Absent with no punch at all, as the
+auto-marking leaves it. Every refusal has a control beside it showing the same act works where it should.
+"""
+
+import json
+
+import frappe
+
+from alvoraa_portal import attendance_correction as ac
+from alvoraa_portal import held_day, punch_fix
+from alvoraa_portal.tests import test_punch_fix_087 as base
+
+REQUEST = "Attendance Request"
+
+FILING = ("This day has no punches, so HR needs the times. Open the day, press Add missing time and "
+          "enter when you came in and when you left. For work away from the office, choose On Duty, "
+          "Work From Home, Field Work or Training.")
+APPROVAL = ("This request has no times and the day has no punches, so approving it would leave the day "
+            "held with no hours. Decline it and ask the employee to open the day, press Add missing time "
+            "and enter when they came in and left. Then approve that request.")
+
+
+def setUpModule():
+	base.setUpModule()
+
+
+class NoPunchDay(base.PunchFixCase):
+	def absent_day(self):
+		"""Marked Absent by the auto-marking: no punch, no in time, made by Administrator."""
+		return self.day_of([], status="Absent", in_time=False)
+
+	def send_as_employee(self, time, note="I worked but did not scan"):
+		frappe.set_user(self.emp_user)
+		try:
+			return punch_fix.send(self.day, time, None, note)
+		finally:
+			frappe.set_user("Administrator")
+
+	def raise_as_employee(self, reason, explanation="Mispunch"):
+		frappe.set_user(self.emp_user)
+		try:
+			return ac.raise_correction(self.day, reason=reason, explanation=explanation)
+		finally:
+			frappe.set_user("Administrator")
+
+	def old_request(self, reason="Other", explanation="Mispunch", by="Administrator"):
+		"""A no-time request that already exists, as the DTC one did. Raised by `by`, so it is not the employee's own."""
+		frappe.set_user(by)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day,
+			                      "to_date": self.day, "reason": reason, "explanation": explanation,
+			                      "alvoraa_review_status": "Waiting"})
+			doc.insert(ignore_permissions=True)
+			return doc.name
+		finally:
+			frappe.set_user("Administrator")
+
+	def rule_set(self):
+		rs = frappe.get_doc({"doctype": "Alvoraa Payroll Rule Set", "company": self.h.company, "enabled": 1,
+		                     "grace_minutes": 6, "free_reds_per_month": 2, "special_day_multiplier": 2,
+		                     "leave_threshold_days": 15, "accrual_month_days": 30,
+		                     "slabs": [{"percent_from": 0, "percent_to": 50, "quarters_off": 2, "raises_red": 0},
+		                               {"percent_from": 50, "percent_to": 90, "quarters_off": 1, "raises_red": 0},
+		                               {"percent_from": 90, "percent_to": 98.9, "quarters_off": 0, "raises_red": 1},
+		                               {"percent_from": 98.9, "percent_to": 100, "quarters_off": 0, "raises_red": 0}],
+		                     "mark_rates": [{"grade": "Junior", "amount_per_mark": 100}]})
+		rs.flags.ignore_permissions = True
+		rs.insert()
+		frappe.clear_document_cache("Alvoraa Payroll Rule Set", rs.name)
+		return rs
+
+	# ── (a) two times on a no-punch day ────────────────────────────────────
+	def test_two_times_on_a_no_punch_day_end_present_with_those_times_and_a_fresh_verdict(self):
+		from alvoraa_portal.payroll_rules_apply import _punches, evaluate_attendance
+		self.rule_set()
+		att, _n = self.absent_day()
+		evaluate_attendance(att)
+		self.assertIn("Marked absent with no punches", frappe.db.get_value("Attendance", att, "alvoraa_rules_why"),
+		              "control: the stored verdict starts as the old one")
+		out = self.send_as_employee(json.dumps(["09:05", "18:00"]))
+		doc = frappe.get_doc(REQUEST, out["name"])
+		self.assertEqual((str(doc.alvoraa_missing_time)[:5], str(doc.get(punch_fix.SECOND))[:5]), ("09:05", "18:00"))
+		self.decide(doc.name)
+		added = [(str(c.time)[11:16], c.log_type) for c in self.added(doc.name)]
+		self.assertEqual(sorted(added), [("09:05", "IN"), ("18:00", "OUT")])
+		day = frappe.db.get_value("Attendance", att, ["status", "working_hours", "in_time", "out_time", "alvoraa_held",
+		                                              "alvoraa_rules_why", "alvoraa_greens", "alvoraa_special_day_doubled"],
+		                          as_dict=True)
+		self.assertEqual(day.status, "Present")
+		self.assertGreater(float(day.working_hours), 8.5)
+		self.assertEqual((str(day.in_time)[11:16], str(day.out_time)[11:16]), ("09:05", "18:00"))
+		self.assertEqual(day.alvoraa_held, 0)
+		self.assertNotIn("no punches", day.alvoraa_rules_why)
+		# typed at both ends, so it earns no green and no special-day doubling, as a typed punch does today (ALV-492)
+		self.assertEqual(_punches(self.emp, self.day)[4:6], (True, True))
+		self.assertEqual((day.alvoraa_greens, day.alvoraa_special_day_doubled), (0, 0))
+
+	def test_one_time_on_a_no_punch_day_is_still_refused_with_its_own_words(self):
+		self.absent_day()
+		self.refused(lambda: self.send_as_employee("09:05"),
+		             "This day has no punches, so it needs two times: when you came in and when you left.")
+
+	def test_two_times_are_still_refused_on_a_full_day_that_has_punches(self):
+		"""Control: the short-day rule is unchanged for a day that has scans."""
+		self.day_of([("09:00", "IN"), ("17:30", "OUT")], status="Present")
+		self.refused(lambda: self.send_as_employee(["13:00", "14:00"]), "Two times can be added only to a short day")
+
+	def test_the_day_sheet_says_a_no_punch_day_takes_two_times_and_a_day_with_scans_does_not(self):
+		self.absent_day()
+		frappe.set_user(self.emp_user)
+		try:
+			self.assertTrue(punch_fix.day_sheet(self.day)["no_punch"])
+		finally:
+			frappe.set_user("Administrator")
+		frappe.db.delete("Attendance", {"employee": self.emp, "attendance_date": self.day})
+		self.day_of([("09:00", "IN"), ("17:30", "OUT")], status="Present")
+		frappe.set_user(self.emp_user)
+		try:
+			self.assertFalse(punch_fix.day_sheet(self.day)["no_punch"])
+		finally:
+			frappe.set_user("Administrator")
+
+	# ── (c) a missed-punch request with no time ────────────────────────────
+	def test_a_no_time_missed_punch_is_refused_at_the_employees_own_door_in_exact_words(self):
+		self.absent_day()
+		for reason in ("Missed Punch Both Ways", "Forgot to Punch In", "Marked Absent by Mistake", "Other"):
+			self.assertIn(FILING, self.refused(lambda: self.raise_as_employee(reason)), reason)
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}), "nothing was created")
+
+	def test_a_no_time_missed_punch_with_the_same_words_is_refused_at_approval(self):
+		self.absent_day()
+		name = self.old_request()
+		self.assertIn(APPROVAL, self.refused(lambda: self.decide(name)))
+		self.assertEqual(frappe.db.get_value("Attendance", {"employee": self.emp, "attendance_date": self.day}, "status"),
+		                 "Absent")
+
+	def test_work_away_from_the_office_with_no_time_still_files_and_is_approved(self):
+		for reason in ("On Duty", "Work From Home"):
+			frappe.db.delete(REQUEST, {"employee": self.emp})
+			frappe.db.delete("Attendance", {"employee": self.emp, "attendance_date": self.day})
+			self.absent_day()
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 0, update_modified=False)
+			out = self.raise_as_employee(reason, "Visiting a client")
+			self.decide(out["name"])
+			self.assertEqual(frappe.db.get_value("Attendance", {"employee": self.emp, "attendance_date": self.day}, "status"),
+			                 "Work From Home" if reason == "Work From Home" else "Present", reason)
+
+	def test_a_request_somebody_else_filed_with_a_slice_096_reason_is_approved_as_before(self):
+		"""The manager status fix (slice 096) is left exactly as it was: filed by somebody else, one of the six reasons."""
+		self.absent_day()
+		name = self.old_request(reason="Missed Punch Both Ways", explanation="Manager vouches")
+		self.decide(name)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "docstatus"), 1)
+		# control: the same request with a reason outside the six is refused
+		frappe.db.delete(REQUEST, {"name": name})
+		other = self.old_request(reason="Other")
+		self.refused(lambda: self.decide(other), "approving it would leave the day held with no hours")
+
+	def test_a_half_day_request_is_not_refused(self):
+		"""Control: only a whole-day no-time request is held to the rule."""
+		self.absent_day()
+		doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+		                      "reason": "Other", "explanation": "Half day", "half_day": 1, "half_day_date": self.day,
+		                      "alvoraa_review_status": "Waiting"})
+		self.assertFalse(punch_fix._no_time_on_no_punch_day(doc))
+
+	def test_the_raiser_still_cannot_approve_their_own_request(self):
+		self.absent_day()
+		out = self.send_as_employee(["09:05", "18:00"])
+		self.refused(lambda: self.decide(out["name"], by=self.emp_user))
+		self.assertEqual(frappe.db.get_value(REQUEST, out["name"], "docstatus"), 0)

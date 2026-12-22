@@ -614,7 +614,7 @@ def after_migrate():
 				"label": LABELS[F_MY_HR],
 				"default": "0",
 				"insert_after": F_PASSWORD,
-				"description": "Adds a My HR button to the app. It signs the worker in to the portal for 1 hour on this phone, after the phone's own lock. Off until you turn it on; turn it off any time and the next tap is refused. No reason is needed.",
+				"description": "Adds a My HR tab to the app. It signs the worker in to the portal for 1 hour on this phone, after the phone's own lock. Off until you turn it on. Turning it off stops new openings within about a minute; an hour already open runs to its end or until the worker signs out. No reason is needed.",
 			},
 			{
 				"fieldname": F_REASON,

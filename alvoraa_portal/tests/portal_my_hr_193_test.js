@@ -21,7 +21,10 @@ function load(userAgent, search) {
   const status = {employee: {name: "E1", employee_name: "Rahul Kumar", designation: "Driver", department: "Ops"},
     checked_in: false, last_action: null, marks: {}};
   const answer = fn => fn === "get_checkin_status" ? {message: status}
-    : fn === "get_portal_context" ? {message: {employee_id: "E1", employee_name: "Rahul Kumar", dashboard: {}, cycle: null}} : {message: []};
+    : fn === "get_portal_context" ? {message: {employee_id: "E1", employee_name: "Rahul Kumar", dashboard: {}, cycle: null}}
+    : fn === "get_checkin_form" ? {message: {employee: "E1", manager: "Ravi Menon", due: true, checked_in: false, label: "December 2026",
+        next_due: "2027-01-01", rhythm: "Monthly", words: 500, goals: [{goal: "G1", goal_name: "Deliver on time", kra: "", last: null}]}}
+    : {message: []};
   return new JSDOM(html, {
     runScripts: "dangerously", pretendToBeVisual: true, url: "http://grace.localhost/hrms-employee" + search,
     beforeParse(w) {
@@ -77,6 +80,19 @@ function load(userAgent, search) {
      "the app's no-signal line (W-5a) is in the page");
   eq(html.includes("What you wrote is still here and saved on this phone. Try again when you have signal."), true,
      "the browser keeps its own no-signal line");
+
+  /* The goal check-in sheet (decision of 22 Dec 2026). In the app, My HR locks after the hour and clears what was
+     typed, so the sheet must not promise the words are kept on the phone. A browser keeps its own line. */
+  const APP_KEPT = "Your words are kept while My HR stays open. Send them before it locks.";
+  const WEB_KEPT = "Your words are kept on this phone until you send them.";
+  const sheetText = async (page) => { page.window.ciOpenForm(); await settle(120);
+    const ov = page.window.document.getElementById("hm-ov"); return ov ? ov.textContent : ""; };
+  const appSheet = await sheetText(inApp), webSheet = await sheetText(web), oldSheet = await sheetText(old);
+  eq(appSheet.includes("Deliver on time"), true, "the check-in sheet opened in the app (the goal is on it)");
+  eq(appSheet.includes(APP_KEPT), true, "in the app: the sheet says the words are kept only while My HR stays open");
+  eq(appSheet.includes(WEB_KEPT), false, "in the app: the sheet does not promise the words are kept on the phone");
+  eq(webSheet.includes(WEB_KEPT) && !webSheet.includes(APP_KEPT), true, "a browser: the sheet keeps its own line, word for word");
+  eq(oldSheet.includes(WEB_KEPT) && !oldSheet.includes(APP_KEPT), true, "an older app (no token): the sheet keeps the old line");
 
   /* No server code reads the token (SEC-13, AC-20). */
   const root = path.join(__dirname, "..", "alvoraa_portal");

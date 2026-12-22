@@ -377,6 +377,10 @@ button { font:inherit; color:inherit; }
             box-shadow:0 -1px 0 var(--md-sys-color-outline-variant); padding-bottom:env(safe-area-inset-bottom); }
 .app-strip { margin:0; padding:var(--sp-2) var(--sp-4); background:var(--md-sys-color-surface-container-high);
              color:var(--md-sys-color-on-surface); font:400 var(--body-m)/var(--body-m-lh) var(--font); }
+.app-strip:not([hidden]) { display:flex; align-items:flex-start; gap:var(--sp-3); }
+.strip-text { flex:1; }
+.strip-close { flex:none; min-height:48px; min-width:48px; border:0; background:transparent; padding:0 var(--sp-2);
+               color:var(--md-sys-color-primary); font:500 var(--label-l)/1.35 var(--font); cursor:pointer; }
 .app-bar { display:flex; }
 .bar-tab { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
            min-height:56px; border:0; background:transparent; color:var(--md-sys-color-on-surface-variant);

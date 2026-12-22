@@ -352,3 +352,74 @@ test("AC-1: the selected tab has the 'current page' signal for a screen reader, 
   assert.equal(w.node("bar-myhr").attrs["aria-current"], "page");
   assert.equal(w.node("bar-checkin").attrs["aria-current"], "false");
 });
+
+// ── Decision of 22 Dec 2026: the two long payslip lines stay until tapped away ──
+
+// The real say and onPortalEvent from checkin.js, with a stand-in page and a clock we hold.
+function stripWorld() {
+  const src = read("web/js/checkin.js");
+  const head = src.slice(src.indexOf("  var STRIP_SECONDS"), src.indexOf("  function myHrPlugin"));
+  const words = /  var STRIP_WORDS = \{[\s\S]*?\};/.exec(src);
+  assert.ok(words, "the table STRIP_WORDS is in checkin.js");
+  const body = head + words[0] + "\n" + functionSource(src, "say") + "\n" + functionSource(src, "onPortalEvent")
+    + "\nreturn { say, onPortalEvent };";
+  const nodes = {};
+  const el = (id) => (nodes[id] = nodes[id] || { hidden: true, textContent: "" });
+  const timers = [];
+  const setT = (fn, ms) => { timers.push({ fn, ms, live: true }); return timers.length; };
+  const clearT = (n) => { if (timers[n - 1]) timers[n - 1].live = false; };
+  const fn = new Function("state", "el", "t", "myHrPlugin", "setTimeout", "clearTimeout", "drawLocked", "goHome", body);
+  const api = fn({ onMyHr: false }, el, (k) => strings.t(k), () => null, setT, clearT, () => {}, () => {});
+  const live = () => timers.filter((x) => x.live);
+  return { api, el, live };
+}
+
+test("the two long payslip lines (W-3, W-4) stay until Close is tapped: no timer hides them", () => {
+  for (const [kind, key] of [["download-refused", "stripRefused"], ["payslip-no-viewer", "stripNoViewer"]]) {
+    const w = stripWorld();
+    w.api.onPortalEvent({ kind });
+    assert.equal(w.el("app-strip-text").textContent, strings.t(key), kind + ": the agreed words are on the strip");
+    assert.equal(w.el("app-strip").hidden, false, kind + ": the strip shows");
+    assert.equal(w.el("app-strip-close").hidden, false, kind + ": Close shows");
+    assert.equal(w.el("app-strip-close").textContent, "Close");
+    assert.equal(w.live().length, 0, kind + ": nothing is set to hide it");
+    w.api.say("");   // what the Close tap runs
+    assert.equal(w.el("app-strip").hidden, true, kind + ": Close hides it");
+    assert.equal(w.el("app-strip-close").hidden, true);
+  }
+});
+
+test("every other strip line still goes by itself after 8 seconds, with no Close", () => {
+  for (const kind of ["payslip-preparing", "payslip-failed", "download-blob"]) {
+    const w = stripWorld();
+    w.api.onPortalEvent({ kind });
+    assert.equal(w.el("app-strip").hidden, false, kind);
+    assert.equal(w.el("app-strip-close").hidden, true, kind + ": no Close on a short line");
+    assert.deepEqual(w.live().map((x) => x.ms), [8000], kind + ": one timer, 8 seconds");
+    w.live()[0].fn();
+    assert.equal(w.el("app-strip").hidden, true, kind + ": hidden when the timer fires");
+  }
+});
+
+test("a short line after a long one takes the strip over: Close goes, the 8 seconds start; and a long one after a short one stops the clock", () => {
+  const w = stripWorld();
+  w.api.onPortalEvent({ kind: "download-refused" });
+  w.api.onPortalEvent({ kind: "payslip-preparing" });
+  assert.equal(w.el("app-strip-close").hidden, true);
+  assert.equal(w.live().length, 1);
+  w.api.onPortalEvent({ kind: "payslip-no-viewer" });
+  assert.equal(w.live().length, 0, "the short line's timer must not hide the long line");
+  assert.equal(w.el("app-strip-close").hidden, false);
+});
+
+test("the Close tap is wired: the button is inside the strip with the action, and the action clears the strip", () => {
+  const page = read("web/index.html");
+  const strip = page.slice(page.indexOf('id="app-strip"'), page.indexOf('id="app-bar"'));
+  assert.match(strip, /<button type="button" class="strip-close" id="app-strip-close" data-action="strip-close" hidden><\/button>/);
+  assert.match(strip, /id="app-strip-text"/);
+  assert.match(read("web/js/checkin.js"), /"strip-close": function \(\) \{ say\(""\); \},/);
+});
+
+test("MYHR-SAVE: the cannot-save line says exactly the agreed words", () => {
+  assert.equal(plain(strings.t("stripBlob")), "Saving this file is not available in the app yet. Ask HR for a copy. Code for HR: MYHR-SAVE");
+});

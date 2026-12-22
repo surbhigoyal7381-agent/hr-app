@@ -72,8 +72,8 @@
     stripFetchFailed: "Could not download the payslip. Check your internet and try again.",
     stripRefused: "We could not download this file. Tap Download PDF to try again. If it still does not work, tell HR this code: MYHR-FILE.",
     stripNoViewer: "This phone has no app that can open PDF files. You can still read your payslip on this page. To save a copy, install a PDF reader from the Play Store, then tap Download PDF again.",
-    // Not yet agreed by the user (decision 2 of the strategy gate): a file the page builds
-    // itself (My documents, the attendance export) cannot be saved from inside the app in the pilot.
+    // Agreed by the user on 22 Dec 2026: a file the page builds itself (My documents, the
+    // attendance export) cannot be saved from inside the app in the pilot.
     stripBlob: "Saving this file is not available in the app yet. Ask HR for a copy. Code for HR: MYHR-SAVE",
 
     // Welcome

@@ -991,6 +991,9 @@
   var BAR_SCREENS = { home: 1, settings: 1, records: 1, myHrOpening: 1, myHrLocked: 1,
     myHrNoLock: 1 };
   var STRIP_SECONDS = 8;
+  // The two long payslip lines are about 30 words. A slow reader cannot finish them in
+  // 8 seconds, so they stay until the worker taps Close. Every other line goes by itself.
+  var STRIP_STAYS = { stripRefused: 1, stripNoViewer: 1 };
   var stripTimer = null;
 
   function myHrPlugin() { return plugin("MyHr"); }
@@ -1023,14 +1026,17 @@
     return foot.hidden ? 0 : Math.round(Math.min(foot.getBoundingClientRect().height, 300));
   }
 
-  function say(text) {
+  function say(text, stays) {
     var strip = el("app-strip");
+    var close = el("app-strip-close");
     clearTimeout(stripTimer);
-    strip.textContent = text || "";
+    el("app-strip-text").textContent = text || "";
     strip.hidden = !text;
+    close.hidden = !(text && stays);
+    close.textContent = t("close");
     var plug = myHrPlugin();
     if (plug && state.onMyHr) plug.setBottom({ bottom: barHeight() });
-    if (text) {
+    if (text && !stays) {
       stripTimer = setTimeout(function () { say(""); }, STRIP_SECONDS * 1000);
     }
   }
@@ -1199,7 +1205,7 @@
     if (kind === "ended") { state.onMyHr = true; drawLocked(); return; }
     if (kind === "back") { goHome(); return; }
     if (kind === "payslip-ready") { say(""); return; }
-    if (STRIP_WORDS[kind]) say(t(STRIP_WORDS[kind]));
+    if (STRIP_WORDS[kind]) say(t(STRIP_WORDS[kind]), !!STRIP_STAYS[STRIP_WORDS[kind]]);
   }
   (function listenForPortal() {
     var plug = myHrPlugin();
@@ -1243,6 +1249,7 @@
     "myhr-open": openMyHr,
     "bar-checkin": function () { if (state.onMyHr) goHome(); },
     "bar-myhr": openMyHr,
+    "strip-close": function () { say(""); },
     "myhr-nolock-go": function () {
       var go = state.myHrWarned;
       state.myHrWarned = null;

@@ -30303,7 +30303,8 @@ window.pfRatingLabel = function(value, scale) {
       var who = f.manager ? drT("{0} and HR can read this. When HR opens your notes, it is recorded.", [f.manager])
                           : drT("We have no manager on record for you. HR will be told, and only you and HR can read this until one is set.");
       var body = '<div class="hm-sh-p"><p class="ci-note">' + esc(who) + "</p><p class=\"ci-note\">"
-        + esc(drT("Your words are kept on this phone until you send them.")) + "</p>"
+        + esc(myHrApp ? drT("Your words are kept while My HR stays open. Send them before it locks.")
+                      : drT("Your words are kept on this phone until you send them.")) + "</p>"
         + (f.checked_in ? '<p class="ci-note">' + esc(drT("You have already checked in for {0}. You can add another note.", [f.label])) + "</p>" : "")
         + '<div class="ci-top" role="alert" style="display:none"></div>'
         + f.goals.map(function (g, i) { return ciGoalHtml(g, i, draft); }).join("") + "</div>";

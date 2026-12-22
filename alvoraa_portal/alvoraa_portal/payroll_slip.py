@@ -624,15 +624,13 @@ def check_attendance_lines_before_submit(doc, method=None):
 		               "it was not submitted. Save the slip again so they are worked out afresh, then "
 		               "submit.").format(who))
 	# Net must still be what the old pricing pays, worked out now from the structure as it stands now
-	# (not from the saved draft, which a structure changed since could have left behind). Same steps
-	# as at save: Basic by payment days, our lines taken back out; then Basic whole again.
-	net = flt(doc.net_pay, 2)
-	row.depends_on_payment_days = 1
-	doc.calculate_net_pay()
-	old_net = _net_without_lines(doc)
-	row.depends_on_payment_days = 0
-	doc.calculate_net_pay()
-	if net != old_net or flt(doc.net_pay, 2) != old_net:
+	# (not from the saved draft, which a structure changed since could have left behind). On a copy,
+	# so the slip being submitted is not touched: same steps as at save, Basic by payment days with
+	# our lines taken back out. Frappe drops a Basic worth nothing, so the copy's row is not needed after.
+	probe = frappe.get_doc(doc.as_dict())
+	_whole_month_basic_row(probe, summary).depends_on_payment_days = 1
+	probe.calculate_net_pay()
+	if flt(doc.net_pay, 2) != _net_without_lines(probe):
 		frappe.throw(_("{0}: showing Basic for the whole month would change this slip's Net pay now, so it was "
 		               "not submitted. Save the slip again so the pay is worked out afresh, then "
 		               "submit.").format(who))

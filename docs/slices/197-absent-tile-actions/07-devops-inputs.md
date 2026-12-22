@@ -64,3 +64,88 @@ Removed from my draft: a rate limit on the HR call (the 10 a user limit exists o
 **Correction (21 Dec 2026, checked in git):** slice 194's branch already carries its code, not only documents. The tile is in `absent_without_leave.py`, `home.html` and the `aw` block of `portal.js`. Slice 197 edits that same block, so it is built on top of 194's branch, after 194 is finished.
 
 **Correction (21 Dec 2026): OPS-6 and the "one transaction" claim are replaced by SEC-6 in `01c`.** Read in the pinned Frappe source, not run: marking a signed-in person Left signs them out, and Frappe commits at that point, before the save has finished. So a later failure does not undo the Left. The note on the employee's record is written before the save, not after, and the screen must not say "Nothing was changed" after a crash.
+
+---
+
+# Section 4 - Strategy (22 Dec 2026)
+
+Read: worktree `.claude/worktrees/197-absent-tile-actions`, branch `slice/197-absent-tile-actions`, HEAD 88cc7d35, after `git fetch`. `git merge-base HEAD origin/dev` = 15dffc80 (proven), so 194's tip is in this branch and in `origin/dev` (0e94eca4, one commit ahead: ALV-766, joiner document types). Also read: `00-impact-analysis.md`, `02-functional-spec.md` (her N1-N3 yes), `absent_without_leave.py:36-56`, `scripts/run_dom_tests.js:279`. Nothing was run. No bench, dev, production or container was touched. Labels: **proven** = read the file named; **inferred**; **not checked**.
+
+## Bad news first
+
+**P1 - A code rollback cannot undo a Left.** Redeploying the old tag removes the buttons only. People already marked Left stay Left. Treat the first dev press as one-way, and use a made-up person.
+
+**P2 - Not measured: the press time and the migrate effect.** The 2.5 s figure is the engineer's count of statements, not a timing (his section 9). OPS-1 stays open until the build is timed.
+
+## Install order
+
+1. Ship **194 first or together** (it already is on `origin/dev`, proven by `merge-base`). 197 sits on 194's tile and its Company switch. Nothing else must go before it.
+2. 197 adds no hook, DocType, patch or field (engineer's section 6; I will test it as a footprint, OPS-4). One deploy to dev, then one to main. No new service, queue or image change.
+3. Before the first dev press: rebase on `origin/dev`, read the incoming diff aloud (ALV-766 touches no file 197 touches except two comment lines in `hooks.py`, per the engineer, **not re-checked by me**).
+
+## Migrate risk
+
+- The new help sentence lives in `HELP` (`absent_without_leave.py:38`) and reaches tenants through `after_migrate` -> `create_custom_fields` (`:44-55`, proven). **Not checked:** that `create_custom_fields` overwrites the description of a field that already exists (engineer's A3). The Frappe source is not in this repo and I will not open a container.
+- Cost of that gap is small: the old help text stays on the Company form, nothing breaks. The sentence is a counsel-visible warning, so check it.
+- **Check, on dev after the migrate:** read the Company field's description back (Customize Form or a read-only query) and confirm it holds the new sentence. If not, one extra line in `after_migrate` fixes it, as A3 already says.
+- Does every deploy migrate? Dev: the plan step writes `migrate=true` (`deploy.yml:167`, proven for that line; **not checked** for each branch case). So the help text lands on dev's deploy. For main, confirm the run's `migrate` output when the user approves it.
+- No rehearsal (`REHEARSAL.md`) needed while the footprint test holds: no schema change.
+
+## CI gates and the pinned lists that move
+
+| Pinned item | Moves | Note |
+|---|---|---|
+| `EXPECTED_BROWSER_TESTS` (`run_dom_tests.js:279`, proven = 76) | 76 -> 77 only if a new DOM file is added | One file add = +1. Update the number **and** the file list and its comment, in the same commit. If two DOM files, 78. |
+| Endpoint registry (`test_frame_endpoint_registry_034.py`) | New row for `mark_left_from_absent_list`; the declared-reads tuple for `absent_without_leave.py` grows | Take the counts from the AST scan the test prints, not from the engineer's "roughly +4/+1/+1". `ignore_permissions` stays 0. |
+| `test_absent_194_access.py::test_keys_are_the_allow_list` (`:207-220`) | Top-level and row key sets grow | Break it on purpose after the edit (CLAUDE.md 0.5): remove a key, watch it fail, restore. A test that still passes after a new key leaks is the risk (names, who reported). |
+| `test_absent_194_own_line_and_budget.py` | Does not move | Agree with the engineer: it counts only inside `lists_for`. Add the flat whole-call test he proposes. |
+| `portal_leaver_report_089_test.js:105-106` | Edited (empty date default, N1) | Also `portal_absent_194_test.js` (row shape). |
+| `test_portal_call_paths` | Must pass | New call must be whitelisted POST. |
+
+Run **every CI group on an empty site** before the dev push (memory, 21 Dec). Dev's deploy is not gated on CI, so a red CI after push still deploys.
+
+## After 194, and the ordering with others
+
+- 194 is already on dev, so 197 is a normal second slice on the same tile. Same files (`absent_without_leave.py`, `aw` block of `portal.js`, `panels.css`). Fetch and rebase before building and again before every commit. One push to dev for the whole 197, not revisions (CLAUDE.md section 1).
+- Do not push to dev while 194's own deploy run is still going (a new push cancels it, lesson from 10 Sep).
+- 197 must not go to main without 194 on main, or the buttons have no switch. Check `main` for 194 before release readiness; the engineer says he did not check `main` (A5).
+
+## Rollback
+
+| Want | Do | Does it undo a Left? |
+|---|---|---|
+| Stop more presses fast | Untick the company's Absence Follow-up box (gates the server too, per 01b section 10, **not re-read by me**) | No |
+| Remove the buttons | Redeploy previous image tag, migrations off. For main: the tag must exist in the package the server pulls from (lesson 20), and a deploy takes about 7 min (lesson 22) | No |
+| Fix a wrong person | Desk: status Active, clear the relieving date, re-invite the phone (her decision 4). The login switches back on only if someone re-enables it | Only by hand, one person at a time |
+
+Plan for it: before the first dev press, write down the person's Employee id so the undo is ready. On production, the database backup restore is still broken (ALV-720), so there is no restore to lean on. Do not promise one.
+
+## Where I agree and disagree with the engineer
+
+| | Engineer | Me |
+|---|---|---|
+| D1: catch ERPNext's HTML "still reporting" message | Add a four-line catch | **Agree.** The names leave the building otherwise, and the count check covers only the normal case. Condition: the catch must not swallow other refusals, and the test must feed it the real HTML shape. |
+| D2: Left saved, login back on after a failed later hook | Accept, log one line, note in release notes | **Agree to accept, disagree that the release note is enough.** A leaver who can still sign in is a security matter, and a note nobody re-reads will not find them. Add two cheap things, no new code path: (a) the log line is written at error level with employee id and company, never a name, so it shows in the existing Error Log (OPS-10); (b) the dev and production test list gets one read-only check: Left people with a login still enabled, as a count. That uses the "check 3 ways" habit and is a query, not a job. Do not build a scheduler or a second write. |
+| D3: 2.5 s exception for this call | Name it | **Agree, with a measured gate.** The 500 ms budget is for stock reads (`nfr-budget.md`, not re-read today). One press that clears the whole site cache and saves two Users cannot meet it. Written exception only counts if OPS-1 prints a real number on the local bench and it is under 2.5 s; if it is not, the slice fails, not the number. |
+| Every User save queues stock `create_contact` | Corrected (his finding 4a) | **Agree.** One or two jobs per press, no own job. `default` queue; not checked that a worker listens on it today. Month-end: still one press at a time, so fine. |
+| Empty date refused on the server (D4) | Include | Agree. |
+
+## New and changed OPS rows (Decision column is for the user)
+
+| ID | Recommendation | Why | Cost of ignoring | Level | Decision |
+|---|---|---|---|---|---|
+| OPS-10 | The D2 log line is error level, employee id and company only. Test greps it for a name. | An Error Log entry is the only existing place HR or the user would look. | A leaver with a live login and no trace. | P2 Recommend | |
+| OPS-11 | After the dev deploy, run one count: employees with status Left and an enabled user, per company (count only). Expect 0 for the test press. | D2 is "rare", but nobody has measured it. A count proves it. | Silent login left on. | P2 Recommend | |
+| OPS-12 | After the dev migrate, read back the Company field description and say the value you read. | A3 is not checked. | Old privacy wording stays on the Company form. | P3 Recommend | |
+| OPS-13 | Update `EXPECTED_BROWSER_TESTS` and the file list together; say the new number in the commit. | Pin is exact (`run_dom_tests.js:290`). | CI red for a count. | P3 Recommend | |
+| OPS-1 | Still open: time the press and the next Home load on the local bench. | Not measured. | See D3. | P2 Recommend | |
+
+OPS-1 to OPS-9 from sections 1-3 stand; OPS-6 and the "one transaction" claim stay replaced by SEC-6.
+
+## Not checked
+
+`create_custom_fields` update behaviour. `main` having 194. Whether each deploy path migrates. Disk headroom, container tags and production state. Whether a worker listens on the queue `create_contact` uses. `nfr-budget.md` figures re-read today (quoted from earlier sections). The engineer's ERPNext reads (made in container a194, I did not repeat them).
+
+## Subtract pass
+
+Removed from my draft: a second DOM-test file, a nightly job for the D2 count (a one-time dev query instead), a rehearsal on a copy, an alert rule for Left counts, a separate rollback runbook. Removed nothing else; the OPS rows above are all checks, no new moving parts.

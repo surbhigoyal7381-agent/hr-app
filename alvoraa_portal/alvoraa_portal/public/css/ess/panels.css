@@ -3957,10 +3957,12 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
 .aw-row .aw-main{flex:1;min-width:0;width:auto;border-top:0;min-height:56px}
 .aw-act{flex:none;display:flex;align-items:center}
 /* Bordered and compact as drawn in prototype-v1; 44 px high on a phone. Colours are tokens, so dark reads too. */
-.btn.aw-btn,.aw-form .pfx-acts .btn:not(.btn-primary){background:var(--surface);color:var(--text);border:1.5px solid var(--border2)}
+.btn.aw-btn,#lv-host .pfx-acts .btn:not(.btn-primary){background:var(--surface);color:var(--text);border:1.5px solid var(--border2)}
 .aw-btn{min-height:34px;padding:0 12px;white-space:nowrap;justify-content:center}
 .aw-form .pfx-acts{justify-content:flex-end}
 .aw-form .pfx-acts .btn{flex:none;justify-content:center;padding:0 16px}
+/* The success sheet's single Done button runs full width, as drawn (prototype-v1 sheetMark). */
+.aw-form .pfx-acts .btn:only-child{flex:1}
 .aw-ok{color:var(--green);font-weight:700}
 @media(max-width:768px){.aw-btn{min-height:44px}}
 .aw-chip{display:inline-flex;align-items:center;min-height:28px;padding:3px 10px;border:1px solid var(--border2);border-radius:var(--r-full);background:var(--surface2);color:var(--text);font-size:var(--fs-sm);font-weight:600;white-space:nowrap}

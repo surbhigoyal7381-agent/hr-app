@@ -275,6 +275,8 @@ const sheetText = () => ($("lv-sheet") ? $("lv-sheet").textContent.replace(/\s+/
   yes(/\.pfx-sheet\{[^}]*color:var\(--text\)/.test(css) && /\.pfx-sheet h2\{[^}]*color:var\(--text\)/.test(css), "the sheet and its title set their own text colour, so the title reads in the dark theme");
   yes(/\.pfx-sheet input\[type=date\]/.test(css), "the date box takes the theme colours");
   yes(/\.aw-form \.pfx-acts\{justify-content:flex-end\}/.test(css) && /\.aw-form \.pfx-acts \.btn\{flex:none/.test(css), "Cancel and Mark left are two compact right-aligned buttons");
+  yes(/#lv-host \.pfx-acts \.btn:not\(\.btn-primary\)[^{]*\{[^}]*color:var\(--text\)/.test(css), "every plain button on a leaver sheet, 089's Not now too, takes the theme text colour");
+  yes(/\.aw-form \.pfx-acts \.btn:only-child\{flex:1\}/.test(css), "the success sheet's lone Done button runs full width, as drawn");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

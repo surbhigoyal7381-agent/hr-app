@@ -195,7 +195,9 @@ const sheetText = () => ($("lv-sheet") ? $("lv-sheet").textContent.replace(/\s+/
   const loadsBefore = asks().length;
   click($("awm-send")); await settle(60);
   const done = sheetText();
-  yes(/Anil Kumar is marked as left\./.test(done) && /Last working day Wed 9 Dec\. Final settlement is due within 2 working days\. Marked by you on 22 Dec 2026\./.test(done), "success: who, the day, settlement, the date");
+  yes(/^Anil Kumar is marked as left\u2713 Done Last working day Wed 9 Dec\. Final settlement is due within 2 working days\.\s*Marked by you on 22 Dec 2026\./.test(done), "success: heading, a Done tick label, the day, settlement, the date");
+  yes(!/is marked as left\./.test(done), "the heading's sentence is not said a second time in the body");
+  yes(!!doc.querySelector("#lv-sheet.aw-form"), "the form carries aw-form, which the stylesheet keys its compact right-aligned buttons on");
   yes(/Wrong person\? In Desk, open Anil Kumar's employee record, set Status to Active and clear the Relieving Date\. Phone check-in may need to be set up again\./.test(done), "how to change back in Desk");
   eq($("awm-t").textContent, "Anil Kumar is marked as left", "the heading no longer asks the question it has answered");
   yes(!/undo/i.test(doc.querySelector("#lv-sheet").innerHTML.replace(/undo_the_press/g, "")), "no Undo button");
@@ -251,7 +253,28 @@ const sheetText = () => ($("lv-sheet") ? $("lv-sheet").textContent.replace(/\s+/
   const sh = $("hm-sheet");
   eq(sh.querySelectorAll(".aw-row").length, 25, "See all: 25 rows, each with its own button");
   yes(sh.querySelectorAll(".aw-btn").length === 25 && !sh.querySelector(".aw-st"), "and the store stays on them (no phone-hiding class)");
+  /* P3: opening See all puts focus inside the sheet, not on the page behind it (the redraw removes the focused button) */
+  yes(sh.contains(doc.activeElement), "See all: focus is inside the sheet");
+  eq(doc.activeElement.textContent, "Close", "on its Close button");
+
+  /* P1: Mark left from the See all sheet; Escape closes only the form, the sheet under it stays and keeps focus in it */
+  const inSheet = sh.querySelector(".aw-btn");
+  inSheet.focus(); click(inSheet); await settle(30);
+  yes(!!$("lv-sheet") && !!$("hm-sheet"), "the form opens while See all is open");
+  $("lv-sheet").dispatchEvent(new window.KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
+  await settle(10);
+  yes(!$("lv-sheet") && !!$("hm-sheet"), "Escape in the form closes the form only, not See all");
+  yes(doc.activeElement === inSheet, "and focus returns to the button that opened it");
   window.hmCloseSheet(true);
+
+  /* P1 and P2/P3: what the stylesheet must say (jsdom has no layout, so the source text is what can be pinned) */
+  const css = require("fs").readFileSync(require("path").join(__dirname, "../alvoraa_portal/public/css/ess/panels.css"), "utf8");
+  const z = re => { const m = re.exec(css); return m ? +m[1] : 0; };
+  yes(z(/#lv-host \.pfx-scrim\{z-index:(\d+)\}/) > z(/\.hm-ov\{[^}]*z-index:(\d+)/), "the leaver form's backdrop sits above the See all sheet");
+  yes(z(/#lv-host \.pfx-scrim\{z-index:(\d+)\}/) < 1400, "and below the document viewer");
+  yes(/\.pfx-sheet\{[^}]*color:var\(--text\)/.test(css), "the sheet sets its own text colour, so its title reads in the dark theme");
+  yes(/\.pfx-sheet input\[type=date\]/.test(css), "the date box takes the theme colours");
+  yes(/\.aw-form \.pfx-acts\{justify-content:flex-end\}/.test(css) && /\.aw-form \.pfx-acts \.btn\{flex:none/.test(css), "Cancel and Mark left are two compact right-aligned buttons");
 
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

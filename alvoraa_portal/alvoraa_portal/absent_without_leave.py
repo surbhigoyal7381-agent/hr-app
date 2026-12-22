@@ -621,16 +621,16 @@ def mark_left_from_absent_list(employee=None, last_working_day=None, confirmed=N
 		# Someone was moved under the person after the count above. ERPNext's sentence names them.
 		moved_under = True
 	except Exception as e:
-		# Not hidden: the error goes on. The line is only for the case that matters, a Left that was saved
-		# while a later step failed, so the login is still on: the id and company, never a name (OPS-10).
-		# `defer_insert` so the row survives the rollback that follows a failed request.
-		user_id = doc.user_id
-		if user_id and frappe.db.get_value("Employee", employee, "status") == "Left" \
-				and frappe.db.get_value("User", user_id, "enabled"):
+		# Not hidden: the error goes on. The line is for the case that matters: the person reads Left after the
+		# failed save. We cannot tell here whether the login is still on (Frappe may have committed the Left and
+		# switched the login off in a step that is rolled back next), so the words say "if" (OPS-10).
+		# The id and company only, never a name. `defer_insert` so the row survives the rollback.
+		if doc.user_id and frappe.db.get_value("Employee", employee, "status") == "Left":
 			frappe.log_error(
-				title="absent_without_leave: Left but login still on",
-				message="Employee %s of %s: marked Left but the save stopped (%s) and the login is still on. "
-				        "Open the employee in Desk and save it again." % (employee, row.company, e.__class__.__name__),
+				title="absent_without_leave: Mark left did not finish",
+				message="Employee %s of %s: marked Left but the save stopped (%s). If the person is Left but can "
+				        "still sign in, open the employee in Desk and save it again."
+				        % (employee, row.company, e.__class__.__name__),
 				reference_doctype="Employee", reference_name=employee, defer_insert=True)
 		if isinstance(e, frappe.PermissionError):
 			# A later step said no after the person may already have been signed out. It is not one of our

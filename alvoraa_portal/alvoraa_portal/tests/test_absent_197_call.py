@@ -227,10 +227,26 @@ class MarkLeftCall197(Base197):
 		err, logged = self._fail_save(p, "on_update", exc=frappe.ValidationError("a late hook said no"))
 		self.assertEqual(logged.call_count, 1)
 		kw = logged.call_args.kwargs
-		self.assertEqual(kw["title"], "absent_without_leave: Left but login still on")
+		self.assertEqual(kw["title"], "absent_without_leave: Mark left did not finish")
+		self.assertIn("If the person is Left but can still sign in", kw["message"])
 		self.assertIn(p, kw["message"])
 		self.assertNotIn("Anil", kw["message"])
 		self.assertTrue(frappe.db.get_value("User", user, "enabled"))
+
+	def test_the_line_is_written_even_when_the_login_already_reads_off(self):
+		# Review R1: in a real request Frappe switches the login off in the same transaction, then a later hook
+		# fails and everything after the last commit is rolled back. At the moment of the catch the login reads
+		# "off" although the rollback will turn it back on, so the line must not depend on it.
+		p = self.listed("Anil")
+		user = frappe.db.get_value("Employee", p, "user_id")
+
+		def switch_off_then_fail(*a, **k):
+			frappe.db.set_value("User", user, "enabled", 0)
+			raise frappe.ValidationError("a late hook said no")
+
+		err, logged = self._fail_save(p, "on_update", exc=switch_off_then_fail)
+		self.assertEqual(logged.call_count, 1)
+		self.assertNotIn("Anil", logged.call_args.kwargs["message"])
 
 	def test_late_permission_error_is_not_one_of_our_refusals(self):
 		p = self.listed("Anil")

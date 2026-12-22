@@ -13033,7 +13033,12 @@ function awSheetHtml() {
 }
 function awSheetDraw() {
   var b = document.querySelector("#hm-sheet .hm-sh-b");
-  if (b && AW.sh) b.innerHTML = awSheetHtml();
+  if (!b || !AW.sh) return;
+  /* A redraw removes the button that had focus (See all, Show 25 more). Focus goes to the sheet's Close,
+     not to the page behind it. */
+  var had = b.contains(document.activeElement);
+  b.innerHTML = awSheetHtml();
+  if (had && !b.contains(document.activeElement)) { var c = document.querySelector("#hm-sheet .hm-sh-h button"); if (c) c.focus(); }
 }
 function awAll(w) {
   if (!AW.d) return;
@@ -13147,14 +13152,15 @@ function awMarkPaint() {
   var m = AWM;
   if (!m) { lvHost(""); return; }
   var first = lvFirst(m.name), today = lvIso(new Date()), r = m.r;
-  var h = '<div class="pfx-scrim" onclick="if(event.target===this)awMarkClose()"><div id="lv-sheet" class="pfx-sheet"'
+  var h = '<div class="pfx-scrim" onclick="if(event.target===this)awMarkClose()"><div id="lv-sheet" class="pfx-sheet aw-form"'
     + ' role="dialog" aria-modal="true" aria-labelledby="awm-t" onkeydown="lvKeys(event,awMarkClose)">'
     + '<h2 id="awm-t">' + esc(m.done ? drT("{0} is marked as left", [m.name]) : drT("Mark {0} as left?", [m.name])) + '</h2>';
   if (m.done) {
-    h += '<p class="pfx-ctx"><b>' + esc(drT("{0} is marked as left.", [m.name])) + '</b> '
-      + esc(drT("Last working day {0}. Final settlement is due within 2 working days. Marked by you on {1}. "
-        + "Wrong person? In Desk, open {2}'s employee record, set Status to Active and clear the Relieving Date. "
-        + "Phone check-in may need to be set up again.", [awDate(m.done.last), fmtDate(m.done.on), m.name])) + '</p>'
+    h += '<p class="pfx-ctx"><b class="aw-ok">\u2713 ' + esc(drT("Done")) + '</b> '
+      + esc(drT("Last working day {0}. Final settlement is due within 2 working days.", [awDate(m.done.last)])) + '</p>'
+      + '<p class="pfx-ctx">' + esc(drT("Marked by you on {0}. "
+        + "Wrong person? In Desk, open {1}'s employee record, set Status to Active and clear the Relieving Date. "
+        + "Phone check-in may need to be set up again.", [fmtDate(m.done.on), m.name])) + '</p>'
       + '<div class="pfx-acts"><button type="button" class="btn btn-primary" id="awm-first" onclick="awMarkDone()">'
       + esc(drT("Done")) + '</button></div>';
   } else {
@@ -13215,7 +13221,8 @@ function awMarkDone() {
   AWM = null; lvHost("");
   if (!m) return;
   awDrop(m.id);
-  AW.after = function () { var f = hmEl("home-absent-h"); if (f && f.focus) f.focus(); };
+  if (hmEl("hm-ov")) { var c = document.querySelector("#hm-sheet .hm-sh-h button"); if (c) c.focus(); }
+  else AW.after = function () { var f = hmEl("home-absent-h"); if (f && f.focus) f.focus(); };
   awLoad();
 }
 
@@ -17869,7 +17876,7 @@ function lvHost(html) {
 
 /* Tab stays inside the open sheet or dialog; Escape closes it. */
 function lvKeys(e, close) {
-  if (e.key === "Escape") { close(); return; }
+  if (e.key === "Escape") { e.stopPropagation(); close(); return; }   /* a sheet under this one stays open */
   if (e.key !== "Tab") return;
   var box = e.currentTarget;
   var f = box.querySelectorAll("button:not([disabled]), input:not([disabled]), select, a[href]");

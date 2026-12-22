@@ -867,6 +867,16 @@ def get_goal_detail(goal_id):
         order_by="employee_name asc, kpi_name asc",
         ignore_permissions=True,
     )
+    # ALV-748 (L1): the numbers of people outside the caller's line or HR scope arrive blank, as in the tree.
+    from alvoraa_goals.permissions import (
+        HIDDEN_GOAL_FIELDS, HIDDEN_KPI_FIELDS, employees_with_numbers, employees_with_target,
+    )
+
+    numbers_ok = employees_with_numbers()
+    for k in linked:
+        k["numbers_hidden"] = int(k["employee"] not in numbers_ok)
+        if k["numbers_hidden"]:
+            k.update({f: None for f in HIDDEN_KPI_FIELDS if f in k})
     contributors = {}
     for k in linked:
         contributors.setdefault(k["employee"], {
@@ -875,22 +885,26 @@ def get_goal_detail(goal_id):
             "kpis": [],
         })["kpis"].append(k)
     for c in contributors.values():
-        c["avg_attainment"] = round(
+        c["avg_attainment"] = None if c["kpis"][0]["numbers_hidden"] else round(
             sum(flt(k["attainment_pct"]) for k in c["kpis"]) / len(c["kpis"]), 1
         )
 
     child_goals = frappe.get_all(
         "Individual Goal",
         filters={"parent_goal": goal.name, "docstatus": ["!=", 2]},
-        fields=["name", "goal_name", "employee_name", "progress_pct", "status"],
+        fields=["name", "goal_name", "employee", "employee_name", "progress_pct", "status"],
         ignore_permissions=True,
     )
+    for c in child_goals:
+        c["numbers_hidden"] = int(c.pop("employee") not in numbers_ok)
+        if c["numbers_hidden"]:
+            c.update({"progress_pct": None, "status": None})
 
     created_by_name = (
         frappe.db.get_value("User", goal.owner, "full_name") or goal.owner or ""
     ) if goal.owner else ""
 
-    return {
+    detail = {
         "name":            goal.name,
         "goal_name":       goal.goal_name,
         "description":     getattr(goal, "description", "") or "",
@@ -940,6 +954,14 @@ def get_goal_detail(goal_id):
             for e in (goal.evidence_items or [])
         ],
     }
+    detail["numbers_hidden"] = int(goal.employee not in numbers_ok)
+    if detail["numbers_hidden"]:
+        target = detail["target_value"]
+        detail.update({f: None for f in HIDDEN_GOAL_FIELDS})
+        detail["evidence"] = []       # evidence values are the goal's numbers too
+        if goal.employee in employees_with_target():
+            detail["target_value"] = target       # a goal held above you shows what it aims at, nothing else
+    return detail
 
 
 def _refuse_typed_progress_on_measured(goal, endpoint):
@@ -1091,6 +1113,11 @@ def save_self_assessment(appraisal_id, reflections):
 def get_team_goals():
     """Goals summary for all direct reports (managers only)."""
     emp_id = _require_employee()
+    # ALV-748 (M-a): a manager who has left reads no team. _employee_id stays as it is, so the
+    # leaver's own goals screens still open.
+    if frappe.db.get_value("Employee", emp_id, "status") != "Active":
+        frappe.throw("Your Employee record is no longer Active, so this is closed to you. "
+                     "Ask HR if that is a mistake.", frappe.PermissionError)
     if not _is_manager(emp_id):
         frappe.throw("You have no direct reports.", frappe.PermissionError)
 

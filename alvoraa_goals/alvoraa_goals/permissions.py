@@ -112,7 +112,8 @@ def manager_chain(employee_id):
 
 def manageable_employees(user=None):
     """Employee ids `user` may act for: themselves plus their whole subtree."""
-    own = employee_for(user)
+    # ALV-748 (M3): the line of an Active person only. A leaver whose login still works reads no old team.
+    own = frappe.db.get_value("Employee", {"user_id": user or frappe.session.user, "status": "Active"}, "name")
     if not own:
         return []
     return [own, *descendants(own)]
@@ -120,6 +121,34 @@ def manageable_employees(user=None):
 
 # Kept for callers that predate the subtree change.
 visible_employees = manageable_employees
+
+# ALV-748 (B3, R2-A): the goal numbers a reader of somebody else's goal is not shown. One list, used by the
+# performance tree and the goal cascade reader.
+HIDDEN_GOAL_FIELDS = ("target_value", "actual_progress", "progress_pct", "trajectory", "status")
+HIDDEN_KPI_FIELDS = ("target_value", "actual_value", "attainment_pct", "trajectory", "status",
+                     "baseline_value", "weightage")
+
+
+def employees_with_target(user=None):
+    """Whose goal TARGET `user` may read although not the rest of the goal: the people above them in the reporting
+    line, the same chain the align picker lists goals from (ALV-748, her decision of 21 Dec). Goals only: their
+    measures and every other number stay hidden."""
+    own = frappe.db.get_value("Employee", {"user_id": user or frappe.session.user, "status": "Active"}, "name")
+    return set(manager_chain(own)) if own else set()
+
+
+def employees_with_numbers(user=None):
+    """Whose goal numbers `user` may read: their own, their line's, and for HR the people in their scope.
+
+    Anyone else's goal may still be listed by name, but its numbers are blanked (ALV-748, B3).
+    """
+    from hrms.alvoraa_hr_core.access import permitted_employees
+
+    user = user or frappe.session.user
+    out = set(manageable_employees(user))
+    if _has_full_access(user):
+        out |= permitted_employees(user)
+    return out
 
 
 def _hr_scoped(user):

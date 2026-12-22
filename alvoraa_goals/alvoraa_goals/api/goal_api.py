@@ -50,11 +50,21 @@ def _may_see_goals_of(employee_id, user_employee):
     Employee holds, so anybody could read anybody's goals and evidence values.
     """
     from alvoraa_goals.permissions import _has_full_access, descendants
+    from hrms.alvoraa_hr_core.access import permitted_companies
 
     user = frappe.session.user
-    if user == "Administrator" or _has_full_access(user):
+    if user == "Administrator":
         return True
-    return bool(user_employee) and employee_id in descendants(user_employee)
+    # ALV-748 (N1): an HR role is limited to the companies it looks after; the same rule
+    # as goals_api._hr_may_act_for, which this app cannot import. Fails closed.
+    if _has_full_access(user):
+        company = frappe.db.get_value("Employee", employee_id, "company")
+        if company and company in permitted_companies():
+            return True
+    # ALV-748 (N1): the reporting-line route is for an Active manager only.
+    if not user_employee or frappe.db.get_value("Employee", user_employee, "status") != "Active":
+        return False
+    return employee_id in descendants(user_employee)
 
 
 @frappe.whitelist()
@@ -110,6 +120,10 @@ def submit_goal_evidence(goal_id, evidence_type, value=None, extracted_date=None
 
 @frappe.whitelist()
 def get_cascade_alignment(cascade_id):
+    # ALV-748 (R2-A, R3-1): the report holds the sum of goal targets, which the DocType gives to HR and System Manager.
+    if not (frappe.has_permission("Goal Cascade", "read", cascade_id)
+            and frappe.has_permission("Cascade Alignment Report", "read")):
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
     reports = frappe.get_all(
         "Cascade Alignment Report",
         filters={"goal_cascade": cascade_id},

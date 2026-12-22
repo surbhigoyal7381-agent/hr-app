@@ -16,7 +16,9 @@ see alvoraa_goals.permissions for the row-level rules applied to KPI queries.
 
 import frappe
 from frappe.utils import cint, flt, today, getdate, get_datetime
-from alvoraa_goals.permissions import get_effective_manager, get_hr_manager_employee
+from alvoraa_goals.permissions import (
+    HIDDEN_GOAL_FIELDS, HIDDEN_KPI_FIELDS, employees_with_numbers, employees_with_target, get_effective_manager, get_hr_manager_employee,
+)
 
 from alvoraa_goals.controllers.kpi import MAX_RATING, TOTAL_WEIGHTAGE, rating_from_attainment
 import alvoraa_goals.review_items as review_items
@@ -63,7 +65,9 @@ def _employee_id(user=None):
     user = user or frappe.session.user
     if user == "Guest":
         frappe.throw("Please log in.", frappe.PermissionError)
-    return frappe.db.get_value("Employee", {"user_id": user}, "name")
+    # Active only (ALV-748, M3): a person marked Left, Inactive or Suspended whose login still works has no
+    # Employee record here, so no review, manager or HR-in-the-line power follows from the old one.
+    return frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")
 
 
 def _own_records():
@@ -74,6 +78,10 @@ def _own_records():
 def _require_employee():
     emp = _employee_id()
     if not emp:
+        if frappe.db.exists("Employee", {"user_id": frappe.session.user}):
+            # ALV-748 (M3): the only record is one that is no longer Active (left, inactive or suspended).
+            frappe.throw("Your Employee record is no longer Active, so this is closed to you. "
+                         "Ask HR if that is a mistake.", frappe.PermissionError)
         frappe.throw("No Employee record is linked to your account.")
     return emp
 
@@ -215,20 +223,26 @@ def _subordinates(employee_id):
 
 
 def _require_manages(employee_id):
-    """Caller must be this employee or somewhere above them, or HR."""
-    if _is_hr():
-        return
-    me = _require_employee()
-    if employee_id != me and employee_id not in _subordinates(me):
-        frappe.throw(
-            "You can only do this for yourself or someone who reports to you.",
-            frappe.PermissionError,
-        )
+    """Caller must be this employee, somewhere above them, or HR for their company.
+
+    ALV-748 (B2): HR used to pass for every company. The rule now lives in one place,
+    goals_api._require_manages, which checks yourself, then HR for the person's company,
+    then your reporting line (so a real manager keeps reach across a company line).
+    """
+    from alvoraa_portal import goals_api
+
+    if not _employee_id():
+        # Linked only to a person who has left (M3): the shared check below reads the Employee with no status.
+        # Refuses in that case. HR with no Employee record at all goes on to the shared check.
+        if frappe.db.exists("Employee", {"user_id": frappe.session.user}):
+            _require_employee()
+    goals_api._require_manages(employee_id)
 
 
 def _require_can_edit_kpi(doc):
-    """Revising or deleting a KPI is the creator's right, plus HR's."""
+    """Revising or deleting a KPI is the creator's right, plus HR's for the people they look after (ALV-748, B2)."""
     if _is_hr():
+        _require_manages(doc.employee)
         return
     me = _require_employee()
     if doc.employee != me and doc.employee not in _subordinates(me):
@@ -241,11 +255,16 @@ def _require_can_edit_kpi(doc):
 
 
 def _require_can_review(kpi_employee):
-    """Caller must be the employee's manager, or HR."""
-    if _is_hr():
+    """Caller must be the employee's manager, or HR for the employee's company (ALV-748, B2 sibling)."""
+    from alvoraa_portal import goals_api
+
+    if _is_hr() and goals_api._hr_may_act_for(kpi_employee):
         return
     me = _require_employee()
     if kpi_employee not in _reports_of(me):
+        if _is_hr():
+            refuse("This employee belongs to a company you do not look after.",
+                   "SEC-26", "_require_can_review", "Employee", kpi_employee)
         frappe.throw(
             "You can only review KPIs for your own direct reports.", frappe.PermissionError
         )
@@ -631,7 +650,14 @@ def get_kpi_update_log(kpi):
     my_emp = _require_employee()
 
     kpi_mgr = frappe.db.get_value("Employee", doc.employee, "reports_to")
-    if not (_is_hr() or doc.employee == my_emp or my_emp == kpi_mgr):
+    # ALV-748 (N2): HR reads a measure's log only for the companies it looks after.
+    from alvoraa_portal import goals_api
+
+    if not ((_is_hr() and goals_api._hr_may_act_for(doc.employee))
+            or doc.employee == my_emp or my_emp == kpi_mgr):
+        if _is_hr():
+            refuse("This measure belongs to a company you do not look after.",
+                   "SEC-26", "get_kpi_update_log", "KPI", kpi)
         frappe.throw("Not permitted.", frappe.PermissionError)
 
     rows = sorted(
@@ -2418,25 +2444,39 @@ KPI_ON_TRACK = 70
 KPI_AT_RISK = 40
 
 
-def _scope_employees(scope, me, hr):
-    """Employee ids a given scope covers.
+# ALV-748 (B3): what a caller may read the numbers of. Everyone else in the tree keeps their goal names, owner and
+# dates, and these fields are set to None (and `numbers_hidden` to 1), so a colleague's rating inputs are not shown.
 
-    `team` (self + reporting subtree) is kept for the older include_team flag.
+
+def _tree_companies(me, hr):
+    """The companies the tree may show goals from: HR's own, or the caller's company. Never another one."""
+    if hr:
+        return permitted_companies()
+    company = frappe.db.get_value("Employee", me, "company") if me else None
+    return [company] if company else []
+
+
+def _scope_employees(scope, me, hr):
+    """Employee ids a given scope covers, inside the companies the caller may see (ALV-748, B3).
+
+    `team` (self + reporting subtree) is kept for the older include_team flag. The caller's own line is always
+    added, so a manager with a report in another company still sees that report (the org chart gives that reach).
     """
     from alvoraa_goals.permissions import manageable_employees, descendants
 
     if scope == "mine":
         return [me]
+    companies = _tree_companies(me, hr)
     if scope == "department":
         dept = frappe.db.get_value("Employee", me, "department")
         if not dept:
             return [me]
         return frappe.get_all(
-            "Employee", filters={"department": dept, "status": "Active"},
+            "Employee", filters={"department": dept, "status": "Active", "company": ["in", companies or [""]]},
             pluck="name", ignore_permissions=True,
         ) or [me]
     if scope == "organisation":
-        # Seeing every objective and KPI in the tenant is a supervisory view, so
+        # Seeing every objective and KPI in the company is a supervisory view, so
         # it takes someone below you or an HR role. Enforced here and not only
         # hidden in the UI, because the endpoint is callable directly.
         if not hr and not descendants(me):
@@ -2444,13 +2484,14 @@ def _scope_employees(scope, me, hr):
                 "The organisation-wide view is available to managers and HR.",
                 frappe.PermissionError,
             )
-        return frappe.get_all(
-            "Employee", filters={"status": "Active"}, pluck="name", ignore_permissions=True,
-        )
-    # team
-    return manageable_employees() if not hr else frappe.get_all(
-        "Employee", filters={"status": "Active"}, pluck="name", ignore_permissions=True,
+    elif not hr:
+        # team, not HR: their own line
+        return manageable_employees()
+    in_companies = frappe.get_all(
+        "Employee", filters={"status": "Active", "company": ["in", companies or [""]]},
+        pluck="name", ignore_permissions=True,
     )
+    return list({*in_companies, *([me, *descendants(me)] if me else [])})
 
 
 def _kpi_trajectory(k):
@@ -2509,7 +2550,7 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
     hr = _is_hr()
     me = _employee_id()
     if not me and not hr:
-        frappe.throw("No Employee record is linked to your account.")
+        _require_employee()    # ALV-748 (D1): a leaver gets the clear "no longer Active" refusal
     me = me or ""
 
     if not scope:
@@ -2522,6 +2563,9 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
         scope = "team"
 
     subjects = _scope_employees(scope, me, hr)
+
+    # ALV-748 (B3): whose numbers this caller may read: their own, their line's, and for HR their scope.
+    numbers_ok = employees_with_numbers()
 
     goals = frappe.get_all(
         "Individual Goal",
@@ -2547,22 +2591,36 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
                 if _overlaps(str(k["period_start"] or ""), str(k["period_end"] or ""), date_from, date_to)]
 
     # Trajectory / progress narrow what counts as a match.
+    # A number filter only matches rows whose number the caller may read. Otherwise a filter could be used to
+    # find a hidden number by asking "40 to 40" and "41 to 41" (ALV-748, B3).
     wanted_traj = [t.strip() for t in (trajectory or "").split(",") if t.strip()]
     if wanted_traj:
-        goals = [g for g in goals if (g["trajectory"] or "Not Started") in wanted_traj]
-        kpis = [k for k in kpis if _kpi_trajectory(k) in wanted_traj]
+        goals = [g for g in goals if g["employee"] in numbers_ok and (g["trajectory"] or "Not Started") in wanted_traj]
+        kpis = [k for k in kpis if k["employee"] in numbers_ok and _kpi_trajectory(k) in wanted_traj]
 
     if progress_min not in (None, ""):
         lo = flt(progress_min)
-        goals = [g for g in goals if flt(g["progress_pct"]) >= lo]
-        kpis = [k for k in kpis if flt(k["attainment_pct"]) >= lo]
+        goals = [g for g in goals if g["employee"] in numbers_ok and flt(g["progress_pct"]) >= lo]
+        kpis = [k for k in kpis if k["employee"] in numbers_ok and flt(k["attainment_pct"]) >= lo]
     if progress_max not in (None, ""):
         hi = flt(progress_max)
-        goals = [g for g in goals if flt(g["progress_pct"]) <= hi]
-        kpis = [k for k in kpis if flt(k["attainment_pct"]) <= hi]
+        goals = [g for g in goals if g["employee"] in numbers_ok and flt(g["progress_pct"]) <= hi]
+        kpis = [k for k in kpis if k["employee"] in numbers_ok and flt(k["attainment_pct"]) <= hi]
 
     matched_goals = len(goals)
     goals, context_ids = _add_ancestors(goals)
+    if context_ids:
+        # A parent goal owned in a company the caller may not see is not pulled in; its child shows as a root.
+        shown = set(subjects) | numbers_ok
+        outside = {g["employee"] for g in goals if g["name"] in context_ids and g["employee"] not in shown}
+        company_of = dict(frappe.get_all(
+            "Employee", filters={"name": ["in", sorted(outside) or [""]]}, fields=["name", "company"], as_list=True,
+            ignore_permissions=True)) if outside else {}
+        allowed = set(_tree_companies(me, hr))
+        goals = [g for g in goals if g["name"] not in context_ids or g["employee"] in shown
+                 or company_of.get(g["employee"]) in allowed]
+        kept = {g["name"] for g in goals}
+        context_ids = {n for n in context_ids if n in kept}
 
     user = frappe.session.user
     for g in goals:
@@ -2598,6 +2656,21 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
     _decorate_kpis(kpis)
     for k in kpis:
         k["in_cycle"] = (k.get("appraisal_cycle") or "") if k["review_badge"] else ""
+
+    target_ok = employees_with_target()
+    # ALV-748 (B3): last, so nothing above can read a number back after it is blanked. Names, owners, dates and
+    # the cascade stay; the numbers of people outside the caller's line and HR scope do not.
+    for g in goals:
+        g["numbers_hidden"] = int(g["employee"] not in numbers_ok)
+        if g["numbers_hidden"]:
+            target = g["target_value"]
+            g.update({f: None for f in HIDDEN_GOAL_FIELDS})
+            if g["employee"] in target_ok:
+                g["target_value"] = target        # a goal held above you shows its target only
+    for k in kpis:
+        k["numbers_hidden"] = int(k["employee"] not in numbers_ok)
+        if k["numbers_hidden"]:
+            k.update({f: None for f in HIDDEN_KPI_FIELDS})
 
     by_id = {g["name"]: g for g in goals}
 
@@ -2653,7 +2726,7 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
                                "parent_goal", "goal_cascade", "target_value", "unit",
                                "progress_pct", "status", "trajectory", "start_date",
                                "end_date", "can_edit", "is_own", "is_organisational",
-                               "context")}
+                               "context", "numbers_hidden")}
             for g in goals
         ],
     }
@@ -2712,8 +2785,13 @@ def hr_save_kpi(employee, kpi_name, target_value, appraisal_cycle, weightage=0,
                 unit="Number", direction="Higher is Better", category="Financial",
                 baseline_value=0, period_start=None, period_end=None,
                 goal_cascade=None, individual_goal=None, description="", kpi=None):
-    """Create or update a KPI for any employee. `kpi` set = update."""
+    """Create or update a KPI for an employee HR looks after. `kpi` set = update."""
     _require_hr()
+    # ALV-748 (B2): HR's reach stops at their companies. For an update the saved owner counts as well as the
+    # new one, because _write_kpi sets the employee and could move a measure to another company's person.
+    _require_manages(employee)
+    if kpi:
+        _require_manages(frappe.db.get_value("KPI", kpi, "employee"))
     return _write_kpi(
         employee=employee, kpi_name=kpi_name, target_value=target_value,
         appraisal_cycle=appraisal_cycle, weightage=weightage, unit=unit,
@@ -5546,7 +5624,7 @@ def get_manager_review(appraisal=None, view=None):
 def _is_manager_of(employee_id):
     """Return True if the logged-in user is in the direct management chain of employee_id."""
     user = frappe.session.user
-    me_emp = frappe.db.get_value("Employee", {"user_id": user}, "name")
+    me_emp = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")   # ALV-748 M3
     if not me_emp:
         return False
     mgr = frappe.db.get_value("Employee", employee_id, "reports_to")

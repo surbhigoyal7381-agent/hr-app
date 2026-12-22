@@ -22753,6 +22753,8 @@ function deleteDrawerNote(noteId, empId) {
     gpFetch("alvoraa_portal.goals_api.get_goal_detail", {goal_id: goalId}).then(function(g) {
       var pct = Math.round(g.progress_pct || 0);
       var tColor = gpTrajColor(g.trajectory);
+      /* ALV-748 (L1): the numbers of someone outside your line or HR scope arrive blank. Say so; never draw 0%. */
+      var hid = !!g.numbers_hidden, notShown = "\u2013 Not shown", why = "Shown only to this person, their manager and HR";
 
       var el;
       el = document.getElementById("gp-dp-name");         if (el) el.textContent = g.goal_name;
@@ -22762,15 +22764,15 @@ function deleteDrawerNote(noteId, empId) {
       if (el) el.textContent = g.is_organisational
         ? "Organisational objective — not derived from anything above"
         : (g.cascade_name || g.goal_cascade || "");
-      el = document.getElementById("gp-dp-ring");         if (el) el.innerHTML = gpProgressRing(pct, tColor, 60);
-      el = document.getElementById("gp-dp-progress-line");if (el) el.textContent = (g.actual_progress || 0) + " / " + g.target_value + " " + (g.unit || "");
+      el = document.getElementById("gp-dp-ring");         if (el) el.innerHTML = hid ? "" : gpProgressRing(pct, tColor, 60);
+      el = document.getElementById("gp-dp-progress-line");if (el) el.textContent = hid ? notShown : (g.actual_progress || 0) + " / " + g.target_value + " " + (g.unit || "");
       /* R5: the owner and the line see that a review holds this objective. */
-      el = document.getElementById("gp-dp-trajectory");   if (el) el.innerHTML = gpTrajBadge(g.trajectory) + " " + riReviewBadge(g.review_badge);
-      el = document.getElementById("gp-dp-status");       if (el) el.innerHTML = gpStatusBadge(g.status);
+      el = document.getElementById("gp-dp-trajectory");   if (el) el.innerHTML = (hid ? "<div style=\"color:var(--text3);font-size:var(--fs-xs);font-weight:400;white-space:normal\">" + why + "</div>" : gpTrajBadge(g.trajectory) + " ") + riReviewBadge(g.review_badge);
+      el = document.getElementById("gp-dp-status");       if (el) el.innerHTML = hid ? "" : gpStatusBadge(g.status);
       el = document.getElementById("gp-dp-start");        if (el) el.textContent = gpFmtDate(g.start_date);
       el = document.getElementById("gp-dp-end");          if (el) el.textContent = gpFmtDate(g.end_date);
-      el = document.getElementById("gp-dp-target");       if (el) el.textContent = g.target_value + " " + (g.unit || "");
-      el = document.getElementById("gp-dp-actual");       if (el) el.textContent = (g.actual_progress || 0) + " " + (g.unit || "");
+      el = document.getElementById("gp-dp-target");       if (el) el.textContent = hid && g.target_value == null ? notShown : g.target_value + " " + (g.unit || "");
+      el = document.getElementById("gp-dp-actual");       if (el) el.textContent = hid ? notShown : (g.actual_progress || 0) + " " + (g.unit || "");
       el = document.getElementById("gp-dp-assignee");     if (el) el.textContent = g.employee_name || g.employee || "—";
       el = document.getElementById("gp-dp-owner");        if (el) el.textContent = g.created_by_name || g.owner || "—";
       el = document.getElementById("gp-dp-cv-row");       if (el) el.style.display = g.company_value ? "" : "none";
@@ -22833,9 +22835,10 @@ function deleteDrawerNote(noteId, empId) {
             return "<div class=\"gp-contrib\">" +
               "<div class=\"gp-contrib-hdr\">" +
                 "<span class=\"gp-contrib-name\">" + gpEsc(c.employee_name) + "</span>" +
-                "<span class=\"gp-contrib-avg\">" + pfNum(c.avg_attainment) + "% avg</span>" +
+                "<span class=\"gp-contrib-avg\">" + (c.avg_attainment === null ? notShown : pfNum(c.avg_attainment) + "% avg") + "</span>" +
               "</div>" +
               c.kpis.map(function(k) {
+                if (k.numbers_hidden) return "<div class=\"gp-contrib-kpi\"><span>" + gpEsc(k.kpi_name) + "</span><span style=\"color:var(--text3)\">" + notShown + "</span></div>";
                 var colour = pfAttColor(k.attainment_pct || 0);
                 return "<div class=\"gp-contrib-kpi\">" +
                   "<span>" + gpEsc(k.kpi_name) + "</span>" +
@@ -22851,7 +22854,9 @@ function deleteDrawerNote(noteId, empId) {
 
       var evEl = document.getElementById("gp-dp-evidence");
       if (evEl) {
-        if (!g.evidence || !g.evidence.length) {
+        if (hid) {   /* R3-3: a hidden goal's evidence is not shown, which is not the same as none */
+          evEl.innerHTML = "<div style=\"color:var(--text3);font-size:var(--fs-sm)\">" + notShown + "</div>";
+        } else if (!g.evidence || !g.evidence.length) {
           evEl.innerHTML = "<div style=\"color:var(--text3);font-size:var(--fs-sm)\">No evidence submitted yet.</div>";
         } else {
           evEl.innerHTML = "<div class=\"gp-evidence-list\">" + g.evidence.map(function(e) {
@@ -25753,6 +25758,12 @@ window.pfRatingLabel = function(value, scale) {
     }).catch(function(e) { btn.disabled = false; fail((e && e.message) || "The measure was not saved. Try again."); });
   };
 
+  /* ALV-748 (B3): a colleague's numbers outside your line or HR scope arrive blank. Say so; never draw 0%. */
+  var TV_WHY_HIDDEN = "Shown only to this person, their manager and HR";
+  function tvNotShown() {
+    return "<div class=\"tv-pct\" title=\"" + TV_WHY_HIDDEN + "\" style=\"font-size:var(--fs-xs);white-space:normal\">&ndash; Not shown</div>";
+  }
+
   function tvGoalRow(g, flat, hasKids, collapsed) {
     var kf = g.scored_by_kra ? kraFigureHtml(g) : null;
     if (kf) _kraMeasureGoals[g.name] = {name: g.name, goal_name: g.goal_name, appraisal_cycle: g.appraisal_cycle, employee: g.employee};
@@ -25786,13 +25797,16 @@ window.pfRatingLabel = function(value, scale) {
           (g.company_value ? "<span class=\"tv-badge\" style=\"background:var(--surface2);color:var(--text2)\" title=\"" + gpEsc(g.company_value) + "\">" + gpEsc(g.company_value) + "</span>" : "") +
           tvOverdueTag(g.is_overdue) + tvCycleTag(g.review_badge) + "</div>" +
         "<div class=\"tv-meta\">" + tvHighlight(g.employee_name || "") +
-          " · target " + (g.target_value || 0) + " " + gpEsc(g.unit || "") +
+          (g.numbers_hidden && g.target_value == null ? "" : " · target " + (g.target_value || 0) + " " + gpEsc(g.unit || "")) +
           " · " + gpFmtDate(g.start_date) + " – " + gpFmtDate(g.end_date) + "</div>" +
+        /* The reason as plain text, once per hidden objective, in the wide column: a phone has no hover. */
+        (g.numbers_hidden ? "<div class=\"tv-why\" style=\"font-size:var(--fs-xs);color:var(--text3);white-space:normal\">" + TV_WHY_HIDDEN + "</div>" : "") +
       "</div>" +
       "<div class=\"tv-right\">" +
+        (g.numbers_hidden ? tvNotShown() :
         "<div class=\"tv-bar\"><div class=\"tv-bar-fill\" style=\"width:" + pct + "%;background:" + colour + "\"></div></div>" +
         (kf ? "<div class=\"tv-pct\" style=\"font-size:var(--fs-xs);white-space:normal\">" + kf.line + "</div>"
-            : "<div class=\"tv-pct\">" + pct + "%</div>") +
+            : "<div class=\"tv-pct\">" + pct + "%</div>")) +
         "<div class=\"tv-acts\">" +
         (kf && mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();gpOpenMeasure('" + gpEsc(g.name) + "')\">+ Add a measure</button>" : "") +
         (mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenForm('" + gpEsc(g.name) + "')\">" + gpEsc(drT("Check in")) + "</button>" +
@@ -25830,13 +25844,14 @@ window.pfRatingLabel = function(value, scale) {
           tvOverdueTag(k.is_overdue) + tvCycleTag(k.review_badge) + "</div>" +
         "<div class=\"tv-meta\">" + tvHighlight(k.employee_name || "") +
           " · " + tvHighlight(k.category || "") +
-          " · target " + (k.target_value || 0) + " " + gpEsc(k.unit || "") +
-          (k.scored_by_kra ? "" : " · weight " + pfNum(k.weightage) + "%") +
+          (k.numbers_hidden ? "" : " · target " + (k.target_value || 0) + " " + gpEsc(k.unit || "") +
+            (k.scored_by_kra ? "" : " · weight " + pfNum(k.weightage) + "%")) +
           (flat && k.objective ? " · under \"" + gpEsc(k.objective) + "\"" : "") + "</div>" +
       "</div>" +
       "<div class=\"tv-right\">" +
+        (k.numbers_hidden ? tvNotShown() :
         "<div class=\"tv-bar\"><div class=\"tv-bar-fill\" style=\"width:" + pct + "%;background:" + colour + "\"></div></div>" +
-        "<div class=\"tv-pct\" style=\"color:" + colour + "\">" + pfNum(k.attainment_pct) + "%</div>" +
+        "<div class=\"tv-pct\" style=\"color:" + colour + "\">" + pfNum(k.attainment_pct) + "%</div>") +
         "<div class=\"tv-acts\">" +
           (mine ? "<button class=\"tv-icon\" title=\"Log progress\" aria-label=\"Log progress\"" +
                   " onclick=\"event.stopPropagation();pfOpenLog('" + gpEsc(k.name) + "')\">" + TV_ICON.log + "</button>" : "") +

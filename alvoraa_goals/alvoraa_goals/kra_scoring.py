@@ -267,6 +267,10 @@ def load_live(employee, cycle, goal_names=None):
     filters = {"employee": employee, "appraisal_cycle": cycle, "docstatus": ["!=", 2]}
     if goal_names:
         filters["name"] = ["in", list(goal_names)]
+    else:
+        # ALV-748 (M1): a future-plan objective is next period's, and the review copy skips it too. Not when the
+        # caller names the objective (recalculate_objective), which indexes the result by that name.
+        filters["is_future_plan"] = ["!=", 1]
     goals = frappe.get_all(
         "Individual Goal", filters=filters,
         fields=["name", "goal_type", "kra", "status", "target_value", "progress_mode", "start_date", "end_date"],
@@ -741,11 +745,16 @@ def generation_report(cycle, employees, also_goals=(), also_kpis=()):
     templates, chosen = templates_for(employees)
     goals = frappe.get_all(
         "Individual Goal",
-        filters={"employee": ["in", employees or [""]], "docstatus": ["!=", 2], "status": ["!=", "Cancelled"]},
+        filters={"employee": ["in", employees or [""]], "docstatus": ["!=", 2], "status": ["!=", "Cancelled"],
+                 "is_future_plan": ["!=", 1]},   # ALV-748: as load_live
         or_filters={"appraisal_cycle": cycle, "name": ["in", list(also_goals) or [""]]},
         fields=["name", "employee", "kra", "goal_type", "goal_name"])
+    # ALV-748: measures are reached through their objective, whatever cycle they are filed in, as load_live does;
+    # `also_kpis` (ALV-759) are the late measures Generate would pull in.
     kpis = frappe.get_all("KPI", filters={"employee": ["in", employees or [""]], "status": ["!=", "Cancelled"]},
-                          or_filters={"appraisal_cycle": cycle, "name": ["in", list(also_kpis) or [""]]}, fields=["name", "employee", "individual_goal"])
+                          or_filters={"individual_goal": ["in", [g.name for g in goals] or [""]],
+                                      "name": ["in", list(also_kpis) or [""]]},
+                          fields=["name", "employee", "individual_goal"])
     pending_kpis = {}
     if kpis:
         owner = {k.name: k.employee for k in kpis}

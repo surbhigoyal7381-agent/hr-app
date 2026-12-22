@@ -26364,13 +26364,44 @@ window.pfRatingLabel = function(value, scale) {
 
   /* ── HR administration ────────────────────────────── */
 
+  /* Slice 199: words for the company lines. Frappe's `__` when it is on the page; {0} filled in one place. */
+  function pfCoT(text, args) {
+    var out = (typeof window.__ === "function") ? window.__(text) : text;
+    (args || []).forEach(function(a, i) { out = out.split("{" + i + "}").join(String(a)); });
+    return out;
+  }
+
+  /* "A", "A and B", "A, B and C". The server sends only the caller's own companies; none for a CXO. */
+  function pfCompanyNames(names) {
+    if (names.length < 2) return names.join("");
+    return pfCoT("{0} and {1}", [names.slice(0, -1).join(", "), names[names.length - 1]]);
+  }
+
+  /* The "Showing people of ..." line, and for HR with no company the setup line in place of the body with the
+     two buttons hidden. The server refuses them too; this only stops offering what would be refused. True when
+     the person has no company. */
+  function pfHrScope() {
+    var s = _pfSetup || {}, none = !!s.no_company, line = document.getElementById("pf-hr-scope");
+    if (line) line.textContent = (!none && (s.companies || []).length)
+      ? pfCoT("Showing people of {0}.", [pfCompanyNames(s.companies)]) : "";
+    ["pf-hr-new", "pf-hr-export", "pf-hr-cycle"].forEach(function(id) {
+      var b = document.getElementById(id);
+      if (b) b.style.display = none ? "none" : "";
+    });
+    if (none) {
+      pfSetHtml("pf-hr-body", "<div class=\"callout callout-warn\" role=\"status\">" + gpEsc(pfCoT(
+        "You are not set up to look after any company, so no people or reviews are listed. Ask an HR manager to add your company.")) + "</div>");
+    }
+    return none;
+  }
+
   window.pfLoadHr = function(force) {
-    if (_pfSetup && !force) { pfLoadHrCycle(); return; }
+    if (_pfSetup && !force) { if (!pfHrScope()) pfLoadHrCycle(); return; }
     pfSetHtml("pf-hr-body", pfEmpty("Loading setup…"));
     pf("hr_get_setup").then(function(s) {
       _pfSetup = s;
       pfFillHrSelects();
-      pfLoadHrCycle();
+      if (!pfHrScope()) pfLoadHrCycle();
     }).catch(function(e) {
       pfSetHtml("pf-hr-body", "<div class=\"callout callout-warn\">Failed to load HR setup: " + gpEsc(e.message) + "</div>");
     });
@@ -31983,6 +32014,7 @@ window.pfRatingLabel = function(value, scale) {
   function apsHtmlSelectEmps() {
     return '<div class="aps-s-title">Select Employees</div>' +
       '<div class="aps-s-sub">Filter active employees and select who to include in this cycle. An appraisal will be created for each selected person.</div>' +
+      '<div class="aps-s-sub" id="aps-scope-line" role="status"></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">' +
         '<div><div class="gp-label" style="margin-bottom:4px">Department</div>' +
         '<select class="gp-input" id="aps-f-dept" style="height:34px;padding:6px 8px" onchange="apsEmpFetch()"><option value="">All Departments</option></select></div>' +
@@ -32113,6 +32145,9 @@ window.pfRatingLabel = function(value, scale) {
   }
 
   function apsPopulateEmpDropdowns(opts) {
+    var scopeLine = document.getElementById("aps-scope-line");
+    if (scopeLine) scopeLine.textContent = (opts.companies || []).length
+      ? pfCoT("Showing people of {0}.", [pfCompanyNames(opts.companies)]) : "";
     function fill(id, items, valFn, lblFn) {
       var sel = document.getElementById(id);
       if (!sel || sel.options.length > 1) return;
@@ -32317,6 +32352,12 @@ window.pfRatingLabel = function(value, scale) {
       if (btn) { btn.disabled = false; btn.textContent = "Launch Cycle"; }
       var msg = r.message || (launch ? "Cycle launched." : "Draft saved.");
       if (window.frappe && frappe.show_alert) frappe.show_alert({message: msg, indicator: "green"}, 5);
+      if (r.left_out) {
+        /* Slice 199: a number, no names. It stays on the HR tab until HR's next action (the toast is gone in 6 s). */
+        pfSetHtml("pf-hr-msg", "<div class=\"callout callout-warn\" role=\"status\" style=\"margin-bottom:8px\">" + gpEsc(r.left_out === 1
+          ? pfCoT("1 person is not in your companies and was left out.")
+          : pfCoT("{0} people are not in your companies and were left out.", [r.left_out])) + "</div>");
+      }
       if (launch) {
         switchPanel("goals");
         gpShowTab("hr");

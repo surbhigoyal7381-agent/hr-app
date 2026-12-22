@@ -48,8 +48,10 @@ def execute(filters=None):
 	ctx = prepare(rule_set, from_date, to_date)
 
 	# ALV-752: a salary slip shows Basic for the whole month only for exactly one calendar month.
+	# The rule set's tick must be on too: with it off no slip shows them.
 	whole_month = (getdate(from_date) == get_first_day(getdate(from_date))
-	               and getdate(to_date) == get_last_day(getdate(from_date)))
+	               and getdate(to_date) == get_last_day(getdate(from_date))
+	               and bool(rule_set.show_pay_losses_as_lines))
 	rows, skipped = [], []
 	employees = _employees(company, filters, from_date, to_date)
 	loans = _loans_for([e.name for e in employees], from_date, to_date)
@@ -344,7 +346,8 @@ def _message(rule_set, from_date, to_date, skipped, live=True, undated_leavers=0
 		  "inside Basic earned and Net, and is shown only to split it out. An approved leave is "
 		  "never doubled."),
 		_("<b>Basic shown</b> and the deduction columns beside it are filled only when the dates are one whole "
-		  "calendar month, because only then does a salary slip show them. Otherwise they are blank. "
+		  "calendar month and the rule set has <b>Show pay losses as lines on the salary slip</b> ticked, because "
+		  "only then does a salary slip show them. Otherwise they are blank. "
 		  "<b>Basic shown</b> is the Basic the salary slip prints for a whole month. The slip then takes "
 		  "off Absence, Short hours, 11 AM, Double deduction, Held days, Unpaid leave and Days not on "
 		  "payroll as lines, and adds Leave credit pay, to reach <b>Basic earned</b>. Net is the same "

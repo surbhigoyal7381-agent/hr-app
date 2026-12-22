@@ -73,6 +73,17 @@ def _log_failure(name):
 		pass
 
 
+def _lines_taken_off(doc):
+	"""ALV-752: a slip that shows Basic for the whole month has the losses as deduction lines, so
+	its gross is larger than the pay earned by exactly those lines. The limit is measured against
+	pay earned, as it always was, so the engine's deduction lines are taken back out of gross
+	here. Zero on a slip with no such lines."""
+	from alvoraa_portal.payroll_slip import _engine_line_rows
+
+	deductions = {id(r) for r in doc.get("deductions") or []}
+	return sum(flt(r.amount) for r in _engine_line_rows(doc) if id(r) in deductions)
+
+
 def slip_onload(doc, method=None):
 	"""Salary Slip onload. HR roles only, decided here on the server. Never raises."""
 	try:
@@ -82,7 +93,7 @@ def slip_onload(doc, method=None):
 		for row in doc.get("deductions") or []:
 			if row.salary_component in parts:
 				parts[row.salary_component] += flt(row.amount)
-		found = result(doc.gross_pay, parts, limit_of(doc.company))
+		found = result(flt(doc.gross_pay) - _lines_taken_off(doc), parts, limit_of(doc.company))
 		if found:
 			doc.set_onload("alvoraa_recovery", found)
 	except Exception:
@@ -91,7 +102,7 @@ def slip_onload(doc, method=None):
 
 def entry_onload(doc, method=None):
 	"""Payroll Entry onload: how many slips are over, with up to 10 names. Names and counts
-	only, never an amount. Two queries however many slips. Never raises."""
+	only, never an amount. Three queries however many slips (the third takes the ALV-752 lines back out). Never raises."""
 	try:
 		if doc.docstatus == 2 or not HR_ROLES & set(frappe.get_roles()):
 			return
@@ -127,8 +138,29 @@ def entry_onload(doc, method=None):
 			.groupby(row.parent)
 			.run()
 		)
+		# ALV-752: the engine's deduction lines are not recovery and not pay earned (see
+		# _lines_taken_off). One more grouped query, however many slips.
+		from alvoraa_portal.payroll_slip import ENGINE_REF, LINE_NAMES
+
+		line = frappe.qb.DocType("Additional Salary")
+		lines = dict(
+			frappe.qb.from_(row)
+			.join(line)
+			.on(row.additional_salary == line.name)
+			.select(row.parent, Sum(row.amount))
+			.where(
+				(row.parent.isin(readable))
+				& (row.parenttype == "Salary Slip")
+				& (row.parentfield == "deductions")
+				& (row.salary_component.isin(LINE_NAMES))
+				& (line.ref_doctype == ENGINE_REF)
+			)
+			.groupby(row.parent)
+			.run()
+		)
 		for s in slips:
 			s.total = sums.get(s.name, 0)
+			s.gross_pay = flt(s.gross_pay) - flt(lines.get(s.name, 0))
 		over = sorted(
 			(
 				s

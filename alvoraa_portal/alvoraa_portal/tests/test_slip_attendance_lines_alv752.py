@@ -22,9 +22,11 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, flt
 
 from alvoraa_portal import payroll_slip
+from alvoraa_portal import recovery_limit as rl
 from alvoraa_portal.payroll_month import summarise_month
 from alvoraa_portal.payroll_rules import DayVerdict
 from alvoraa_portal.tests import test_pay_slip_marks_067 as base
+from alvoraa_portal.tests import test_recovery_limit_181 as rl_fx
 from alvoraa_portal.tests.test_pay_slip_marks_067 import (
 	BASE, BASIC, DAYS, END, JUNIOR, START, SENIOR, _employee, _slip, _switch, _wipe, _work,
 )
@@ -560,3 +562,217 @@ class TestRoundTwo(LinesCase):
 			with self.assertRaises(payroll_slip.LinesStuck):
 				_slip(self.emp, summary)
 		self.assertEqual(frappe.db.get_value("Employee", self.emp, "middle_name"), before)
+
+
+def _tick(on):
+	frappe.db.set_value("Alvoraa Payroll Rule Set", base._rule_set(), "show_pay_losses_as_lines", 1 if on else 0)
+	frappe.clear_cache(doctype="Alvoraa Payroll Rule Set")
+
+
+def _fingerprint(doc):
+	rows = lambda t: sorted((r.salary_component, flt(r.amount, 2), flt(r.default_amount, 2),
+	                         r.depends_on_payment_days) for r in doc.get(t))
+	return {"earnings": rows("earnings"), "deductions": rows("deductions"), "net": flt(doc.net_pay, 2),
+	        "gross": flt(doc.gross_pay, 2), "payment_days": flt(doc.payment_days, 3),
+	        "total_working_days": flt(doc.total_working_days, 3), "absent_days": flt(doc.absent_days, 3)}
+
+
+class TestRoundThreeTick(LinesCase):
+	"""ALV-752 round 3 (a): the rule set's tick. Off is how every company behaves until a human ticks it."""
+
+	def tearDown(self):
+		_tick(True)
+		super().tearDown()
+
+	def _busy_month(self):
+		return _month(_worked(DAYS - 4) + [DayVerdict(absent=True), DayVerdict(slab_quarters=2),
+		                                   DayVerdict(extra_quarters=1), DayVerdict(held=True)])
+
+	def test_off_a_slip_is_priced_exactly_as_it_was_before_the_lines_existed(self):
+		summary = self._busy_month()
+		_tick(False)
+		off = _slip(self.emp, summary)
+		_tick(True)
+		with patch.object(payroll_slip, "_whole_month_basic_row", return_value=None):
+			before = _slip(self.old_way, summary)       # the same pricing the base commit gives
+		self.assertEqual(_fingerprint(off), _fingerprint(before))
+		self.assertEqual(_amount(off, BASIC), flt(summary.earning_basic, 2))
+		for c in payroll_slip.LINE_NAMES:
+			self.assertIsNone(_row(off, c), c)
+		self.assertEqual(frappe.db.count("Additional Salary", {"employee": self.emp, "salary_component":
+		                                                      ("in", payroll_slip.LINE_NAMES)}), 0)
+
+	def test_off_there_is_no_note_about_lines_and_no_refusal_at_submit(self):
+		summary = self._busy_month()
+		_tick(False)
+		slip = _slip(self.emp, summary)
+		notes = _notes(slip)
+		self.assertNotIn("Held Days (Not Paid Yet)", notes)
+		self.assertNotIn("whole month", notes)
+		slip.reload()
+		slip.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "month_summary", side_effect=AssertionError("looked at the month")):
+			payroll_slip.check_attendance_lines_before_submit(slip)     # returns before it looks at the month
+		self.assertEqual(_submit_net(slip, summary), _fingerprint(slip)["net"])
+
+	def test_on_the_same_month_does_have_the_lines(self):
+		summary = self._busy_month()
+		slip = _slip(self.emp, summary)
+		self.assertTrue(_row(slip, ABSENCE))
+		self.assertIn("Held Days (Not Paid Yet)", _notes(slip))
+
+	def test_switching_the_tick_off_takes_the_lines_back_at_the_next_save_and_nothing_else_moves(self):
+		summary = self._busy_month()
+		slip = _slip(self.emp, summary)
+		on_net = flt(slip.net_pay, 2)
+		self.assertTrue(_row(slip, ABSENCE))
+		_tick(False)
+		slip = base._resave(slip, summary)
+		self.assertEqual(flt(slip.net_pay, 2), on_net)
+		self.assertEqual(_amount(slip, BASIC), flt(summary.earning_basic, 2))
+		for c in payroll_slip.LINE_NAMES:
+			self.assertIsNone(_row(slip, c), c)
+		self.assertEqual(frappe.db.count("Additional Salary", {"employee": self.emp, "docstatus": 1,
+		                                                      "salary_component": ("in", payroll_slip.LINE_NAMES)}), 0)
+
+	def test_switching_the_tick_off_leaves_a_submitted_slip_alone(self):
+		summary = self._busy_month()
+		slip = _slip(self.emp, summary)
+		slip.reload()
+		slip.flags.ignore_permissions = True
+		with patch.object(payroll_slip, "month_summary", return_value=summary):
+			slip.submit()
+		before = _fingerprint(frappe.get_doc("Salary Slip", slip.name))
+		_tick(False)
+		after = frappe.get_doc("Salary Slip", slip.name)
+		self.assertEqual(after.docstatus, 1)
+		self.assertEqual(_fingerprint(after), before)
+
+	def test_report_off_has_no_line_columns_but_keeps_the_double_deduction_ones(self):
+		_work(self.emp, red_days=3, normal_days=5)
+		args = {"company": base.COMPANY, "employee": self.emp, "from_date": str(START), "to_date": str(END)}
+
+		def row():
+			_c, rows, _m = report.execute(dict(args))[:3]
+			return [r for r in rows if r["employee"] == self.emp][0]
+		lines = ("absence_deduction", "short_hours_deduction", "held_deduction", "unpaid_leave_deduction",
+		         "not_on_payroll_deduction", "leave_credit_earning", "basic_shown")
+		_tick(False)
+		off = row()
+		_tick(True)
+		on = row()
+		for c in lines:
+			self.assertIsNone(off[c], c)
+			self.assertIsNotNone(on[c], c)
+		for c in ("double_quarters", "double_deduction", "late_window_deduction", "basic", "net"):
+			self.assertIsNotNone(off[c], c)
+			self.assertEqual(off[c], on[c], c)
+
+
+def _notes(slip):
+	return " ".join(frappe.get_all("Comment", filters={"reference_doctype": "Salary Slip", "reference_name": slip.name,
+	                                                 "comment_type": "Comment"}, pluck="content"))
+
+
+def _submit_net(slip, summary):
+	slip.reload()
+	slip.flags.ignore_permissions = True
+	with patch.object(payroll_slip, "month_summary", return_value=summary):
+		slip.submit()
+	return flt(frappe.db.get_value("Salary Slip", slip.name, "net_pay"), 2)
+
+
+class TestRoundThreeLeaveCreditPay(LinesCase):
+	"""(b): the leave-credit earning is its own component and never the stock Leave Encashment."""
+
+	def _credit_summary(self):
+		return _month(_worked(DAYS), earns_leave_credits=True, period_days=15, credit_per_period=3, monthly_cap=3)
+
+	def test_the_component_is_leave_credit_pay_and_it_is_made_with_the_right_flags(self):
+		self.assertEqual(CREDIT, "Leave Credit Pay")
+		frappe.delete_doc("Salary Component", CREDIT, force=True, ignore_permissions=True)
+		payroll_slip.make_line_components()
+		c = frappe.db.get_value("Salary Component", CREDIT, ["type", "depends_on_payment_days", "disabled",
+		                                                     "do_not_include_in_total", "statistical_component"],
+		                        as_dict=True)
+		self.assertEqual((c.type, c.depends_on_payment_days, c.disabled, c.do_not_include_in_total,
+		                  c.statistical_component), ("Earning", 0, 0, 0, 0))
+
+	def test_on_the_credit_is_written_as_leave_credit_pay_never_as_leave_encashment(self):
+		slip = _slip(self.emp, self._credit_summary())
+		self.assertTrue(_row(slip, "Leave Credit Pay"))
+		self.assertIsNone(_row(slip, "Leave Encashment"))
+		self.assertEqual(frappe.db.count("Additional Salary", {"employee": self.emp, "salary_component":
+		                                                      "Leave Encashment"}), 0)
+		self.assertEqual(frappe.db.count("Additional Salary", {"employee": self.emp, "docstatus": 1,
+		                                                      "salary_component": "Leave Credit Pay"}), 1)
+
+	def test_off_nothing_is_written_for_the_credit_on_either_component(self):
+		_tick(False)
+		try:
+			slip = _slip(self.emp, self._credit_summary())
+		finally:
+			_tick(True)
+		for c in ("Leave Credit Pay", "Leave Encashment"):
+			self.assertIsNone(_row(slip, c), c)
+			self.assertEqual(frappe.db.count("Additional Salary", {"employee": self.emp, "salary_component": c}), 0)
+
+	def test_a_stock_leave_encashment_component_that_depends_on_payment_days_no_longer_matters(self):
+		"""DTC's real shape: the stock component is scaled by payment days. The credit no longer uses it."""
+		frappe.db.set_value("Salary Component", "Leave Encashment", "depends_on_payment_days", 1)
+		try:
+			slip = _slip(self.emp, self._credit_summary())
+			self.assertTrue(_row(slip, "Leave Credit Pay"))
+			self.assertEqual(_amount(slip, BASIC), flt(BASE, 2))
+		finally:
+			frappe.db.set_value("Salary Component", "Leave Encashment", "depends_on_payment_days", 0)
+
+
+class TestRoundThreeRecoveryLimit(LinesCase):
+	"""(c): slice 181 measures against pay earned, as before, when the slip carries lines."""
+
+	def _with_advance(self, slip, amount):
+		slip.append("deductions", {"salary_component": rl.ADVANCE_COMPONENT, "amount": amount})
+		return slip
+
+	def _found(self, slip):
+		slip.set_onload("alvoraa_recovery", None)
+		rl.slip_onload(slip)
+		return slip.get_onload("alvoraa_recovery")
+
+	def test_a_recovery_over_the_limit_on_old_pricing_still_shows_over_with_the_same_percentage(self):
+		summary = _month(_worked(DAYS - 12) + [DayVerdict(absent=True)] * 12)   # 19 days paid
+		new, old = self.both(summary)
+		recovery = flt(summary.earning_basic * 0.55, 2)                            # 55% of pay earned
+		self._with_advance(new, recovery)
+		self._with_advance(old, recovery)
+		self.assertGreater(flt(new.gross_pay), flt(old.gross_pay))               # the lines made gross larger
+		found_new, found_old = self._found(new), self._found(old)
+		self.assertEqual(found_old["state"], "over")
+		self.assertEqual(found_new["state"], "over")
+		for k in ("pct", "total", "gross", "limit"):
+			self.assertEqual(found_new[k], found_old[k], k)
+
+	def test_a_slip_with_no_lines_is_measured_on_its_own_gross(self):
+		slip = _slip(self.emp, _month(_worked(DAYS)))
+		self._with_advance(slip, 1000)
+		self.assertEqual(self._found(slip)["gross"], flt(slip.gross_pay))
+
+	def test_the_payroll_entry_line_agrees_with_the_slip(self):
+		summary = _month(_worked(DAYS - 12) + [DayVerdict(absent=True)] * 12)
+		slip = _slip(self.emp, summary)
+		recovery = flt(summary.earning_basic * 0.55, 2)
+		entry = "T181-ALV752-PE"
+		rl_fx.add_entry(base.COMPANY, entry)
+		try:
+			frappe.db.set_value("Salary Slip", slip.name, "payroll_entry", entry)
+			frappe.get_doc({"doctype": "Salary Detail", "name": slip.name + "-adv", "parent": slip.name,
+			                "parenttype": "Salary Slip", "parentfield": "deductions", "idx": 99,
+			                "salary_component": rl.ADVANCE_COMPONENT, "amount": recovery}).db_insert()
+			doc = frappe.get_doc("Payroll Entry", entry)
+			rl.entry_onload(doc)
+			found = doc.get_onload("alvoraa_recovery_entry")
+			self.assertEqual(found["over"], 1)
+		finally:
+			frappe.db.delete("Salary Detail", {"name": slip.name + "-adv"})
+			frappe.db.delete("Payroll Entry", {"name": entry})

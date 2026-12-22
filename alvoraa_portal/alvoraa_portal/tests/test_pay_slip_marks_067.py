@@ -171,7 +171,9 @@ def _rule_set():
 
 
 def _switch(on):
-	frappe.db.set_value("Alvoraa Payroll Rule Set", _rule_set(), "enabled", 1 if on else 0)
+	# ALV-752: the lines tick follows the switch, so these tests keep proving the slip with lines.
+	frappe.db.set_value("Alvoraa Payroll Rule Set", _rule_set(),
+	                    {"enabled": 1 if on else 0, "show_pay_losses_as_lines": 1 if on else 0})
 	frappe.clear_cache(doctype="Alvoraa Payroll Rule Set")
 
 

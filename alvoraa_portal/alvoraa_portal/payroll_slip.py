@@ -92,7 +92,7 @@ HELD_COMPONENT = "Held Days (Not Paid Yet)"
 UNPAID_LEAVE_COMPONENT = "Unpaid Leave"
 NOT_ON_PAYROLL_COMPONENT = "Days Not On Payroll"
 # The one earning: leave credits worth more than the leave days taken.
-LEAVE_CREDIT_COMPONENT = "Leave Encashment"
+LEAVE_CREDIT_COMPONENT = "Leave Credit Pay"
 
 # (component, abbreviation, month-summary figure). All deductions but the last.
 ATTENDANCE_LINES = (
@@ -103,7 +103,7 @@ ATTENDANCE_LINES = (
 	(HELD_COMPONENT, "ATHLD", "held_deduction"),
 	(UNPAID_LEAVE_COMPONENT, "ATUPL", "unpaid_leave_deduction"),
 	(NOT_ON_PAYROLL_COMPONENT, "ATNOP", "not_on_payroll_deduction"),
-	(LEAVE_CREDIT_COMPONENT, "ATLEC", "leave_credit_earning"),
+	(LEAVE_CREDIT_COMPONENT, "ATLCP", "leave_credit_earning"),
 )
 LINE_NAMES = tuple(c for c, _a, _f in ATTENDANCE_LINES)
 
@@ -499,6 +499,12 @@ def _is_whole_month(doc):
 	return start == get_first_day(start) and end == get_last_day(start)
 
 
+def lines_on(rule_set):
+	"""Whether this company's rule set shows pay losses as lines on the slip. Off is the default
+	and means the slip is priced exactly as before ALV-752."""
+	return bool(rule_set and cint(rule_set.get("show_pay_losses_as_lines")))
+
+
 class LinesStuck(frappe.ValidationError):
 	"""The fallback itself failed. Raised so the save stops: a draft must never be saved with a
 	Net pay the guard has refused."""
@@ -591,7 +597,7 @@ def check_attendance_lines_before_submit(doc, method=None):
 	lines and Basic as the days earned it, is right as it stands and is let through - unless a
 	component it needed is wrong, which is refused so HR fixes it."""
 	rule_set = rule_set_for(doc.company)
-	if not rule_set:
+	if not rule_set or not lines_on(rule_set):
 		return
 	summary = month_summary(doc.employee, doc.company, doc.start_date, doc.end_date, rule_set)
 	if summary is None:
@@ -690,7 +696,13 @@ def on_salary_slip_validate(doc, method=None):
 		if basic_row:
 			basic_row.depends_on_payment_days = 1
 		doc.calculate_net_pay()
-		_show_whole_basic(doc, summary, rule_set, basic_row, _net_without_lines(doc))
+		if lines_on(rule_set):
+			_show_whole_basic(doc, summary, rule_set, basic_row, _net_without_lines(doc))
+		elif _engine_line_rows(doc):
+			# The tick was switched off after this draft was saved with lines: take them back, so
+			# the slip is priced exactly as it was before the lines existed.
+			_write_lines(doc, {}, rule_set)
+			doc.calculate_net_pay()
 		# Frappe worked these out in its own validate, from ITS net pay. The
 		# portal shows year_to_date straight off the slip.
 		doc.compute_year_to_date()
@@ -698,7 +710,7 @@ def on_salary_slip_validate(doc, method=None):
 		doc.compute_component_wise_year_to_date()
 
 		if summary.days_held:
-			_note(doc, _held_note(summary))
+			_note(doc, _held_note(summary, lines_on(rule_set)))
 	except LinesStuck:
 		raise
 	except Exception:
@@ -854,11 +866,14 @@ def post_slip_notes(doc, method=None):
 	doc.flags.alvoraa_notes = None
 
 
-def _held_note(summary):
-	return (
+def _held_note(summary, with_lines=False):
+	note = (
 		"{0} day(s) are held for a missing check-out and are NOT in these paid "
 		"days. Each is neither paid nor deducted until the missing time is supplied "
 		"and HR approves it. A day approved after this slip is final is paid by hand "
-		"today: nothing adds it to a later slip. Where Basic is shown for the whole month, "
-		"the held days are held back as the line 'Held Days (Not Paid Yet)'; it is not a fine."
+		"today: nothing adds it to a later slip."
 	).format(summary.days_held)
+	if with_lines:
+		note += (" Where Basic is shown for the whole month, the held days are held back as the "
+		         "line 'Held Days (Not Paid Yet)'; it is not a fine.")
+	return note

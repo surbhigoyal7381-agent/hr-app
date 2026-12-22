@@ -314,3 +314,128 @@ I also folded the tester's lock note into section 11 rather than repeating it as
 ## Subtract pass on this section
 
 I removed a draft point that the extra fix-request read after an approved leave is a cost: the pin is unchanged and it happens only on a refusal. I also removed a repeat of the first review's AC table, because the fixes change no AC status except AC-26, whose heading is now met.
+
+---
+
+# Re-review of fix round 3 (23 Dec 2026)
+
+**Read at:** worktree `/Users/mac/hr-app/.claude/worktrees/197-absent-tile-actions`, branch `slice/197-absent-tile-actions`, HEAD `da16e520`. Diff `63f95816..da16e520`: `28e2c4b8`, `85ba75cc` (code, tests, AC-40) and `da16e520` (03 notes only). All three by this slice, no merge commits. `origin/dev` fetched: **`76290e84`** (slice 199), not yet in the branch. ERPNext source read (read only) in container `a197-bench`, which mounts this worktree.
+
+## Verdict: SHIP WITH FIXES
+
+**R1 and R2 are closed, and the four screen defects from the test report are fixed in the code.** One small new difference from the prototype came in with the button change: the **Done** button on the success sheet is now small and on the right, but the prototype draws it full width (F1, P3). The branch also needs a rebase onto `origin/dev`, which will hit one conflict in `scripts/run_dom_tests.js` (section "Rebase"). The browser re-check is being run by the tester now. I did not wait for it, so **nothing in this section proves how the screens look**.
+
+**What I ran myself:**
+- **DOM:** `portal_absent_197_test.js` **84 passed, 0 failed**. The neighbours that share the changed code also pass: `portal_leaver_report_089_test.js` 39/0, `portal_visibility_100_test.js` 89/0, `portal_absent_194_test.js` 70/0 (run in a scratch copy of this worktree).
+- **Break tests, in the scratch copy (deleted afterwards):**
+  - `stopPropagation` taken out of `lvKeys` → **82 passed, 2 failed**: "Escape in the form closes the form only, not See all" and "focus returns to the button that opened it". Right reason.
+  - `#lv-host .pfx-scrim{z-index:1310}` taken out → **83 passed, 1 failed**: "the leaver form's backdrop sits above the See all sheet". Right reason.
+- **Python: not re-run by me.** The only site on `a197-bench` is `ci197.localhost`, it has `allow_tests` off, and the tester may be using it for the browser pass. I did not change its config. The engineer's numbers and their red-first run of the new test are **their claim, not mine**.
+
+## R1 · the log line: closed. Her D2 condition is kept
+
+**What the code does now** (`absent_without_leave.py`, the `except Exception` branch after `doc.save()`): the line is written when the Employee has a login (`doc.user_id`) **and** reads `Left` at the moment of the catch. The `User.enabled` read is gone. The title and message now say "if", as asked.
+
+**Does keeping `user_id` break D2?** **No. Proven by reading ERPNext** (`erpnext/setup/doctype/employee/employee.py:175-178` and `:300-302`):
+- ERPNext switches the login off only `if self.user_id`. With no login there is no User save, so there is no sign-out, no mid-save commit, and no login to come back on.
+- D2 is "Left, but the login is back on". That needs a login. So "no login, no line" drops only rows that could never describe D2.
+
+**Does the new test show the real case?** **Yes, at the point that matters.** `test_the_line_is_written_even_when_the_login_already_reads_off` switches the login off inside the same transaction and then fails. That is exactly what the `except` sees in the real D2 case. With the old `enabled` read put back, the login reads 0 and no line is written, so the test goes red (0 != 1). **Inferred by reading**; the red run is the engineer's. The mid-save commit itself is still not simulated, but this read does not depend on it.
+
+**Still true:** a failure with no live session that rolls back fully also writes a row (the person is not Left afterwards). The message says "if", so the row is honest. OPS-11's count after each release stays the backstop. **Acceptable simplification.**
+
+## R2 · AC-40 wording: closed
+
+The AC-40 approved-leave sentence in `02-functional-spec.md` now matches the code word for word (`absent_without_leave.py`, the `later == "leave"` refusal). The test named in AC-40, `test_approved_leave_after_date_has_its_own_words`, exists (`test_absent_197_call.py:198`). **Proven (read).**
+
+## The form above See all (`#lv-host .pfx-scrim{z-index:1310}`)
+
+**Where `#lv-host` opens.** `lvHost` is called by two forms only (proven, grep):
+1. 197's Mark left form (`awMarkPaint`).
+2. 089's Left? form (`lvPaint`), opened from the tile and the See all sheet, and from the **scorecard page** icon (`sc-left-btn`).
+
+**What sits above and below it now** (every `z-index` of 1100 or more in `ess/*.css` read):
+- Still above it: the document viewer `.mpf-dv` 1400, and both toast stacks at 3000 (`.toast-wrap`, `.gp-toast-wrap`). So an error toast raised while the form is open is still seen.
+- Now below it: `.hm-ov` 1300 (the point of the fix); `.tv-toast` 1300, the team tree's own message line; and the 1200 backdrops (`.gp-backdrop`, `.ocs-back`).
+- Neither form opens a dialog, viewer or team-tree message on top of itself. I read both forms' code for `Modal`, `gpConfirm`, `mpf` and `showLoad`, and found none. **So I found no screen where the new level hides something. Inferred from reading. Not seen in a browser.**
+- The other two `.pfx` sheets (held days "Send N days to HR?" through `#pfx-host`, and the bulk confirm `#bk-confirm`) are not inside `#lv-host`. They keep 1170. **Proven (read).**
+
+## Escape now stops at the form (`lvKeys` `stopPropagation`)
+
+**`lvKeys` has three callers** (proven, grep): 197's form, 089's form, and 089's "Managers can see" dialog (`lvSeeDialog`).
+
+**Does it break 089's form when opened outside See all?** **No.** `stopPropagation` on the form keeps the key from reaching `document`. I read every `document` keydown listener (14). With only 089's form open, none of them has anything to do:
+- the See all handler returns at once when `#hm-ov` is absent;
+- the viewer handler has no viewer open;
+- the others belong to other screens' own dialogs.
+
+089's own Escape test (`portal_leaver_report_089_test.js` step 7: the sheet closes and focus goes back to the icon) passed in my run. **Proven (read, and my run).** "Managers can see" is opened from a page card, not from a dialog, and the confirm that can open over it (`visReview`) is added to the page separately, with its own Escape handler. So it is not affected either. **Proven (read).**
+
+**The Tab trap with both open.** The See all handler also traps Tab. It acts only when focus is on its own first or last button. While the form has focus it does nothing, so the form's own trap wins. **Proven (read).**
+
+## Shared `.pfx-sheet` and `.pfx-sheet h2` colour
+
+`body` already uses `color:var(--text)` (`frame.css:13`), so the sheet colour only re-states it. The `h2` rule is the part that changes something: it overrides a heading colour from outside our CSS. No `h2` rule in `ess/*.css` sets one [ASSUMPTION: it comes from the framework stylesheet; I did not trace it]. The same `color:var(--text)` pattern is already used on `.gm-sheet h2` and `.nf-gh h2`.
+- **Who else gets it:** the held-days send sheet and the bulk-fix confirm. In dark mode their title had the same 1.08:1 fault, so this fixes them too. In light mode the title moves to the body text colour, which is close to what it was. `color-scheme:dark` also gives their time boxes the dark native picker.
+- **This is an improvement for both. Inferred from the CSS. Not seen in a browser.**
+
+## Focus (`awSheetDraw`, `awMarkDone`)
+
+- **`awSheetDraw`:** if the redraw removes the focused element, focus goes to the header Close (`#hm-sheet .hm-sh-h button`, which `hmOpenSheet` always draws). The header is outside the redrawn body, so focus there survives the next redraw. **Proven (read).** One cost: after "Show 25 more", focus jumps to Close at the top, not to the new rows. Acceptable.
+- **`awMarkDone` with See all open:** focus goes to Close, then the list reloads. **Proven (read).**
+
+## The new buttons compared with prototype-v1
+
+| Part | prototype-v1 | Built now | Same? |
+|---|---|---|---|
+| Tile and See all row button | bordered 1.5 px `--border2`, `--surface`, 34 px, padding 0 16px (`index.html:46`) | same border and colours; 34 px on a laptop; 44 px at 768 px and under, where `frame.css:353` already sets 44 px for every `.btn` | Yes. 44 px on a phone is the portal-wide touch size, as before |
+| Mark left form, Cancel + Mark left | right-aligned and compact, 48 px (`:88`, `:209`) | `.aw-form .pfx-acts` right-aligned, `flex:none`, 48 px | Yes |
+| Success sheet, Done | **full width**: `pacts full`, `.pacts.full .btn{flex:1}` (`:89`, `:202`) | **compact and on the right**: `.aw-form .pfx-acts .btn{flex:none}` also catches this row | **No (F1)** |
+| Success body | "✓ Done" label, the day line, then a second paragraph (`:202`) | the same, word for word | Yes |
+| 089's Left? form | "drawn as built" (`:143`) | no `aw-form` class, so it keeps its two equal buttons | Yes |
+
+## F1 · Minor · P3 · The success sheet's Done button lost its full width
+
+**What happens:** HR presses Mark left and the save works. The success sheet draws `<div class="pfx-acts"><button class="btn btn-primary" id="awm-first">Done</button></div>` inside `.aw-form`. The new rule `.aw-form .pfx-acts .btn{flex:none;...}` (`panels.css:3963`) beats `.pfx-acts .btn{flex:1}` (`:3509`). So Done is now a small button on the right.
+
+**Why it matters:** the prototype draws Done full width (`prototype-v1/index.html:89`, `:202`), and before this round the build matched it. It is a difference she has not agreed to (prototype parity rule). It is small, and the button still works.
+
+**Smallest fix:** one rule, for example `.aw-form .pfx-acts .btn:only-child{flex:1}`. The CSS pin "Cancel and Mark left are two compact right-aligned buttons" would not catch this either way. **Owner:** `hrms-fullstack-engineer`. **Proven (read the CSS and the prototype); not seen in a browser.**
+
+## Are the tests that read `panels.css` as text real tests?
+
+**They are pins on the stylesheet's wording, not checks of the screen.** jsdom works out no layout, so this is the best a DOM file can do. Each one:
+- **z-index pair:** a real pin of the relationship. It reads both numbers from the file and compares them, and it went red when I took the rule out. It cannot see a stacking problem from nesting, but both hosts are added straight to `body`, so there is none today.
+- **sheet and title colour, date box:** these confirm the declarations exist. They cannot measure contrast.
+- **compact buttons:** this confirms the two declarations exist. It cannot see which rows they hit, which is how F1 got through.
+
+**Verdict:** worth keeping as cheap guards against a declaration being deleted. **They are not evidence that the screens look right.** That needs the tester's browser pass with measured contrast and button sizes, which is running now and **not checked by me**.
+
+## Nit (P4)
+
+- If focus falls to the page body while the form is open (for example, a click on plain text inside the form), Escape skips `lvKeys` and reaches the See all handler. See all then closes under the form, and the form stays open on the Home page. It still works, and Done or Cancel clean up. Low value; backlog. **Inferred from reading** (browser focus rules), not tried.
+
+## Rebase onto `origin/dev` (`76290e84`, slice 199, ALV-754)
+
+**What came in, by someone else:** one commit, `76290e84` "Slice 199 (ALV-754): HR sees only the companies they look after". It touches `performance_api.py`, `portal.js` (+45 lines, four places from line 26364 on), `templates/includes/ess/parts/growth.html`, two new tests (`test_company_checks_199.py`, `portal_company_checks_199_test.js`) and `scripts/run_dom_tests.js`.
+
+**A dry-run merge (`git merge-tree`) says:**
+- **`portal.js` merges by itself.** 199's changes sit far from 197's (13 000s and 17 800s).
+- **`scripts/run_dom_tests.js` conflicts** on one line. Both sides raised `EXPECTED_BROWSER_TESTS` from 76 to 77. The right result is **78**, with both comments (199 and 197) at the front of the list. Both `RUN` entries (`portal_company_checks_199_test.js` and `portal_absent_197_test.js`) merge by themselves.
+
+**After the rebase:** run the full `node scripts/run_dom_tests.js` (the count check must say 78), and the Python CI groups that hold `test_company_checks_199` and the 197 modules. 199 changes `performance_api.py`, which 197 does not touch. Read the incoming diff before building it (CLAUDE.md §1).
+
+## Over-engineering check
+
+**Nothing to delete.** One scoped `z-index` rule, one `stopPropagation`, three colour declarations, a few button rules, two focus lines, and one condition removed. There is no new setting, field, hook or file. The `aw-form` class is the smallest way to change 197's form without changing 089's.
+
+## Confidence
+
+- **Proven:** the diff, read in full; ERPNext's `user_id` guard; every `lvHost` and `lvKeys` caller; every `document` keydown listener; every `z-index` of 1100 or more in `ess/*.css`; my DOM runs, the two break tests, and the dry-run merge.
+- **Theirs, not re-run:** the Python suite and the red-first run of the new R1 test.
+- **Inferred:** no hidden overlay at 1310; the light-mode title change being slight.
+- **Not checked:** the browser re-check (the tester is doing it now), dark theme contrast numbers after the fix, a real phone, dev.
+
+## Subtract pass on this section
+
+I removed a draft concern about `.tv-toast` (1300) being hidden. Neither form is opened from the team tree, so it cannot happen. I also removed a repeat of the round-2 AC table, because no AC status changes except AC-40's wording, which is covered above.

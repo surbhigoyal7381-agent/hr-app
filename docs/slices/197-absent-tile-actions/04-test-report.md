@@ -5,10 +5,75 @@ artifact: 04-test-report
 author: hrms-test-automation-engineer (independent round)
 date: 2026-12-22
 risk tier: 1
-tested: worktree .claude/worktrees/197-absent-tile-actions, branch slice/197-absent-tile-actions, HEAD 545cf0a9 plus one test added by this round. origin/dev fetched at the start and at the end of the sitting: e6b5af8e, the commit the branch sits on. Dev did not move.
+tested (round 1): worktree .claude/worktrees/197-absent-tile-actions, branch slice/197-absent-tile-actions, HEAD 545cf0a9 plus one test added by this round. origin/dev fetched at the start and at the end of the sitting: e6b5af8e, the commit the branch sits on. Dev did not move.
 ---
 
 # 04 · Test report
+
+## ROUND 2 (final code, d8cce3c2, 22 Dec 2026): FAIL on one screen defect. Server and tests are green.
+
+**Bad news first.** From the **See all** sheet, **Mark left** (HR) and **Left?** (manager) open their form *behind* the See all sheet. On a phone it is fully hidden; on a laptop only the bottom edge peeks out. The tester sees nothing happen. See all is the only way to reach the 4th person onwards, so most of the list cannot be marked. **P1.** Cause: the form's backdrop `.pfx-scrim` is z-index 1170 (`css/ess/panels.css:3494`); the See all overlay `.hm-ov` is 1300 (`panels.css:704`). Proven in the browser (`elementFromPoint` on the form's button returns the See all sheet) at laptop size, 360 px and as the manager. Not fixed (my brief); needs the engineer.
+
+### What ran (Ran it)
+- **Stack:** my own `a197-bench` (image `dev-52f54cf`, this worktree mounted, schema from this branch), `a194-bench` stopped for the sitting and **started again at the end**. New site `ci197.localhost`, built the way CI builds one (erpnext, hrms, alvoraa_portal, alvoraa_goals, crm, `allow_tests`). origin/dev fetched first: e6b5af8e, the commit the branch sits on; it did not move; no rebase.
+- **Empty site: yes at the start.** One note: the fixtures reuse any Company already on the site, and an earlier module (089) leaves one; so "no Company at all" held only for the first modules. Same as CI.
+- **CI setting I missed first:** CI sets `throttle_user_limit 1000` (ci.yml:665). I forgot it, and `test_absent_197_call` (25 tests, 3+ users each, one class) hit Frappe's "Throttled" on 14 tests. After `set-config -p throttle_user_limit 1000` it passed. **Not a code defect, but the 197 call module only passes where that limit is raised** (CI does).
+- Command, one module at a time: `bench --site ci197.localhost run-tests --app alvoraa_portal --module alvoraa_portal.tests.<module>`.
+
+| Module | Tests | Result |
+|---|---|---|
+| test_absent_197_access / budget / call / footprint / note / report | 4 / 1 / 25 / 4 / 5 / 3 | all OK (42) |
+| test_absent_194_access / own_line_and_budget / rules / setting | 14 / 7 / 19 / 6 | all OK (46) |
+| test_leaver_report_089 / _qa | 47 / 10 | OK (57) |
+| test_frame_endpoint_registry_034 | 9 | OK |
+| test_approvals_099 | 26 | OK |
+| **Total** | **180** | **180 OK, 0 failed, 0 skipped** |
+
+- **DOM:** `node scripts/run_dom_tests.js` (jsdom via a temporary symlink to the main checkout's node_modules, removed): **"DOM tests: 77 run, 0 not run, 0 failed"**.
+- **Not run this round:** the other six-part CI files; the break-tests (code unchanged since round 1 except the engineer's fix commits, whose own tests pass). Both marked **not checked**.
+
+### Browser pass (Chrome on this Mac, one connected browser, macOS; local site only; made-up people UIAnil...UIIndu, HR "UIHr", manager "UIMgr")
+Phone sizes drawn as same-origin iframes 390x844 and 360x780 (Chrome would not shrink the window). The window itself was 1792 px wide, so the laptop size is also an iframe at 1440. Date typing was done with script events (the real date box did not take keystrokes from the tool); every press, sheet and answer is the real page.
+
+| Item | Seen? | What I saw |
+|---|---|---|
+| See all sheet | **Seen** | Heading "Absent without leave", Close, all 9 names, a Mark left button on every row, reporter line on the reported row. Role `dialog`, aria-modal, labelled by its heading. |
+| Success sheet | **Seen** | Heading **"UIChetan Test is marked as left"**; body "UIChetan Test is marked as left. Last working day Fri 11 Dec. Final settlement is due within 2 working days. Marked by you on 22 Dec 2026. Wrong person? In Desk, ..."; focus on **Done**; Done returned focus to the card heading and the count fell 9 to 8 (people). |
+| Approved-leave refusal | **Seen** | "UIAnil has leave approved for a day after 11 Dec, so UIAnil is not absent without leave for those days. Cancel that leave first, or check the last day UIAnil worked. Nothing was changed." Red, wraps cleanly, nothing clipped, in a `role=alert` line. Employee still Active. |
+| Dark theme (`data-theme="dark"`) | **Seen, defects** | Measured contrast: sheet title **1.08:1** (dark text on dark), the date value **1.17:1** (light text on the browser's white date box), **Cancel 2.12:1**, tile **Mark left 2.12:1**. Mark left (green) 7.86:1 and the red sentence 6.82:1 are fine. |
+| 200% text | **Seen (stand-in)** | Chrome's zoom keys are not available to the tool, and the portal sizes in px, so root font-size does nothing. I used a 720x450 iframe (what 200% of a 1440x900 window gives). No sideways scroll, nothing clipped, sheet scrolls and its Mark left button is reachable, buttons 44 px high. **Inferred**, not real browser zoom. |
+| Keyboard walk | **Seen, one gap** | Escape closes the See all sheet and focus returns to **See all 9**. Focus is trapped (24 Tabs: never left the sheet, cycled row, Mark left, row ... footer Close, header Close, first row). Mark left form: focus lands on the date box; Cancel returns focus to the row's button; Done returns focus to the card heading. **Gap:** on opening See all, focus is on the page body, not in the sheet (below). |
+| Screen reader | **Tree only** | No real reader. Names: tile "Mark left: UIAnil Test", manager "Left? Report that UIAnil Test left", chip "Waiting for HR" is plain text (not a button); both forms are `dialog` + `aria-modal` + labelled by the heading; errors in `role=alert`. No live region on the success sheet (focus moves to Done, which reads the heading). Not heard by a person. |
+| Tile height, 1440 | **Seen** | HR with one reported row: **346 px** (prototype 326). Manager: **326 px** (prototype 303). Rows 60 px (prototype 57), reported row 81 (70). Seed has no store text, so rows are two lines. |
+| 390x844, 360x780 | **Seen** | Tile 505 and 517 px (HR), no sideways scroll, store text hidden on the tile, buttons 76x44, name button 59 to 111 px. Not comparable with the prototype's 682/704 (its rows carry a store line). |
+
+### Differences from the prototype (none fixed)
+1. **Form opens behind See all** (P1, above). The prototype shows it on top.
+2. **Mark left / Left? buttons** are plain borderless grey text; the prototype draws bordered buttons.
+3. **Sheet buttons:** Cancel and Mark left are two equal wide buttons; the prototype right-aligns two compact ones. The real sheet is a bottom sheet 560 px wide at every size (prototype is full width only on phone).
+4. **Mark left sheet words:** "UIAnil can no longer sign in, and phone check-in stops." The prototype says "Anil's phone check-in stops." (The sign-in clause is new.)
+5. **Success sheet:** body begins with the bold sentence "X is marked as left." again, under a heading that says the same; the prototype has a "Done" tick label instead and then the last working day.
+6. **Approved-leave sentence** is new; the prototype has none.
+7. Tile and rows 3 to 11 px taller than the prototype at 1440 (see table).
+8. Colour: "See all" and links are the portal's green; the prototype's are its purple theme (the prototype is not the live theme).
+9. Name shown in full ("UIMgr Test"): the brief says that is not a difference.
+
+### Defects, ranked
+| # | Level | What | Where | Label |
+|---|---|---|---|---|
+| 1 | **P1** | Mark left / Left? form opens behind the See all sheet and cannot be used from it | `public/css/ess/panels.css:3494` (`.pfx-scrim` 1170) under `panels.css:704` (`.hm-ov` 1300); opened by `awMarkOpen` `public/js/ess/portal.js:13133` and the Left? path | **Proven** (elementFromPoint, 3 cases) |
+| 2 | P2 | Dark theme: the date value is invisible (browser white box, light text), the title is dark on dark, Cancel and tile Mark left are 2.12:1 | date box: no `input[type=date]` rule in `panels.css:3500` (only time/textarea); title: `.pfx-sheet h2` no colour (`panels.css:3496`); buttons: `.aw-btn` `panels.css:3955` uses plain `.btn` | **Proven** (computed colours). The title is the shared 089 sheet and was already this way; the date box and the tile button are 197's. |
+| 3 | P3 | Opening See all loses focus to the page body, because `awFetch` redraws the sheet body at once and removes the button that was just focused. Escape and the Tab trap still work | `portal.js:13045` and `awSheetDraw` `portal.js:13034`; same code on origin/dev (checked) | **Proven**; pre-existing (194), more visible now that rows hold buttons |
+| 4 | P4 | `test_absent_197_call` needs `throttle_user_limit` raised; fine on CI (ci.yml:665), fails on a plain local site | n/a | **Proven** |
+
+Not checked: a real screen reader, real browser zoom, the dark See all sheet, a real finger on a phone, Safari/Firefox.
+
+### Cleaned and put back
+`a197-bench`, `a197-web` removed; site `ci197.localhost` dropped (archived inside the removed container); the python server on 8766 stopped; the node_modules symlink removed; Chrome tabs closed; **`a194-bench` started again** (Up). Nothing pushed. `hrlocal-*`, `alv642-*`, `vid100-*`, `e2e603-*`, `a176-*`, `a177-a191*` and `dtc194.localhost` untouched. Seed script (made-up people, a test password) lived only in the session scratchpad.
+
+---
+
+## ROUND 1 (earlier, kept below)
 
 ## Verdict: PASS WITH KNOWN GAPS (no defect found in the code)
 

@@ -217,3 +217,100 @@ I removed three draft findings after checking them:
 3. A worry about a missing upper limit on the punch query. No punch can be in the future.
 
 I also folded the tester's lock note into section 11 rather than repeating it as a finding.
+
+---
+
+# Re-review of the fix round (22 Dec 2026)
+
+**Read at:** worktree `/Users/mac/hr-app/.claude/worktrees/197-absent-tile-actions`, branch `slice/197-absent-tile-actions`, HEAD `d8cce3c2`. Diff `99433842..d8cce3c2`: `684d4f82`, `8f160f19` (code and tests), `d8cce3c2` (only `00-impact-analysis.md`). All by this slice, no merge commits. `origin/dev` fetched: still `e6b5af8e`, already in the branch. Frappe and ERPNext source read (read only) in container `a197-bench`, which mounts this worktree.
+
+## Verdict: SHIP WITH FIXES
+
+**Five of the six fixes are right. One makes things worse: the new rule for the error-log line skips the one case the line exists for (R1).** It is a one-line fix. The browser pass (finding M1) is still open: the tester is running it now, and I did not wait for it.
+
+**What I ran myself:**
+- **Python:** `test_absent_197_call` **25 tests OK**, `test_absent_197_note` **5 tests OK** (`a197-bench`, `test_site`, one module at a time). These match the engineer's numbers. The other modules in their list I did **not** re-run.
+- **DOM:** `portal_absent_197_test.js` **72 passed, 0 failed**.
+- **Break test:** in a scratch copy I put the old heading back. The DOM file went red: **71 passed, 1 failed**, "the heading no longer asks the question it has answered: got "Mark Anil Kumar as left?"". The scratch copy is deleted.
+
+## R1 · Major · P2 · The "Left but login still on" log line is not written in the real D2 case
+
+`absent_without_leave.py`, the `except Exception` branch after `doc.save()`. The line is written only when the Employee reads `Left` **and** `User.enabled` reads 1, both read **before** Frappe rolls the request back.
+
+**Traced through the source (proven by reading; not run, because it needs a live session):**
+1. ERPNext `Employee.on_update` calls `update_user_status()` (`erpnext/setup/doctype/employee/employee.py:172-178`). That sets `user.enabled = 0` and saves the User (`:300-309`).
+2. `User.validate` → `check_enable_disable` → `login_manager.logout` (`frappe/core/doctype/user/user.py:379-380`) → `delete_session` → **`frappe.db.commit(chain=True)`** (`frappe/sessions.py:98`). The Employee row (Left) and our note are now saved for good.
+3. The User row's `enabled = 0` is written **after** that, in the new transaction. Our own `doc_events` hooks run after it too (`frappe/model/document.py:1633-1647`).
+4. One of our hooks raises. Our `except` reads Employee status → **Left**. It reads `User.enabled` → **0**, because the same connection sees its own unsaved write.
+5. So no log line. Then Frappe rolls back, and `enabled` goes back to 1.
+
+**Result:** the person is Left, can still sign in, and nothing is logged. That is exactly decision D2, the risk she accepted on the condition that it gets this log line (01c, 06 "Her decisions" D2, OPS-10). Before this round the line was written on every failed save. That was noisy, but it did catch this case.
+
+**Why the tests are green:** `test_left_but_login_still_on_is_logged_once_without_a_name` swaps out the whole controller `on_update`, so `update_user_status` never runs and the login is never switched off in the transaction. The test runs with no live session, so there is no mid-save commit. **The fixture cannot produce the D2 state.** Its result is real, but it is about a different case (a failure before the switch-off), and in a real request the rollback would undo that case completely.
+
+**Smallest fix:** remove the `User.enabled` read. Keep the in-transaction `status == "Left"` check: it still drops the noise from refusals in `validate`, because nothing has been written at that point. Put the hedge back in the text, because the code cannot know whether the save will survive: for example the title "absent_without_leave: Mark left did not finish", and the message "...If the person is Left but can still sign in, open the employee in Desk and save it again." The result: a few rows for failures with no session that roll back fully, and none missed. The read-only count after each release (OPS-11) still backs this up. **Owner:** `hrms-fullstack-engineer`. **Priority rung:** 5 (reliability), protecting rung 1 (a Left person who can still sign in).
+
+## Each item from the first review and from security M2
+
+| Item | What changed | My check | Status |
+|---|---|---|---|
+| **M1** browser pass | Being run by the tester now | Not seen by me | **Open.** Not closed by this review |
+| **M-a** success heading | `portal.js` `awMarkPaint`: "{0} is marked as left" once `m.done` is set | Matches `prototype-v1` `sheetMark` `s.done`. DOM check added; my break test turned it red for the right reason | **Closed** (proven) |
+| **M-b** reporter full name | Her decision 22 Dec: keep the full name | Recorded in `00-impact-analysis.md` (`d8cce3c2`) | **Closed by her decision.** No longer a difference |
+| **M-c** approved-leave words | New result `"leave"` from `_worked_after`, with its own sentence | See "The approved-leave sentence" below | **Closed.** AC-40 wording now behind the code (R2) |
+| **M-d** tile heights | Folded into M1 | — | Open with M1 |
+| **M-e** stale list after the give-up | Unchanged, by design | — | Kept, as agreed |
+| Nit: duplicate helper | `_first` deleted; `_first_word` imported from `leaver_report` | `grep "_first("` in the file: 0 left. Same one-line body (`leaver_report.py:62-63`) | **Closed** (proven) |
+| Nit: D1 chained traceback | `except InactiveEmployeeStatusError` only sets `moved_under`; `still_report()` runs after the `try` | Outside an `except`, Python adds no chained error. `test_erpnext_html_with_names_never_reaches_the_response` formats the whole traceback and finds no `R3` and no `<`. The engineer reports it red before the change | **Closed** (proven by reading and by my run) |
+| Nit: D2 log noise | Log only when "Left + login on" | **Too narrow: R1** | **Re-opened as R1** |
+| **Security M2** late PermissionError | Re-raised as `ValidationError(str(e)) from e`, so the sheet adds "It may already have been saved" | See below | **Closed** (proven by reading and by my run) |
+
+## Is turning a PermissionError into a ValidationError safe?
+
+**Yes. It changes only what HR is told, and only towards caution.** Checked:
+- **Logs:** Frappe writes its own crash record only for status 500 or above, or in developer mode (`frappe/app.py`, `handle_exception`: `if http_status_code >= 500 or frappe.conf.developer_mode`). PermissionError (403) and ValidationError (417) are both below 500, so nothing is logged for either, before or after the change. Our security lines come from `_no()` → `refuse()`, which all run before the save and are untouched. **Proven (read).**
+- **Our own refusals:** every one is raised before `doc.save()`, and the read-back refusal (SEC-8) is raised after the `try`. None goes through this branch, so they all stay PermissionError, with "Nothing was changed". The existing `assertRaises(frappe.PermissionError)` tests in `test_absent_197_call` (lines 55, 116, 257, 352, 369, 373) passed in my run. **Proven.**
+- **What could be relabelled:** a PermissionError raised inside the save. (a) Frappe's own `check_permission("write", "save")` (`model/document.py:584`): our `has_permission` check one line earlier makes this reachable only if a role changes within milliseconds. (b) `employee_field_rights.refuse_own_locked_change` (a `validate` hook): this only fires for the caller's own record, which `_who` excludes (SEC-3). (c) A late hook. In (a) and (b) nothing was written, and HR would see the hook's own sentence plus "It may already have been saved". That is too cautious, but never falsely reassuring. **Inferred from reading.**
+- **The hook's sentence still shows:** `frappe.throw` puts it in the message log before the error type changes. `from e` keeps the original in the chain, so the raw `exc` field carries the same text as before. Nothing new is exposed. **Proven (read).**
+- **The test can fail:** `test_late_permission_error_is_not_one_of_our_refusals` checks both "is ValidationError" and "is not PermissionError". The engineer reports it red with the change taken out (their break test, not mine).
+
+## The approved-leave sentence
+
+- **Words:** "{first} has leave approved for a day after {day}, so {first} is not absent without leave for those days. Cancel that leave first, or check the last day {first} worked. Nothing was changed."
+- **Tone:** it matches the other refusals. It is plain, says what to do next, and ends with "Nothing was changed". **Proven (read).**
+- **Names:** only the person's first word, and only after the scope check. **Proven (read).**
+- **Approved leave and an open request together:**
+  - An approved leave plus an open leave still says "waiting". The single read is sorted `status desc`, and "Open" sorts after "Approved", so the open one comes back. The test checks exactly this and would fail if the sort were reversed. **Proven (read, and my run).**
+  - An approved leave plus an open attendance fix request also says "waiting", because the fix-request read is in the same `or`. **Proven by reading. No test.**
+
+## Did merging the two leave reads change anything else?
+
+**No.** **Proven (read).**
+- An open leave still returns `"request"`, as before.
+- Only an approved leave with no open request now returns `"leave"` instead of `"request"`. That is the intended change.
+- The filter is unchanged: `Open`/`Approved`, `docstatus < 2`, `to_date > last_day`.
+- One extra read happens only when an approved leave is found, because the fix-request read no longer short-circuits. The registry pin is unchanged (034: 9 OK, the engineer's run, not mine).
+
+## Does `test_nothing_personal_in_logs` still test what it should?
+
+**Yes, for what it claims.** The crash now writes `Left` with `set_value` before it raises, so the narrowed log rule still fires. The test then checks that neither the title nor the message holds the name "Zorbaz", which is in the exception text. It still catches a name leaking into the log line. **Proven (read, and my run).** Like R1's test, it cannot show the real D2 state.
+
+## Minors (P4, backlog)
+
+- **R2 · spec behind the code.** AC-40 in `02-functional-spec.md` still says an approved leave gets the "waiting… Answer it first" sentence. The engineer noted it in 03 §11. **Owner:** `hrms-business-analyst`, to add the approved-leave sentence to AC-40.
+- **R3 · fallback wording.** In the `moved_under` path, if our count and ERPNext disagree, the name-free fallback sentence has no "Nothing was changed". So the sheet adds "It may already have been saved", even though ERPNext refused in `validate` before writing anything. This is too cautious, not wrong, and in practice it should never run. **Acceptable simplification.** No fix needed.
+
+## Over-engineering check
+
+**Nothing added beyond the fixes.** No new field, setting, hook or dependency. The diff deletes one helper and adds one result value. Nothing to delete.
+
+## Confidence
+
+- **Proven:** the code diff, read in full. The Frappe and ERPNext paths listed above. My runs: 25 + 5 Python tests OK, 72 DOM checks passed, and the heading break test.
+- **Theirs, not re-run:** the other Python modules (034, 194, 089, access, report, footprint, budget) and the engineer's break tests.
+- **Inferred:** R1 needs a live session plus a failing hook after the commit. I traced it in the source but did not force it; the code cannot be run that way without a real web request.
+- **Not checked:** the browser pass (M1, running now), dev, and a real phone.
+
+## Subtract pass on this section
+
+I removed a draft point that the extra fix-request read after an approved leave is a cost: the pin is unchanged and it happens only on a refusal. I also removed a repeat of the first review's AC table, because the fixes change no AC status except AC-26, whose heading is now met.

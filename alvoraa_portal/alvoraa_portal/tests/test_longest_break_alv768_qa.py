@@ -96,11 +96,11 @@ class Case(FrappeTestCase):
 		frappe.db.commit()
 
 	# -- fixture builders ------------------------------------------------------------------------
-	def employee(self, company=CO_A, shift=DAY, name="Subject"):
+	def employee(self, company=CO_A, shift=DAY, name="Subject", user_id=None):
 		doc = frappe.get_doc({
 			"doctype": "Employee", "first_name": "QA768 " + name, "company": company,
 			"date_of_birth": "1990-01-01", "date_of_joining": str(add_days(self.d, -100)),
-			"gender": _gender(), "status": "Active", "default_shift": shift})
+			"gender": _gender(), "status": "Active", "default_shift": shift, "user_id": user_id})
 		doc.flags.ignore_permissions = True
 		doc.insert()
 		return doc.name
@@ -422,3 +422,30 @@ class TestValidationAndWho(Case):
 		# the control: a System Manager can, and the engine then reads the new number
 		frappe.client.set_value("Alvoraa Payroll Rule Set", name, "longest_break_minutes", 150)
 		self.assertEqual(frappe.db.get_value("Alvoraa Payroll Rule Set", name, "longest_break_minutes"), 150)
+
+
+class TestThePortalEndpointCarriesTheCutBreak(Case):
+	"""The screen a person opens (attendance_correction.month, the whitelisted call the portal makes), as that
+	person, not the helper behind it."""
+
+	def test_the_employees_own_month_says_break_0_for_the_dtc_day_and_60_over_20_for_a_real_lunch(self):
+		from alvoraa_portal import attendance_correction as ac
+		email = "alv768qa.own@example.com"
+		if not frappe.db.exists("User", email):
+			frappe.get_doc({"doctype": "User", "email": email, "first_name": "QA768",
+			                "send_welcome_email": 0}).insert(ignore_permissions=True)
+		# The Employee save is what gives its login the Employee role, as it does for a real person.
+		emp = self.employee(name="Own", user_id=email)
+		self.punches(emp, SHAPE)
+		self.attendance(emp)
+		d2 = str(add_days(self.d, 1))
+		self.punches(emp, ("10:25:00", "13:00:00", "14:00:00", "20:35:00"), day=d2)
+		self.attendance(emp, day=d2)
+		frappe.set_user(email)
+		d = getdate(self.d)
+		out = ac.month(year=d.year, month=d.month)
+		days = {x["date"]: x for x in out["days"]}
+		self.assertEqual(days[self.d].get("break_state"), "measured")
+		self.assertEqual(days[self.d].get("break_minutes"), 0)
+		self.assertNotIn("break_over", days[self.d])
+		self.assertEqual((days[d2].get("break_minutes"), days[d2].get("break_over")), (60, 20))

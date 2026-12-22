@@ -12898,14 +12898,33 @@ function awMeta(d) {
     ? drT("Up to {0}. Everyone in {1}. No leave application on record.", [awDate(d.checked_up_to), co || drT("your companies")])
     : drT("Up to {0}. Your direct reports. No leave application on record.", [awDate(d.checked_up_to)]));
 }
-function awRowHtml(r, w) {
+/* Slice 197: a row is a name control (the old tap) and, beside it, one button or chip. Never a button inside a
+   button. HR who confirm leavers get "Mark left"; a manager gets "Left?" or, once reported, the chip. The
+   store and company sit in .aw-st, which a phone hides on the tile (the See all sheet always shows them). */
+function awCanMark() { return !!(AW.d && AW.d.can_mark_left); }
+function awRowHtml(r, w, inSheet) {
+  var hr = !!(window._roles && window._roles.is_hr);
   var l2 = w === "a" ? drT("{0} working days \u00b7 {1}", [r.days, awSpan(r.first, r.last)])
                      : drT("{0} working days this month", [r.days]);
-  l2 += (r.branch ? " \u00b7 " + r.branch : "") + (r.company ? " \u00b7 " + r.company : "");
-  return '<button type="button" class="hm-row" data-hm="aw-open" data-e="' + esc(r.employee) + '"><span class="hm-rt">'
-    + '<span class="hm-l1" style="white-space:normal">' + esc(r.employee_name || "") + '</span>'
-    + '<span class="hm-l2" style="white-space:normal">' + esc(l2) + '</span></span>'
-    + '<span class="hm-go" aria-hidden="true">\u203a</span></button>';
+  var st = (r.branch ? " \u00b7 " + r.branch : "") + (r.company ? " \u00b7 " + r.company : "");
+  var l3 = hr && r.reported_by
+    ? '<span class="hm-l2 aw-l3" style="white-space:normal">'
+      + esc(drT("Reported left by {0} on {1} \u00b7 last day {2}", [r.reported_by, hmDay(r.reported_on), awDate(r.reported_day)])) + '</span>' : "";
+  var name = r.employee_name || "", id = esc(r.employee), act = "";
+  if (hr) {
+    if (awCanMark()) act = '<button type="button" class="btn aw-btn" data-hm="aw-mark" data-e="' + id + '" aria-label="'
+      + esc(drT("Mark left: {0}", [name])) + '">' + esc(drT("Mark left")) + '</button>';
+  } else if (r.reported) {
+    act = '<span class="aw-chip">' + esc(drT("Waiting for HR")) + '</span>';
+  } else {
+    act = '<button type="button" class="btn aw-btn" data-hm="aw-left" data-e="' + id + '" aria-label="'
+      + esc(drT("Left? Report that {0} left", [name])) + '">' + esc(drT("Left?")) + '</button>';
+  }
+  return '<div class="aw-row"><button type="button" class="hm-row aw-main" data-hm="aw-open" data-e="' + id + '"><span class="hm-rt">'
+    + '<span class="hm-l1" style="white-space:normal">' + esc(name) + '</span>'
+    + '<span class="hm-l2" style="white-space:normal">' + esc(l2) + '<span class="' + (inSheet ? "" : "aw-st") + '">' + esc(st) + '</span></span>'
+    + l3 + '</span>' + (act ? "" : '<span class="hm-go" aria-hidden="true">\u203a</span>') + '</button>'
+    + (act ? '<span class="aw-act">' + act + '</span>' : "") + '</div>';
 }
 function awHead(w, list, withAll) {
   var t = w === "a" ? drT("7 or more working days in a row") : drT("7 or more working days this month");
@@ -12934,7 +12953,7 @@ function awPaint(d) {
   var none = !d.a.total && !d.b.total && !d.a.error && !d.b.error;
   var hr = !!(window._roles && window._roles.is_hr);
   if (none && !hr) { card.innerHTML = ""; awShow(card, false); return; }
-  var head = '<div class="hm-head"><h2 class="hm-title" id="home-absent-h">' + esc(drT("Absent without leave")) + '</h2>'
+  var head = '<div class="hm-head"><h2 class="hm-title" id="home-absent-h" tabindex="-1">' + esc(drT("Absent without leave")) + '</h2>'
     + '<span class="hm-sp" style="flex:1"></span><button type="button" class="hm-tbtn" data-hm="aw-how">' + esc(drT("How counted")) + ' \u203a</button></div>';
   if (none) {
     card.innerHTML = head + '<p class="aw-meta">' + esc(drT("No one has been absent 7 or more working days without a leave application. Checked up to {0}.", [awDate(d.checked_up_to)])) + '</p>';
@@ -12977,6 +12996,7 @@ function awLoad() {
     clearTimeout(AW.timer); AW.busy = false;
     if (!awComplete(d)) { AW.d = null; awError(); return; }
     AW.d = d; awPaint(d);
+    if (AW.after) { var f = AW.after; AW.after = null; f(); }
   }, function (e) {
     if (gen !== AW.gen) return;
     clearTimeout(AW.timer); AW.busy = false; AW.d = null;
@@ -13003,7 +13023,7 @@ function awSheetHtml() {
   var hr = !!(window._roles && window._roles.is_hr);
   return '<p class="aw-meta">' + awMeta(d) + '</p>' + ["a", "b"].map(function (w) {
     var l = s[w];
-    return awHead(w, l, false) + (l.error ? "" : l.rows.map(function (r) { return awRowHtml(r, w); }).join("")
+    return awHead(w, l, false) + (l.error ? "" : l.rows.map(function (r) { return awRowHtml(r, w, true); }).join("")
       + (!l.total ? '<div class="aw-none">' + esc(drT("No one")) + '</div>' : "")
       + (l.rows.length < l.total ? '<div class="hm-foot"><span class="hm-note">'
         + esc(drT("Showing {0} of {1}", [l.rows.length, l.total])) + '</span><span class="hm-sp"></span>'
@@ -13060,10 +13080,145 @@ function awClick(what, t) {
   else if (what === "aw-all") awAll(t.getAttribute("data-w"));
   else if (what === "aw-more") awFetch(t.getAttribute("data-w"), AW.sh ? AW.sh[t.getAttribute("data-w")].rows.length : 0);
   else if (what === "aw-how") awHow();
+  else if (what === "aw-left") awLeft(t);
+  else if (what === "aw-mark") awMarkOpen(t);
   else if (what === "aw-retry") awLoad();
   else if (what === "aw-apply") openLeaveModal();
   else if (what === "aw-mine") awOpenOwnMonth(t.getAttribute("data-m"));
 }
+/* ── Slice 197: "Left?" (a manager) and "Mark left" (HR who confirm leavers) ─────────────────────────────
+   "Left?" opens slice 089's report form (below, LV) and only ASKS HR. "Mark left" opens a small sheet and calls the
+   server, which decides everything (scope, the list, the date, the tick) and does the normal Employee save. The
+   sheet draws the server's sentence as text, never as markup. A lost answer never says "nothing was changed". */
+var AW_MARK_API = "alvoraa_portal.absent_without_leave.mark_left_from_absent_list";
+var AWM = null;
+function awUnsure() { return drT("It may already have been saved. Check the list before trying again."); }
+function awFind(id) {
+  var lists = [];
+  if (AW.sh) lists.push(AW.sh.a, AW.sh.b);
+  if (AW.d) lists.push(AW.d.a, AW.d.b);
+  for (var i = 0; i < lists.length; i++) {
+    var rows = (lists[i] && lists[i].rows) || [];
+    for (var k = 0; k < rows.length; k++) if (rows[k].employee === id) return rows[k];
+  }
+  return null;
+}
+function awLeft(t) {
+  var r = awFind(t.getAttribute("data-e"));
+  if (!r) return;
+  LV.emp = {id: r.employee, name: r.employee_name || ""};
+  LV.home = true; LV.from = t;
+  lvOpen();
+}
+/* After a manager's report: that row turns to the chip with no reload; the other rows are untouched. */
+function awReported(id) {
+  [AW.d && AW.d.a, AW.d && AW.d.b, AW.sh && AW.sh.a, AW.sh && AW.sh.b].forEach(function (l) {
+    ((l && l.rows) || []).forEach(function (r) { if (r.employee === id) r.reported = true; });
+  });
+  if (AW.d) awPaint(AW.d);
+  var sheet = AW.sh && hmEl("hm-ov");
+  if (sheet) awSheetDraw();
+  var f = sheet ? document.querySelector("#hm-sheet button") : hmEl("home-absent-h");
+  if (f && f.focus) f.focus();
+}
+function awDrop(id) {
+  if (!AW.sh) return;
+  ["a", "b"].forEach(function (w) {
+    var l = AW.sh[w], n = l.rows.length;
+    l.rows = l.rows.filter(function (r) { return r.employee !== id; });
+    if (l.rows.length < n) l.total = Math.max(l.total - 1, 0);
+  });
+  awSheetDraw();
+}
+function awMarkOpen(t) {
+  var r = awFind(t.getAttribute("data-e"));
+  if (!r || !awCanMark()) return;
+  AWM = {r: r, id: r.employee, name: r.employee_name || "", date: "", tick: false, err: "", focus: "date",
+         sending: false, done: null, gen: 0, from: t};
+  awMarkPaint();
+}
+function awMarkClose() {
+  var o = AWM && AWM.from;
+  AWM = null; lvHost("");
+  if (o && o.isConnected && o.focus) o.focus();
+}
+function awMarkSet(k, v) { if (AWM) AWM[k] = v; }
+function awMarkPaint() {
+  var m = AWM;
+  if (!m) { lvHost(""); return; }
+  var first = lvFirst(m.name), today = lvIso(new Date()), r = m.r;
+  var h = '<div class="pfx-scrim" onclick="if(event.target===this)awMarkClose()"><div id="lv-sheet" class="pfx-sheet"'
+    + ' role="dialog" aria-modal="true" aria-labelledby="awm-t" onkeydown="lvKeys(event,awMarkClose)">'
+    + '<h2 id="awm-t">' + esc(drT("Mark {0} as left?", [m.name])) + '</h2>';
+  if (m.done) {
+    h += '<p class="pfx-ctx"><b>' + esc(drT("{0} is marked as left.", [m.name])) + '</b> '
+      + esc(drT("Last working day {0}. Final settlement is due within 2 working days. Marked by you on {1}. "
+        + "Wrong person? In Desk, open {2}'s employee record, set Status to Active and clear the Relieving Date. "
+        + "Phone check-in may need to be set up again.", [awDate(m.done.last), fmtDate(m.done.on), m.name])) + '</p>'
+      + '<div class="pfx-acts"><button type="button" class="btn btn-primary" id="awm-first" onclick="awMarkDone()">'
+      + esc(drT("Done")) + '</button></div>';
+  } else {
+    h += (r.reported_by
+        ? '<p class="pfx-ctx">' + esc(drT("Reported left by {0} on {1}. The last working day {0} gave: {2}. It is a guide only.",
+            [r.reported_by, hmDay(r.reported_on), awDate(r.reported_day)])) + '</p>' : "")
+      + '<div class="pfx-field"><label class="pfx-fl" for="awm-date">' + esc(drT("Last working day")) + '</label>'
+      + '<input type="date" id="awm-date" value="' + esc(m.date) + '" max="' + esc(today) + '" oninput="awMarkSet(\'date\',this.value)"'
+      + ' aria-describedby="awm-hint">'
+      + '<p class="pfx-ctx" id="awm-hint">' + esc(drT("The last day {0} actually worked.", [first])) + '</p></div>'
+      + '<label class="aw-tick"><input type="checkbox" id="awm-tick"' + (m.tick ? " checked" : "")
+      + ' onchange="awMarkSet(\'tick\',this.checked)"><span>'
+      + esc(drT("I confirm the written notices were sent and the waiting time is over.")) + '</span></label>'
+      + '<p class="pfx-ctx">' + esc(drT("After you press Mark left, final settlement is due within 2 working days. "
+        + "{0} can no longer sign in, and phone check-in stops.", [first])) + '</p>'
+      + '<div class="pfx-err" id="awm-err" role="alert">' + esc(m.err || "") + '</div>'
+      + '<div class="pfx-acts"><button type="button" class="btn" onclick="awMarkClose()">' + esc(drT("Cancel")) + '</button>'
+      + '<button type="button" class="btn btn-primary" id="awm-send" onclick="awMarkSend()"' + (m.sending ? " disabled" : "") + '>'
+      + esc(m.sending ? drT("Marking left\u2026") : drT("Mark left")) + '</button></div>';
+  }
+  lvHost(h + '</div></div>');
+  var f = document.getElementById(m.done ? "awm-first" : m.focus === "tick" ? "awm-tick" : m.focus === "send" ? "awm-send" : "awm-date");
+  if (f) f.focus();
+}
+function awMarkSend() {
+  var m = AWM;
+  if (!m || m.sending) return;
+  var first = lvFirst(m.name), today = lvIso(new Date());
+  m.err = ""; m.focus = "send";
+  if (!m.date) { m.err = drT("Choose the last day {0} actually worked.", [first]); m.focus = "date"; }
+  else if (m.date > today) { m.err = drT("The last working day cannot be in the future."); m.focus = "date"; }
+  else if (!m.tick) { m.err = drT("Tick the box to confirm the written notices were sent and the waiting time is over."); m.focus = "tick"; }
+  if (m.err) { awMarkPaint(); return; }
+  m.sending = true;
+  var gen = ++m.gen;
+  awMarkPaint();
+  /* OPS-8: the browser gives up after 10 seconds and says so honestly. A late answer is ignored. */
+  var timer = setTimeout(function () {
+    if (AWM !== m || gen !== m.gen || !m.sending) return;
+    m.gen++; m.sending = false; m.err = awUnsure(); m.focus = "send"; awMarkPaint();
+  }, 10000);
+  gpFetch(AW_MARK_API, {employee: m.id, last_working_day: m.date, confirmed: 1}, {lostAnswerHandled: true}).then(function (r) {
+    if (AWM !== m || gen !== m.gen) return;
+    clearTimeout(timer); m.sending = false;
+    m.done = {last: (r && r.last_working_day) || m.date, on: (r && r.marked_on) || today};
+    awMarkPaint();
+  }, function (e) {
+    if (AWM !== m || gen !== m.gen) return;
+    clearTimeout(timer); m.sending = false;
+    /* Our own refusals say "Nothing was changed." where that is true. Any other server sentence, a crash
+       or a lost connection must not claim it (PRIV-4). */
+    m.err = e && e.server ? e.message + (e.exc_type === "PermissionError" ? "" : " " + awUnsure()) : awUnsure();
+    m.focus = "send"; awMarkPaint();
+  });
+}
+function awMarkDone() {
+  var m = AWM;
+  AWM = null; lvHost("");
+  if (!m) return;
+  awDrop(m.id);
+  AW.after = function () { var f = hmEl("home-absent-h"); if (f && f.focus) f.focus(); };
+  awLoad();
+}
+
 /* "A day wrong?" opens the person's own attendance month, where the day card already offers the fix request. */
 function awOpenOwnMonth(ym) {
   var p = /^(\d{4})-(\d{2})/.exec(ym || "");
@@ -17729,6 +17884,7 @@ function lvKeys(e, close) {
 function lvHeader(d) {
   var emp = d.employee || {};
   LV.emp = {id: emp.name, name: emp.employee_name || ""};
+  LV.home = false;
   var old = document.getElementById("sc-left-btn");
   if (old) old.remove();
   if (!d.can_report) return;
@@ -17808,15 +17964,16 @@ function lvEmployeeLine(d) {
 
 function lvOpen() {
   if (!LV.emp) return;
-  LV.opener = document.getElementById("sc-left-btn");
-  LV.sheet = {date: lvIso(new Date()), err: "", sending: false, offline: false, done: null};
+  LV.opener = LV.home ? LV.from : document.getElementById("sc-left-btn");
+  /* Slice 197: the date starts empty. A date already filled in is the likely wrong answer. */
+  LV.sheet = {date: "", err: "", sending: false, offline: false, done: null};
   lvPaint();
 }
 
 function lvClose() {
   LV.sheet = null; lvHost("");
-  var o = document.getElementById("sc-left-btn") || LV.opener;
-  if (o && o.focus) o.focus();
+  var o = LV.home ? LV.from : (document.getElementById("sc-left-btn") || LV.opener);
+  if (o && o.isConnected && o.focus) o.focus();
 }
 
 function lvPaint() {
@@ -17835,11 +17992,11 @@ function lvPaint() {
   } else {
     h += '<h2 id="lv-t">' + esc(drT("{0} left?", [LV.emp.name])) + "</h2>"
       + '<div class="pfx-field"><label class="pfx-fl" for="lv-date">' + esc(drT("Last working day")) + "</label>"
-      + '<input type="date" id="lv-date" value="' + esc(s.date) + '" min="' + lvAdd(today, -31) + '" max="'
+      + '<input type="date" id="lv-date" value="' + esc(s.date) + '" max="'
       + lvAdd(today, 60) + '" oninput="lvDate(this.value)" aria-describedby="lv-hint lv-prev">'
       + '<p class="pfx-ctx" id="lv-hint">' + esc(drT("The last day {0} worked, or will work.", [first])) + "</p></div>"
       + '<p class="pfx-ctx" id="lv-prev" role="status">'
-      + esc(drT("You are reporting: {0} · last working day {1}.", [LV.emp.name, fmtDate(s.date)])) + "</p>"
+      + esc(lvReporting(s.date)) + "</p>"
       + '<p class="pfx-ctx">' + esc(drT(
           "This is sent for confirmation. Until it is confirmed, nothing changes for {0}: {0} stays on your team and is shown as working.",
           [first])) + "</p>"
@@ -17852,20 +18009,28 @@ function lvPaint() {
       + "</button></div>";
   }
   lvHost(h + "</div></div>");
-  var f = document.getElementById(s.done ? "lv-first" : (s.err || s.offline ? "lv-send" : "lv-date"));
+  var f = document.getElementById(s.done ? "lv-first" : (s.err || s.offline ? (s.date ? "lv-send" : "lv-date") : "lv-date"));
   if (f) f.focus();
+}
+
+/* With no date chosen yet (slice 197) the line names only the person. */
+function lvReporting(iso) {
+  return iso ? drT("You are reporting: {0} · last working day {1}.", [LV.emp.name, fmtDate(iso)])
+             : drT("You are reporting: {0}.", [LV.emp.name]);
 }
 
 function lvDate(v) {
   if (!LV.sheet) return;
   LV.sheet.date = v;
   var p = document.getElementById("lv-prev");
-  if (p) p.textContent = drT("You are reporting: {0} · last working day {1}.", [LV.emp.name, fmtDate(v)]);
+  if (p) p.textContent = lvReporting(v);
 }
 
 function lvSend() {
   var s = LV.sheet;
   if (!s || s.sending) return;
+  /* Slice 197: nothing is sent without a date; the server says the same sentence for a caller that skips this. */
+  if (!s.date) { s.err = drT("Give the last working day as a date."); s.offline = false; lvPaint(); return; }
   s.sending = true; s.err = ""; s.offline = false; lvPaint();
   gpFetch(LV.api + "send_leaver_report", {employee: LV.emp.id, last_working_day: s.date},
           {lostAnswerHandled: true}).then(function (r) {
@@ -17887,6 +18052,8 @@ function lvSend() {
 function lvDone() {
   var s = LV.sheet, r = s && s.done;
   LV.sheet = null; lvHost("");
+  /* Slice 197: opened from the Home tile, so there is no Scorecard to write into; the row turns to the chip. */
+  if (LV.home) { if (r) awReported(LV.emp.id); return; }
   var b = document.getElementById("sc-left-btn");
   if (b) b.remove();
   var body = document.getElementById("sc-body");

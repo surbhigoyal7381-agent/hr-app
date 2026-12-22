@@ -17,6 +17,11 @@ Why not `home_api._scope_filters`: its third branch returns the caller's peers. 
 A failure raises. There is no `try` here that turns an error into an empty list: "could not check"
 must never read as "no one". The page draws an error card for a failure and nothing for a refusal.
 Nothing that names a person is ever logged.
+
+Slice 197 (ALV-756) adds the buttons. A manager's "Left?" reuses slice 089's report (`leaver_report`), which
+only asks HR. HR who confirm leavers get "Mark left": `mark_left_from_absent_list`, the one place here that
+writes. It writes a note on the Employee FIRST, then does the normal `doc.save()` (status Left, relieving
+date), so a Left never exists without its note. It adds no field, hook, job or setting.
 """
 
 import frappe
@@ -39,7 +44,9 @@ HELP = ("Turn this on to show managers and HR who has been absent for 7 or more 
         "application, and to tell each of those people on their own Home. Before you turn it on, add a line "
         "to your employee privacy notice. Sample line: 'Unapproved absence counts (7 or more days) are "
         "visible to the employee, their direct manager and HR, for attendance follow-up.' Leave it off and "
-        "none of this appears. Doubtful days are never counted.")
+        "none of this appears. Doubtful days are never counted. It also adds a \"Left?\" button for managers and a "
+        "\"Mark left\" button for HR on each name. HR must confirm every case and tick that the written notices "
+        "were sent.")
 
 
 def after_migrate():
@@ -374,6 +381,42 @@ def _page(rows, b, with_a_dates, who, companies, start, size):
 	return {"total": len(rows), "rows": out, "error": False}
 
 
+def _is_confirmer(user=None):
+	"""True when the caller is one of the people who confirm leavers: the setting's role, held by an enabled
+	user who can also save Left (`eligible_confirmers`). The cheap role test comes first, so the three reads
+	of `eligible_confirmers` are paid only by a holder of that role."""
+	import hrms.alvoraa_org_structure.settings as org_settings
+
+	user = user or frappe.session.user
+	role = org_settings.confirm_role()
+	return role in frappe.get_roles(user) and user in org_settings.eligible_confirmers(role)
+
+
+def _add_actions(answer, who):
+	"""Slice 197: what the buttons need, for the rows being returned only (never an id from the browser).
+
+	A manager's row says `reported: true` when the manager has an open report on that person, and nothing
+	more: no name and no date. HR who confirm leavers get `can_mark_left` and, on a reported row, who
+	reported, when, and the day they gave. Anybody else in HR gets `can_mark_left: false` and no names."""
+	from alvoraa_portal import leaver_report
+
+	rows = [r for w in ("a", "b") if w in answer for r in answer[w]["rows"]]
+	ids = [r["employee"] for r in rows]
+	if who == "hr":
+		answer["can_mark_left"] = bool(_is_confirmer())
+		if answer["can_mark_left"]:
+			about = leaver_report.open_reports_about(ids)
+			for r in rows:
+				if r["employee"] in about:
+					r["reported_by"], r["reported_on"] = about[r["employee"]]["by"], about[r["employee"]]["on"]
+					r["reported_day"] = about[r["employee"]]["day"]
+	else:
+		mine = leaver_report.open_reports_by(ids)
+		for r in rows:
+			if r["employee"] in mine:
+				r["reported"] = True
+
+
 def _start(value):
 	try:
 		return max(int(value), 0)
@@ -395,6 +438,7 @@ def absent_without_leave(which=None, start=0):
 		answer["a"] = _page(a, bundle, True, who, companies, first, size)
 	if which in (None, "", "b"):
 		answer["b"] = _page(b, bundle, False, who, companies, first, size)
+	_add_actions(answer, who)
 	if getattr(frappe.local, "response_headers", None) is not None:
 		frappe.local.response_headers.set("Cache-Control", "no-store")
 	return answer
@@ -429,3 +473,163 @@ def _can_apply(company, kind, row, month_start):
 		return True
 	before_this_month = kind == "a" and row["first"] < month_start
 	return not (before_this_month or row["days"] > LWP_MONTH_LIMIT)
+
+
+# ── "Mark left" (slice 197) ──────────────────────────────────────────────────
+
+TICK = "I confirm the written notices were sent and the waiting time is over."
+_NOTE_DATE = "dd MMM yyyy"
+_ENDPOINT = "absent_without_leave.mark_left_from_absent_list"
+
+
+def _no(message, rule, employee=None):
+	"""One refusal: the rule and the employee id go to the security log, never a name (OPS-5)."""
+	from hrms.alvoraa_hr_core.access import refuse
+
+	refuse(message, rule, _ENDPOINT, "Employee", employee)
+
+
+def _first(name):
+	return str(name or "").split(" ")[0]
+
+
+def _worked_after(employee, last_day, site_today):
+	"""A reason the date cannot be the last day worked, or None. Nothing here names anybody but the person."""
+	from alvoraa_portal.attendance_correction import DONE_STATES, REQUEST
+
+	# A punch belongs to its shift day, as `_read` counts it. HR's set-aside punches count too.
+	if frappe.db.sql("""select 1 from `tabEmployee Checkin` where employee = %(e)s and time >= %(a)s
+		and date(coalesce(shift_start, time)) > %(d)s limit 1""", {"e": employee, "a": last_day, "d": last_day}):
+		return "punch"
+	if frappe.get_all("Attendance", filters={
+			"employee": employee, "docstatus": 1, "status": ["in", ["Present", "Half Day", "Work From Home"]],
+			"attendance_date": ["between", [add_days(last_day, 1), site_today]]}, limit=1):
+		return "worked"
+	if frappe.get_all("Leave Application", filters={
+			"employee": employee, "status": ["in", ["Open", "Approved"]], "docstatus": ["<", 2],
+			"to_date": [">", last_day]}, limit=1) or frappe.get_all(REQUEST, filters={
+			"employee": employee, "docstatus": 0, "alvoraa_review_status": ["not in", list(DONE_STATES)],
+			"to_date": [">", last_day]}, limit=1):
+		return "request"
+	return None
+
+
+@frappe.whitelist(methods=["POST"])   # POST only: this ends a person's employment record
+def mark_left_from_absent_list(employee=None, last_working_day=None, confirmed=None):
+	"""HR who confirm leavers set one person on the list to Left, with the last day they worked.
+
+	The server decides everything: the caller's scope comes from `_who` (a database condition, never a value
+	from the browser), the person must still be on the list, and every refusal is a plain sentence that names
+	nobody outside the caller's scope. Order matters (SEC-6): all checks, then the note, then the normal save.
+	The save is the document's own `save()`, so ERPNext's checks and every Left hook run, and the login is
+	switched off by ERPNext. No permission bypass, no direct write to the Employee row, no commit of our own."""
+	from frappe.utils import formatdate
+	from erpnext.setup.doctype.employee.employee import InactiveEmployeeStatusError
+	from frappe.utils.messages import clear_messages
+
+	from alvoraa_portal.leaver_report import open_reports_by
+
+	_me, conds, who, _companies = _who()
+	if who != "hr" or not _is_confirmer():
+		_no(_("Only the HR people who confirm leavers can mark someone as left from this list. "
+		      "Nothing was changed."), "197-SEC-1")
+	employee = employee.strip() if isinstance(employee, str) else ""
+	not_here = _("This person cannot be marked as left from this list. Nothing was changed.")
+	if not employee:
+		_no(not_here, "197-SEC-2")
+	if str(confirmed).strip().lower() not in ("1", "true"):
+		_no(_("Tick the box to confirm the written notices were sent and the waiting time is over. "
+		      "Nothing was changed."), "197-SEC-5", employee)
+
+	# In scope or not, with NO status filter: a second press on a person who is already Left must reach
+	# "already marked as left" and not the sentence for "not yours".
+	row = frappe.get_all("Employee", filters=list(conds) + [["name", "=", employee]],
+	                     fields=["name", "employee_name", "company", "date_of_joining"], limit=1)
+	if not row:
+		_no(not_here, "197-SEC-2", employee)
+	row = row[0]
+	first = _first(row.employee_name)
+
+	try:
+		last_day = getdate(last_working_day) if str(last_working_day or "").strip() else None
+	except Exception:
+		last_day = None
+	if not last_day:
+		_no(_("Choose the last day {0} actually worked. Nothing was changed.").format(first), "197-SEC-5", employee)
+
+	doc = frappe.get_doc("Employee", employee, for_update=True)   # lock the row, then look (SEC-7)
+	if doc.status == "Left":
+		_no(_("{0} is already marked as left.").format(first), "197-SEC-7", employee)
+	if open_reports_by([employee]):
+		_no(_("You reported that {0} left, so another HR person must confirm it. Nothing was changed.")
+		    .format(first), "197-SEC-3", employee)
+
+	site_today = getdate(today())
+	if last_day > site_today:
+		_no(_("The last working day cannot be in the future. Nothing was changed."), "197-SEC-5", employee)
+	if row.date_of_joining and last_day < getdate(row.date_of_joining):
+		_no(_("The last working day cannot be before {0} joined on {1}. Nothing was changed.")
+		    .format(first, formatdate(row.date_of_joining, _NOTE_DATE)), "197-SEC-5", employee)
+
+	# Still on the list now, and a list that could not be built is a refusal, never "fine" (SEC-4).
+	_up, a, b, _bundle = lists_for(list(conds) + [["name", "=", employee]])
+	if a is None or b is None:
+		_no(_("The list could not be checked. Nothing was changed. Try again."), "197-SEC-4", employee)
+	if employee not in {r["employee"] for r in a + b}:
+		_no(_("{0} is no longer on this list. Nothing was changed. Refresh to see why.").format(first),
+		    "197-SEC-4", employee)
+
+	later = _worked_after(employee, last_day, site_today)
+	day = formatdate(last_day, "d MMM")
+	if later == "punch":
+		_no(_("{0} has a check-in after {1}. Choose the last day {0} actually worked. Nothing was changed.")
+		    .format(first, day), "197-SEC-5", employee)
+	if later == "worked":
+		_no(_("{0} has a day marked as worked after {1}. Choose the last day {0} actually worked. "
+		      "Nothing was changed.").format(first, day), "197-SEC-5", employee)
+	if later == "request":
+		_no(_("{0} has a leave or attendance request waiting for a day after {1}. Answer it first, "
+		      "then try again. Nothing was changed.").format(first, day), "197-SEC-5", employee)
+
+	def still_report():
+		n = frappe.db.count("Employee", {"reports_to": employee, "status": "Active"})
+		if n:
+			# A count and never the names: ERPNext's own message lists the people, in HTML.
+			_no(_("1 person still reports to {0}. Move them to another manager first, then try again. "
+			      "Nothing was changed.").format(first) if n == 1 else
+			    _("{0} people still report to {1}. Move them to another manager first, then try again. "
+			      "Nothing was changed.").format(n, first), "197-PRIV-3", employee)
+
+	still_report()
+	if not frappe.has_permission("Employee", "write", doc=doc):
+		_no(not_here, "197-SEC-1", employee)
+
+	# The note first (SEC-6): when the save signs the person out, Frappe commits what is written so far, and
+	# a note written after that could be lost. Frappe's own add_comment is the one allowed bypass.
+	doc.add_comment("Info", 'Marked as left from the Absent without leave list. Last working day: {0}. '
+	                'Confirmed by HR: "{1}"'.format(formatdate(last_day, _NOTE_DATE), TICK))
+	doc.status, doc.relieving_date = "Left", last_day
+	try:
+		doc.save()
+	except InactiveEmployeeStatusError:
+		# Someone was moved under the person after the count above. ERPNext's sentence names them.
+		clear_messages()
+		still_report()
+		raise
+	except Exception as e:
+		# Not hidden: the error goes on. The line is for the one case that matters (a Left that was saved
+		# while a later step failed, so the login may be on): the id and company, never a name (OPS-10).
+		# `defer_insert` so the row survives the rollback that follows a failed request.
+		frappe.log_error(
+			title="absent_without_leave: Mark left did not finish",
+			message="Employee %s of %s: the save stopped (%s). If the person is Left but can still sign in, "
+			        "open the employee in Desk and save it again." % (employee, row.company, e.__class__.__name__),
+			reference_doctype="Employee", reference_name=employee, defer_insert=True)
+		raise
+
+	# Frappe quietly puts back a locked field the caller's role may not write, so read it back (SEC-8).
+	saved = frappe.db.get_value("Employee", employee, ["status", "relieving_date"], as_dict=True)
+	if saved.status != "Left" or str(saved.relieving_date) != str(last_day):
+		frappe.throw(_("{0} could not be marked as left: your role cannot change the status or the last "
+		               "working day. Nothing was changed.").format(first), frappe.PermissionError)
+	return {"ok": True, "last_working_day": str(last_day), "marked_on": str(site_today)}

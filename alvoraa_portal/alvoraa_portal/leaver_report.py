@@ -59,6 +59,10 @@ def _day(value):
 	return formatdate(value, _DATE_FORMAT)
 
 
+def _first_word(name):
+	return str(name or "").split(" ")[0]
+
+
 def _name_of(user):
 	return frappe.db.get_value("User", user, "full_name") or user
 
@@ -132,17 +136,22 @@ def send_leaver_report(employee: str | None = None, last_working_day: str | None
 		_refuse(_("This person is not active, so there is nothing to report. Ask HR."),
 		        "089-SEC-6", employee)
 
+	# `getdate("")` answers today, so an empty date is refused before it is parsed (slice 197).
 	try:
-		last_day = getdate(last_working_day)
+		last_day = getdate(last_working_day) if (last_working_day or "").strip() else None
 	except Exception:
 		last_day = None
 	today = getdate(nowdate())
 	if not last_day:
 		_refuse(_("Give the last working day as a date."), "089-SEC-6", employee)
-	if last_day < add_days(today, -DAYS_BACK) or (
-			row.date_of_joining and last_day < getdate(row.date_of_joining)):
-		_refuse(_("The last working day cannot be more than {0} days ago. Check the date.")
-		        .format(DAYS_BACK), "089-SEC-6", employee)
+	first = _first_word(row.employee_name)
+	# Slice 197: two refusals, because the manager can fix one and only HR can fix the other.
+	if last_day < add_days(today, -DAYS_BACK):
+		_refuse(_("That day is more than {0} days ago, so it cannot be reported here. "
+		          "Ask HR to mark {1} as left.").format(DAYS_BACK, first), "089-SEC-6", employee)
+	if row.date_of_joining and last_day < getdate(row.date_of_joining):
+		_refuse(_("The last working day cannot be before {0} joined. Check the date.").format(first),
+		        "089-SEC-6", employee)
 	if last_day > add_days(today, DAYS_AHEAD):
 		_refuse(_("The last working day cannot be more than {0} days ahead. Check the date.")
 		        .format(DAYS_AHEAD), "089-SEC-6", employee)
@@ -218,6 +227,27 @@ def open_reports_by(employee_ids):
 	out = {}
 	for r in rows:
 		out.setdefault(r.get(FIELD), {"last_day": str(r.date), "reported_on": str(r.creation)[:10]})
+	return out
+
+
+def open_reports_about(employee_ids):
+	"""{employee: {"by", "on", "day"}} for the newest open report on each person, whoever made it, in TWO
+	queries whatever the number of people (slice 197). The caller passes the ids of the rows it is about
+	to return, never an id from the browser, and shows this only to people who confirm leavers."""
+	ids = [e for e in dict.fromkeys(employee_ids or []) if e]
+	if not ids:
+		return {}
+	rows = frappe.get_all(
+		"ToDo", filters={FIELD: ("in", ids), "status": "Open"},
+		fields=[FIELD, "assigned_by", "date", "creation"], order_by="creation desc", limit_page_length=0)
+	names = {}
+	if rows:
+		names = dict(frappe.get_all("User", filters={"name": ("in", list({r.assigned_by for r in rows if r.assigned_by}))},
+		                            fields=["name", "full_name"], as_list=True, limit_page_length=0))
+	out = {}
+	for r in rows:
+		out.setdefault(r.get(FIELD), {"by": names.get(r.assigned_by) or r.assigned_by,
+		                              "on": str(r.creation)[:10], "day": str(r.date)})
 	return out
 
 

@@ -218,3 +218,141 @@ Removed from my own tests before handing over: a first draft of `test_a_missing_
 ## Cleanup
 
 The temporary base copy under `scripts/` is deleted. Sites made in `a188-bench` for the suite: `test_site`, `test_site2` to `test_site6` (my own, throw-away). Container `a188-db` was killed once by the machine (exit 137, memory) while I ran four suite streams at once; I restarted it and ran at most two streams after that. **Nothing else was running in `a188-*` and I do not know whether other sessions felt it.**
+
+---
+
+# Round 2 (re-test after fix round 1), 22 Dec 2026
+
+Local only. Nothing pushed, nothing deployed, no dev or production touched. Code under test: branch tip `4f65c4ba`
+(engineer's `a876bb02` code + `4f65c4ba` notes, on top of my `555f38ce`). Sites made fresh, the way CI builds one:
+`test_site4` (part 4) and `test_site6` (part 6); the schema on both came from this branch. The one-off checks ran on
+`fresh748.localhost` (also this branch's schema, but it is a used site: see the loose end).
+
+## Verdict: PASS WITH ONE KNOWN GAP (D6) and what I did not run
+
+**Bad news first.** I did not run the whole suite again. The host was out of memory (swap full, other sessions
+running), and a CI part that took ~25 minutes in round 1 was taking hours. What was and was not run is in "Counts".
+Nothing I did run failed.
+
+Did the engineer's claims hold? **Ran it:** `git diff 555f38ce..HEAD --stat` lists 6 files and my
+`test_slip_attendance_lines_alv752_qa.py` is not one of them (untouched). My 23 tests: **3 + 20, OK** at the new tip
+(five were red in round 1, now green).
+
+| # | Round 1 finding | Round 2 | Evidence |
+|---|---|---|---|
+| D1 | CI red: ignore_permissions ceiling | **Closed** | `test_portal_security_010` on a fresh site: Ran 45 OK + Ran 5 OK = 50 (round 1 on base: 50 OK). The new code now says `.insert()` with no flag. |
+| D2 | Net moved when a formula reads Basic | **Closed, by a different route: the slip is kept on the old pricing** | PF at 12% of Basic: Net **35,712.00 = base**, 12 shapes plus this one all SAME base vs tip (below). Also a bonus at 10% of Basic (earnings side) and a deduction at 5% of gross. Each ends with Basic as the old Basic, no line rows, no live engine line, a plain note on the slip, Net = old Net, and it submits. |
+| D3 | Nobody present all month: Net -31,000, cannot submit | **Closed** | Net 0.00 at draft and after submit, with the real DTC flags set (Basic: remove if zero valued 1, depends on payment days 1; Leave Encashment: both 1). Note: the new Net guard alone also rescues this; the restored Basic row matters on its own only for display. Both removed together: Net -31,000.00 (proven below). |
+| D4 | 11 AM on an absent day: negative figure | **Closed** | 4,000 random months: 0 negative figures, worst sum error 1.1e-11. Test: report 11 AM column = slip "Late Window Deduction" line to the paisa for three shapes (worked day, absent day, doubled absence); no slip row negative; Net = old Net; the slip submits (round 1 had not run the submit). |
+| D5 | Report line columns filled for part-month ranges | **Closed** | Blank (None) for first half, second half, two months, two whole months and one day; filled for April and February. |
+| D6 | Answer 7 (two-month lump line) not built | **Still open, unchanged (owner scope call)** | Net 27,383.33, no line, submits, same as base. |
+
+## The most important check: can any path submit whole-month Basic with a line missing?
+
+**Proven: no, in the paths I could build.** Test `test_every_breaker_ends_refused_or_at_the_old_pay_with_lines_that_agree`
+tries 12 breakers on an absence month. Each ends either refused, or submitted with Net = old Net, Basic less lines =
+Basic earned to 6 paise, and every line row backed by a live submitted record. The 12: nothing broken; the Absence
+component disabled; made "depends on payment days"; made the wrong type; the line write fails; Basic row put back to
+prorated; Basic raised by hand; a line row deleted; a line amount lowered; the engine record cancelled after save;
+engine record cancelled and slip row deleted; line component disabled after save.
+
+Beyond that, the paths you named:
+
+* formula on Basic in deductions (PF), in earnings (bonus), on gross: all stay on old pricing (above);
+* **re-save after a fallback** (3 saves): Net, rows and live records unchanged each time;
+* **a slip that earlier carried lines** then meets a formula on Basic: the old Additional Salary records are
+  cancelled, no line row is left, Net = old Net for PF, and it submits;
+* **fallback then the formula goes away** (PF/HRA rows taken off, re-saved): lines come back, Basic whole again, Net
+  = old Basic. (Frappe keeps old rows when a slip's structure is switched; I removed them by hand to stand in for a
+  structure edit. That is Frappe's own behaviour, not this change.)
+
+Break-tests (each in memory, repo untouched, the named test run alone and watched):
+
+| Break | Test | Result |
+|---|---|---|
+| Net guard off (so Net may move) | formula tests | FAILED: PF Net 35,340.00 vs 35,712.00 (the D2 number) |
+| Submit check removed | breakers | FAILED: "Basic row put back to prorated": submitted at 24,800.00, right is 27,900.00 |
+| **The new early return made too loose** (let through a slip with no carried lines and no engine records, whatever Basic shows) | breakers | **FAILED: "engine record and slip row both removed": submitted at Net 31,000.00, right is 27,900.00. That is the overpay case; the engineer's early return does not allow it (it also needs "depends on payment days" on and Basic equal to Basic earned).** |
+| Old Additional Salary not removed when the slip falls back | flip test | FAILED: Net 32,612.00 vs 35,712.00 |
+| Restore of the dropped Basic row removed | D3 test | **PASSED, not caught** (the Net guard covers it) |
+| Restore removed AND Net guard off | D3 test | FAILED: -31,000.00 vs 0.00 |
+| Report always fills the line columns | D5 test | FAILED: "first half: absence_deduction shows 3100.0 but no slip carries it" |
+| 11 AM priced the old way (quarter / 4) | D4 test | FAILED: 258.33 vs 0.00, absent day |
+
+Read of the new `check_attendance_lines_before_submit`: the early return needs all four of: no carried line rows, no
+live engine line records, Basic "depends on payment days" on, Basic = Basic earned. Whole-month Basic (flag off)
+cannot satisfy the third; so the overpay case needs the check to pass the later test, which compares Basic less lines
+to Basic earned. [Inference from reading, backed by the "too loose" break-test above.]
+
+**A real behaviour change to tell the owner:** a slip kept on old pricing can now be submitted (it pays today's
+amount) where in round 1 it was refused. A needed component that is wrong still refuses (named: the three "wrong
+component" cases in my round 1 test still pass).
+
+**Effect for DTC (not checked):** if DTC's real structure has any formula that reads Basic or gross, its slips will
+show the old pricing with no lines, and a note. Pay is safe, the feature just will not show. I have not read DTC's
+structure (it is production and I may not). Somebody should.
+
+## Net against base, all shapes (ran it)
+
+Same slips through the base commit's `payroll_slip.py` (`git show 81186b6c:`, loaded in memory in the container, no
+worktree file touched) and through the tip, `fresh748.localhost`:
+**13 of 13 SAME to the paisa**: 28-day, 30-day, 31-day with odd Basic 17,333 and 9,999.99, many small lines, every
+line plus leave credit, loss larger than Basic (-31,000.00 both), nobody present (0.00 both, was different in round
+1), joiner on the last day, leaver on day one, leave credit larger than the leave, and PF 12% of Basic (35,712.00 both,
+was 35,340.00).
+
+## Counts (ran it; what I did NOT run)
+
+| Run | Result |
+|---|---|
+| My QA module `..._alv752_qa` | 3 + 20 = 23, OK |
+| New `test_slip_attendance_lines_alv752_qa_round2.py` | 7 tests, OK alone and inside part 6 |
+| **CI part 6** (`test_site6`, fresh) | **1,298 tests, 0 failing, 0 errors.** Holds the engineer's ALV-752 module, both of mine, salary report, salary screen, slip history, `test_slip_notes_186`. |
+| **CI part 4** | **Not completed.** Stopped by me at 583 passed, 0 failed, because it was taking hours on a swapped host. Not a result for the part. |
+| Part 4 modules run one by one on `test_site4` (the ones about pay, slips, reports and D1) | 16 modules, 414 tests, all OK: portal_security_010 (50), pay_slip_marks_067 (24), payroll_month (42), payroll_rules (87), payroll_reprocess (12), payroll_flags (16), alv734 (10), double_deduction_column_alv752 (22), held_slip_085 (8), pay_screen_043 (27), payslips_gate_043 (15), payslips_payload_043 (13), payslip_sharing_alv592 (15), leaver_report_089 (47), leaver_report_089_qa (10), typed_punch_pay_alv492 (16) |
+| **Parts 1, 2, 3, 5 whole** | **Not run.** Part 1 holds two ALV-752 modules; both were run on their own (alv734 and double_deduction above). The rest of part 1 is unrelated to the changed files (read, not proven). Part 2's `held_slip_085` was run alone. |
+| Rest of part 4 (about 1,700 tests) | Not run in round 2. Round 1's full pass found only D1 there. |
+| `alvoraa_goals`, hrms_test_site group, static checks | Not re-run. The changed files are `payroll_slip.py`, `payroll_month.py`, `payroll_rules.py` and one report. |
+
+## Loose end: `test_slip_notes_186` `test_ac32_the_live_room_of_an_employee_advance_is_unchanged`
+
+**Passes on a clean CI-style site** (`test_site6`, inside part 6, on the branch: 1,298 OK). On the used site
+`fresh748.localhost` it still errors with "Choose a reason from the list." (46 tests, 1 error; the other 12 pass).
+This is the used site's leftover data (an advance-reason setting from an earlier loan module), not the slip code:
+no advance file is in the diff. I did not run the base commit against it (cannot swap worktree files this round), so
+"not caused by this slice" is **inference**, resting on the clean-site pass and the file list.
+
+## Performance (ran it, `fresh748.localhost`, one slip, 30 days, 27 with records, 4 repeats, steady state)
+
+| | queries (insert / re-save) | time (insert / re-save) |
+|---|---|---|
+| base | 146 / 119 | 0.25 to 0.39 s / 0.21 to 0.23 s |
+| tip after fix round 1 | 195 / 136 | 0.32 to 0.57 s / 0.22 to 0.35 s |
+| tip, round 1 report | 192 / 136 | 0.45 to 0.49 s / n/a |
+
+About 49 more queries on insert, 17 more on re-save, same as before the fix round (+3 on insert). Net identical.
+Machine was under heavy load, so times are loose; query counts are exact.
+
+## New tests added in round 2 (7), all in `test_slip_attendance_lines_alv752_qa_round2.py`
+
+1. 12 breakers, never submitted wrong (the overpay proof).
+2. Formula on Basic, on earnings Basic, on gross: old pricing, old Net, note, submits.
+3. Three saves of a fallback slip change nothing.
+4. Lines leave when a formula arrives and return when it goes.
+5. No attendance all month with DTC's flags: Net 0.00 and submits.
+6. 11 AM column = slip line, nothing negative, absent+11 AM day submits.
+7. Report line columns blank unless exactly one calendar month.
+
+## Not checked / human checklist additions
+
+* DTC's real salary structure and its "Leave Encashment" component beyond the two flags you supplied (set in my test,
+  not read from production).
+* Portal payslip view, print format and PDF with the new pricing and the fallback note.
+* The fallback note wording on the Desk slip as a person sees it (it is a Comment on the slip).
+* Counsel review (answer 8) before DTC switch-on.
+* Whole CI parts 1, 2, 3, 5, and the rest of part 4, as above.
+
+## Subtract pass (round 2)
+
+I wrote 7 tests and removed one line from my own draft (a test that compared a value with itself). Nothing else
+deleted. The base-diff and perf harness lives only in the container's `/tmp` and is not committed.

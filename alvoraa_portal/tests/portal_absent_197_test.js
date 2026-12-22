@@ -197,6 +197,7 @@ const sheetText = () => ($("lv-sheet") ? $("lv-sheet").textContent.replace(/\s+/
   const done = sheetText();
   yes(/Anil Kumar is marked as left\./.test(done) && /Last working day Wed 9 Dec\. Final settlement is due within 2 working days\. Marked by you on 22 Dec 2026\./.test(done), "success: who, the day, settlement, the date");
   yes(/Wrong person\? In Desk, open Anil Kumar's employee record, set Status to Active and clear the Relieving Date\. Phone check-in may need to be set up again\./.test(done), "how to change back in Desk");
+  eq($("awm-t").textContent, "Anil Kumar is marked as left", "the heading no longer asks the question it has answered");
   yes(!/undo/i.test(doc.querySelector("#lv-sheet").innerHTML.replace(/undo_the_press/g, "")), "no Undo button");
   eq(Array.from(doc.querySelectorAll("#lv-sheet .btn")).map(b => b.textContent), ["Done"], "one button: Done");
   ROUTES.absent_without_leave = {ok: answer([POOJA], true)};

@@ -194,6 +194,70 @@ class MarkLeftCall197(Base197):
 		frappe.db.set_value("Attendance Request", req.name, "alvoraa_review_status", "Declined")
 		self.assertTrue(self.call(self.conf_user, q)["ok"], "control: a declined request does not block")
 
+	# Review finding 4: approved leave is not "waiting"; it has its own sentence and names nobody else
+	def test_approved_leave_after_date_has_its_own_words(self):
+		p = self.listed("Anil")
+		self.kit.leave(p, "2026-12-17", "2026-12-18", status="Approved", docstatus=1)
+		msg = self.refused(self.conf_user, p)
+		self.assertIn("has leave approved for a day after 7 Dec", msg)
+		self.assertIn("Cancel that leave first", msg)
+		self.assertNotIn("waiting", msg)
+		self.assertNotIn("Answer it first", msg)
+		self.assert_untouched(p)
+
+	# Review P4 + security M2: what a failed save does with the error and the log
+	def _fail_save(self, p, hook, **patch_kw):
+		Employee = type(frappe.new_doc("Employee"))   # the class the site really uses, not the parent
+		with mock.patch.object(Employee, hook, side_effect=patch_kw["exc"]), \
+				mock.patch.object(frappe, "log_error") as logged:
+			with self.assertRaises(Exception) as c:
+				self.call(self.conf_user, p)
+		return c.exception, logged
+
+	def test_failed_save_before_anything_is_written_logs_nothing(self):
+		p = self.listed("Anil")
+		err, logged = self._fail_save(p, "validate", exc=frappe.ValidationError("a hook said no"))
+		self.assertEqual(logged.call_count, 0, "an ordinary refusal that saved nothing is not logged as an error")
+
+	def test_left_but_login_still_on_is_logged_once_without_a_name(self):
+		p = self.listed("Anil")
+		user = frappe.db.get_value("Employee", p, "user_id")
+		err, logged = self._fail_save(p, "on_update", exc=frappe.ValidationError("a late hook said no"))
+		self.assertEqual(logged.call_count, 1)
+		kw = logged.call_args.kwargs
+		self.assertEqual(kw["title"], "absent_without_leave: Left but login still on")
+		self.assertIn(p, kw["message"])
+		self.assertNotIn("Anil", kw["message"])
+		self.assertTrue(frappe.db.get_value("User", user, "enabled"))
+
+	def test_late_permission_error_is_not_one_of_our_refusals(self):
+		p = self.listed("Anil")
+		err, _logged = self._fail_save(p, "on_update", exc=frappe.PermissionError("late hook"))
+		self.assertIsInstance(err, frappe.ValidationError)
+		self.assertNotIsInstance(err, frappe.PermissionError,
+		                         "the sheet adds 'It may already have been saved' to anything that is not a PermissionError")
+
+	def test_erpnext_html_with_names_never_reaches_the_response(self):
+		p = self.listed("Bina")
+		self.kit.employee("R3", reports_to=p)
+		real = frappe.db.count
+		seen = []
+
+		def count(doctype, *a, **k):
+			f = a[0] if a else k.get("filters")
+			if doctype == "Employee" and isinstance(f, dict) and "reports_to" in f and not seen:
+				seen.append(1)
+				return 0
+			return real(doctype, *a, **k)
+
+		import traceback
+		with mock.patch.object(frappe.db, "count", side_effect=count):
+			with self.assertRaises(frappe.PermissionError) as c:
+				self.call(self.conf_user, p)
+		text = "".join(traceback.format_exception(c.exception))
+		self.assertNotIn("R3", text, "the traceback Frappe may send to the browser names nobody")
+		self.assertNotIn("<", text)
+
 	# AC-41, D1
 	def test_still_reporting_count_and_the_race(self):
 		p = self.listed("Meena")

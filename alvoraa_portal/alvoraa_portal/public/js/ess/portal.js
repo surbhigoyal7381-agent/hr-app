@@ -13149,7 +13149,7 @@ function awMarkPaint() {
   var first = lvFirst(m.name), today = lvIso(new Date()), r = m.r;
   var h = '<div class="pfx-scrim" onclick="if(event.target===this)awMarkClose()"><div id="lv-sheet" class="pfx-sheet"'
     + ' role="dialog" aria-modal="true" aria-labelledby="awm-t" onkeydown="lvKeys(event,awMarkClose)">'
-    + '<h2 id="awm-t">' + esc(drT("Mark {0} as left?", [m.name])) + '</h2>';
+    + '<h2 id="awm-t">' + esc(m.done ? drT("{0} is marked as left", [m.name]) : drT("Mark {0} as left?", [m.name])) + '</h2>';
   if (m.done) {
     h += '<p class="pfx-ctx"><b>' + esc(drT("{0} is marked as left.", [m.name])) + '</b> '
       + esc(drT("Last working day {0}. Final settlement is due within 2 working days. Marked by you on {1}. "

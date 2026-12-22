@@ -489,10 +489,6 @@ def _no(message, rule, employee=None):
 	refuse(message, rule, _ENDPOINT, "Employee", employee)
 
 
-def _first(name):
-	return str(name or "").split(" ")[0]
-
-
 def _worked_after(employee, last_day, site_today):
 	"""A reason the date cannot be the last day worked, or None. Nothing here names anybody but the person."""
 	from alvoraa_portal.attendance_correction import DONE_STATES, REQUEST
@@ -506,11 +502,15 @@ def _worked_after(employee, last_day, site_today):
 			"attendance_date": ["between", [add_days(last_day, 1), site_today]]}, limit=1):
 		return "worked"
 	if frappe.get_all("Leave Application", filters={
-			"employee": employee, "status": ["in", ["Open", "Approved"]], "docstatus": ["<", 2],
+			"employee": employee, "status": "Open", "docstatus": ["<", 2],
 			"to_date": [">", last_day]}, limit=1) or frappe.get_all(REQUEST, filters={
 			"employee": employee, "docstatus": 0, "alvoraa_review_status": ["not in", list(DONE_STATES)],
 			"to_date": [">", last_day]}, limit=1):
 		return "request"
+	if frappe.get_all("Leave Application", filters={
+			"employee": employee, "status": "Approved", "docstatus": ["<", 2],
+			"to_date": [">", last_day]}, limit=1):
+		return "leave"
 	return None
 
 
@@ -527,7 +527,7 @@ def mark_left_from_absent_list(employee=None, last_working_day=None, confirmed=N
 	from erpnext.setup.doctype.employee.employee import InactiveEmployeeStatusError
 	from frappe.utils.messages import clear_messages
 
-	from alvoraa_portal.leaver_report import open_reports_by
+	from alvoraa_portal.leaver_report import _first_word, open_reports_by
 
 	_me, conds, who, _companies = _who()
 	if who != "hr" or not _is_confirmer():
@@ -548,7 +548,7 @@ def mark_left_from_absent_list(employee=None, last_working_day=None, confirmed=N
 	if not row:
 		_no(not_here, "197-SEC-2", employee)
 	row = row[0]
-	first = _first(row.employee_name)
+	first = _first_word(row.employee_name)
 
 	try:
 		last_day = getdate(last_working_day) if str(last_working_day or "").strip() else None
@@ -591,6 +591,11 @@ def mark_left_from_absent_list(employee=None, last_working_day=None, confirmed=N
 		_no(_("{0} has a leave or attendance request waiting for a day after {1}. Answer it first, "
 		      "then try again. Nothing was changed.").format(first, day), "197-SEC-5", employee)
 
+	if later == "leave":
+		_no(_("{0} has leave approved for a day after {1}, so {0} is not absent without leave for those days. "
+		      "Cancel that leave first, or check the last day {0} worked. Nothing was changed.")
+		    .format(first, day), "197-SEC-5", employee)
+
 	def still_report():
 		n = frappe.db.count("Employee", {"reports_to": employee, "status": "Active"})
 		if n:
@@ -609,23 +614,35 @@ def mark_left_from_absent_list(employee=None, last_working_day=None, confirmed=N
 	doc.add_comment("Info", 'Marked as left from the Absent without leave list. Last working day: {0}. '
 	                'Confirmed by HR: "{1}"'.format(formatdate(last_day, _NOTE_DATE), TICK))
 	doc.status, doc.relieving_date = "Left", last_day
+	moved_under = False
 	try:
 		doc.save()
 	except InactiveEmployeeStatusError:
 		# Someone was moved under the person after the count above. ERPNext's sentence names them.
+		moved_under = True
+	except Exception as e:
+		# Not hidden: the error goes on. The line is only for the case that matters, a Left that was saved
+		# while a later step failed, so the login is still on: the id and company, never a name (OPS-10).
+		# `defer_insert` so the row survives the rollback that follows a failed request.
+		user_id = doc.user_id
+		if user_id and frappe.db.get_value("Employee", employee, "status") == "Left" \
+				and frappe.db.get_value("User", user_id, "enabled"):
+			frappe.log_error(
+				title="absent_without_leave: Left but login still on",
+				message="Employee %s of %s: marked Left but the save stopped (%s) and the login is still on. "
+				        "Open the employee in Desk and save it again." % (employee, row.company, e.__class__.__name__),
+				reference_doctype="Employee", reference_name=employee, defer_insert=True)
+		if isinstance(e, frappe.PermissionError):
+			# A later step said no after the person may already have been signed out. It is not one of our
+			# "Nothing was changed" refusals, so it must not come back as the same kind of error.
+			raise frappe.ValidationError(str(e)) from e
+		raise
+	if moved_under:
 		clear_messages()
 		still_report()
-		raise
-	except Exception as e:
-		# Not hidden: the error goes on. The line is for the one case that matters (a Left that was saved
-		# while a later step failed, so the login may be on): the id and company, never a name (OPS-10).
-		# `defer_insert` so the row survives the rollback that follows a failed request.
-		frappe.log_error(
-			title="absent_without_leave: Mark left did not finish",
-			message="Employee %s of %s: the save stopped (%s). If the person is Left but can still sign in, "
-			        "open the employee in Desk and save it again." % (employee, row.company, e.__class__.__name__),
-			reference_doctype="Employee", reference_name=employee, defer_insert=True)
-		raise
+		# Not reached unless the count and ERPNext disagree. Its own sentence lists names, so it is not passed on.
+		frappe.throw(_("{0} could not be marked as left because someone still reports to {0}. "
+		               "Check the list before trying again.").format(first), frappe.ValidationError)
 
 	# Frappe quietly puts back a locked field the caller's role may not write, so read it back (SEC-8).
 	saved = frappe.db.get_value("Employee", employee, ["status", "relieving_date"], as_dict=True)

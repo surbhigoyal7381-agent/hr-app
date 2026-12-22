@@ -144,6 +144,18 @@ class TestLongestBreakSetting(FrappeTestCase):
 			rs._check_categories()
 		self.assertIn("must be less than the longest break", str(cm.exception))
 
+	def test_alv768_a_save_before_migrate_behaves_as_before(self):
+		"""An image deployed before its migrate has no column: the record has no such attribute and
+		the save must not crash on it (QA D1)."""
+		from unittest.mock import patch
+		rs = rule_set(categories=[{"category": "Contract", "break_allowance_minutes": 100}])
+		rs.__dict__.pop("longest_break_minutes", None)
+		real = frappe.db.has_column
+		with patch.object(frappe.db, "has_column",
+		                  lambda dt, col: False if col == "longest_break_minutes" else real(dt, col)):
+			rs._normalise()
+			rs._check_categories()
+
 	def test_alv768_the_loaded_rule_set_carries_the_value_for_every_day(self):
 		"""`prepare` reads it once, with the rest of the rule set; `judge` and the screens take it from there."""
 		from alvoraa_portal.payroll_rules_apply import prepare

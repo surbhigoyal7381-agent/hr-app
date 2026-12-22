@@ -41,6 +41,11 @@ PCT_CEIL = 100.0
 TOUCHING = 0.001
 
 
+def _has_longest_break():
+	"""False on a site whose image was deployed before its migrate: a save then behaves as before (ALV-768)."""
+	return frappe.db.has_column("Alvoraa Payroll Rule Set", "longest_break_minutes")
+
+
 class AlvoraaPayrollRuleSet(Document):
 	def validate(self):
 		self._normalise()
@@ -73,7 +78,9 @@ class AlvoraaPayrollRuleSet(Document):
 		self.late_window_extra_quarters = cint(self.late_window_extra_quarters)
 		self.late_quarter_after_minutes = cint(self.late_quarter_after_minutes)
 		self.break_allowance_minutes = cint(self.break_allowance_minutes)
-		self.longest_break_minutes = cint(self.longest_break_minutes)
+		# An image deployed before its migrate has no such column: a save then behaves as before.
+		if _has_longest_break():
+			self.longest_break_minutes = cint(self.longest_break_minutes)
 		self.grade_field = (self.grade_field or "").strip()
 		self.late_window_employee_field = (self.late_window_employee_field or "").strip()
 
@@ -89,7 +96,8 @@ class AlvoraaPayrollRuleSet(Document):
 			               "0 switches the break rule off."))
 		# ALV-768: a longest break of 0 or below the allowance would stop real breaks being
 		# charged at all, silently.
-		if self.longest_break_minutes <= 0 or self.longest_break_minutes <= self.break_allowance_minutes:
+		if _has_longest_break() and (self.longest_break_minutes <= 0
+		                                  or self.longest_break_minutes <= self.break_allowance_minutes):
 			frappe.throw(_("Longest break ({0} minutes) must be more than the break allowance "
 			               "({1} minutes). A gap longer than it is not counted as a break, so a "
 			               "smaller number would stop real breaks being deducted. The standard "
@@ -432,7 +440,7 @@ class AlvoraaPayrollRuleSet(Document):
 			if row.late_quarter_after_minutes < 0 or row.break_allowance_minutes < 0:
 				frappe.throw(_("Row {0}: late minutes and the break allowance cannot be "
 				               "negative. 0 means use the rule set's.").format(row.idx))
-			if row.break_allowance_minutes >= cint(self.longest_break_minutes):
+			if _has_longest_break() and row.break_allowance_minutes >= cint(self.longest_break_minutes):
 				frappe.throw(_("Row {0}: the break allowance ({1} minutes) must be less than the "
 				               "longest break ({2} minutes) set above.")
 				             .format(row.idx, row.break_allowance_minutes, cint(self.longest_break_minutes)))

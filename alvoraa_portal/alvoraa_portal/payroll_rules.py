@@ -363,9 +363,8 @@ def _worked_percent(counted_from: float, last_out: float, shift_start: int, shif
 			gaps, too_long = split_breaks(gaps, longest_break)
 			for out, back in too_long:
 				reasons.append(
-					"A gap of {2:.0f} minutes between punches ({0} to {1}) is longer than the "
-					"{3} minute limit, so it is not counted as a break.".format(
-						_clock(out), _clock(back), back - out, longest_break))
+					f"A gap of {back - out:.0f} minutes between punches ({_clock(out)} to {_clock(back)}) "
+					f"is longer than the {longest_break} minute limit, so it is not counted as a break.")
 			on_break = minutes_on_break(gaps, start, end)
 			over = max(0, on_break - break_allowance)
 			if on_break:

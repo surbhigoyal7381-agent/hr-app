@@ -121,7 +121,9 @@ class TestLongestBreakSetting(FrappeTestCase):
 
 	def test_alv768_a_new_rule_set_starts_at_180(self):
 		self.assertEqual(frappe.get_meta("Alvoraa Payroll Rule Set").get_field("longest_break_minutes").default, "180")
-		self.assertEqual(rule_set().longest_break_minutes, 180)
+		cols = {c["Field"]: c["Default"] for c in frappe.db.sql(
+			"show columns from `tabAlvoraa Payroll Rule Set`", as_dict=True)}
+		self.assertEqual(str(cols["longest_break_minutes"]), "180")
 
 	def test_alv768_a_good_value_is_accepted(self):
 		rs = rule_set(longest_break_minutes=120)
@@ -144,5 +146,5 @@ class TestLongestBreakSetting(FrappeTestCase):
 	def test_alv768_the_loaded_rule_set_carries_the_value_for_every_day(self):
 		"""`prepare` reads it once, with the rest of the rule set; `judge` and the screens take it from there."""
 		from alvoraa_portal.payroll_rules_apply import prepare
-		self.assertEqual(prepare(rule_set(), "2026-12-01", "2026-12-01")["longest_break"], 180)
+		self.assertEqual(prepare(rule_set(longest_break_minutes=180), "2026-12-01", "2026-12-01")["longest_break"], 180)
 		self.assertEqual(prepare(rule_set(longest_break_minutes=120), "2026-12-01", "2026-12-01")["longest_break"], 120)

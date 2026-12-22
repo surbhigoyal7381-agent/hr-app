@@ -81,6 +81,11 @@ exactly as before. Surbhi, 2026-11-11: nothing company-specific in code.
                  the reasons say so. A two-punch day (a muster-roll day, first
                  and last only) has no gap at all. 0: no break rule. (DTC: 40.)
 
+  longest_break_minutes  ALV-768. A gap longer than this is not a break: it is
+                 left out, and the day is paid from the first punch to the last,
+                 with a reason line. A phone tap beside a machine scan makes four
+                 punches and read as a ten-hour break. Default 180.
+
   late_quarter_after_minutes  From the shift start, in whole minutes. Past
                  grace and up to this many minutes late: 1 red. Later: the
                  larger of 1 quarter and the band's quarters, and no red. A late
@@ -190,15 +195,29 @@ def label_punches(rows) -> list:
 	return out
 
 
-def break_gaps(times: list) -> list:
+def break_gaps(times: list, longest: int = 0) -> list:
 	"""The gaps between punch 2 and 3, 4 and 5, and so on, as (out, back) pairs.
 
 	`times` is the day's distinct punches in order. The first punch is the
 	arrival and, on a finished day, the last is the departure; every pair in
 	between is a break. The home banner asks this during the day too, when only
 	the breaks already over have a pair.
+
+	`longest` (ALV-768, the rule set's "Longest Break"): a gap longer than this
+	many minutes is left out - it is not a break. 0 leaves every gap in, as
+	before. Why: an app tap three minutes after a machine scan makes four
+	punches, and the gap between the second and the third read as a ten-hour
+	break and took four quarters.
 	"""
-	return [(times[k], times[k + 1]) for k in range(1, len(times) - 1, 2)]
+	return split_breaks([(times[k], times[k + 1]) for k in range(1, len(times) - 1, 2)], longest)[0]
+
+
+def split_breaks(gaps, longest: int = 0) -> tuple:
+	"""(gaps that are breaks, gaps too long to be one). `longest` 0 keeps all."""
+	if not longest or longest <= 0:
+		return list(gaps), []
+	return ([g for g in gaps if g[1] - g[0] <= longest],
+	        [g for g in gaps if g[1] - g[0] > longest])
 
 
 def punch_minutes(times, day=None) -> list:
@@ -323,7 +342,7 @@ def _clock(minutes: float | None) -> str | None:
 
 def _worked_percent(counted_from: float, last_out: float, shift_start: int, shift_end: int,
                     length: float, shift_hours_only: bool, gaps, odd_count: bool,
-                    break_allowance: int, reasons: list) -> float:
+                    break_allowance: int, reasons: list, longest_break: int = 0) -> float:
 	"""The share of `length` worked, less breaks over the allowance.
 
 	With `shift_hours_only` the span is clipped to the shift; without it, it
@@ -342,6 +361,13 @@ def _worked_percent(counted_from: float, last_out: float, shift_start: int, shif
 				"A punch is missing from the middle of the day, so breaks could not "
 				"be measured and none is deducted.")
 		else:
+			gaps, too_long = split_breaks(gaps, longest_break)
+			for out, back in too_long:
+				reasons.append(
+					"The gap from {0} to {1} is {2:.0f} minutes, more than the {3} minute "
+					"limit for a break, so it is not counted as a break. The day is paid "
+					"from the first punch to the last.".format(
+						_clock(out), _clock(back), back - out, longest_break))
 			on_break = minutes_on_break(gaps, start, end)
 			over = max(0, on_break - break_allowance)
 			if on_break:
@@ -679,7 +705,7 @@ def _window_applies(window_from, window_to, shift_start, grace_minutes):
 
 def _judge_other_half(v, shift_start, shift_end, first_in, last_out, punch_count, regularised,
                       slabs, doubles, multiplier, earns_marks, shift_hours_only=False,
-                      gaps=(), break_allowance=0):
+                      gaps=(), break_allowance=0, longest_break=0):
 	"""The worked half of a half-day leave day (slice 063; 01d D1-D5, OD-1 iv).
 
 	Surbhi, 21 Oct 2026. Frappe does not record WHICH half was the leave, so
@@ -703,7 +729,7 @@ def _judge_other_half(v, shift_start, shift_end, first_in, last_out, punch_count
 		v.reasons.append("Other half, measured against half the shift:")
 		percent = _worked_percent(first_in, last_out, shift_start, shift_end,
 		                          (shift_end - shift_start) / 2.0, shift_hours_only, gaps,
-		                          punch_count % 2 == 1, break_allowance, v.reasons)
+		                          punch_count % 2 == 1, break_allowance, v.reasons, longest_break)
 		v.attendance_percent = percent
 		row = find_slab(slabs, percent)
 		if row is None:
@@ -769,6 +795,7 @@ def evaluate_day(
 	shift_hours_only=False,
 	late_quarter_after_minutes=0,
 	break_allowance_minutes=0,
+	longest_break_minutes=0,
 	break_gaps=(),
 	overtime_bands=(),
 	overtime_next_band_percent=100,
@@ -824,7 +851,7 @@ def evaluate_day(
 			v, shift_start, shift_end, first_in, last_out, punch_count, other_half_regularised,
 			slabs, is_special_day and double_deduction_applies and special_day_multiplier > 1,
 			special_day_multiplier, earns_marks, shift_hours_only, break_gaps,
-			break_allowance_minutes)
+			break_allowance_minutes, longest_break_minutes)
 
 	# ── A genuine absence, versus a day nobody can measure ───────────────────
 	# Three cases look alike from a distance and must not be treated alike.
@@ -939,7 +966,8 @@ def evaluate_day(
 		counted_from = shift_start if (shift_hours_only and not v.late_arrival) else first_in
 		percent = _worked_percent(counted_from, last_out, shift_start, shift_end,
 		                          shift_minutes, shift_hours_only, break_gaps,
-		                          punch_count % 2 == 1, break_allowance_minutes, v.reasons)
+		                          punch_count % 2 == 1, break_allowance_minutes, v.reasons,
+		                          longest_break_minutes)
 		if v.early_departure:
 			v.reasons.append(
 				"Left {0:.0f} minutes before shift end.".format(shift_end - last_out))

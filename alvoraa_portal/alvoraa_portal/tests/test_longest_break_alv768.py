@@ -1,0 +1,148 @@
+"""ALV-768: a gap too long to be a break is not charged as one.
+
+An app tap three minutes after a machine scan makes four punches, and the gap
+between the second and the third read as a ten-hour break: "Counted 40 of 600
+minutes, 6.7%", four quarters lost on a full day. The rule set now carries a
+"Longest Break" (default 180 minutes); a longer gap is left out and the day is
+paid from the first punch to the last.
+
+EVERY DAY HERE IS MADE UP. No real person's attendance is in this file.
+"""
+
+import unittest
+
+import frappe
+from frappe.tests.utils import FrappeTestCase
+
+from alvoraa_portal.payroll_rules import break_gaps, collapse_duplicate_punches, evaluate_day
+from alvoraa_portal.tests.test_payroll_rules import DTC_SLABS
+from alvoraa_portal.tests.test_shift_hours_alv326 import mins
+
+ALLOWANCE = 40
+LONGEST = 180
+SHIFT = "10:30-20:30"
+
+
+def day(punches, longest=LONGEST, **extra):
+	"""One day through the engine as `judge` hands it over: shift hours only, 40 minutes of break
+	allowed, and the gaps read from the punches (not yet cut by the limit - the engine does that)."""
+	start, end = (mins(t) for t in SHIFT.split("-"))
+	p = collapse_duplicate_punches([mins(t) for t in punches.split()])
+	args = dict(
+		shift_start=start, shift_end=end, first_in=p[0], last_out=p[-1], punch_count=len(p),
+		grace_minutes=6, slabs=DTC_SLABS, shift_hours_only=True,
+		break_allowance_minutes=ALLOWANCE, break_gaps=break_gaps(p), longest_break_minutes=longest)
+	args.update(extra)
+	return evaluate_day(**args)
+
+
+class TestFalseBreak(unittest.TestCase):
+
+	def test_alv768_shape_a_machine_then_phone_in_the_morning_then_an_added_exit(self):
+		"""09:48 machine, 09:51 phone, 20:35 machine, 20:40 added by the manager."""
+		v = day("09:48 09:51 20:35 20:40")
+		self.assertEqual(v.attendance_percent, 100.0)
+		self.assertEqual(v.slab_quarters, 0)
+
+	def test_alv768_shape_b_a_pair_at_each_end_of_the_day(self):
+		"""Machine and phone in the morning AND phone and machine in the evening, 3 to 7 minutes apart."""
+		v = day("09:48 09:55 20:31 20:34")
+		self.assertEqual(v.attendance_percent, 100.0)
+		self.assertEqual(v.slab_quarters, 0)
+
+	def test_alv768_a_stray_tap_in_the_middle_of_the_day(self):
+		v = day("10:25 11:04 20:31 20:35")
+		self.assertEqual(v.attendance_percent, 100.0)
+
+	def test_alv768_the_old_behaviour_with_no_limit_is_unchanged(self):
+		"""0 is how a site not yet migrated reads: every gap is a break, exactly as before."""
+		v = day("09:48 09:51 20:35 20:40", longest=0)
+		self.assertAlmostEqual(v.attendance_percent, 40 / 600 * 100, places=1)
+
+	def test_alv768_a_real_sixty_minute_break_is_still_charged_beyond_the_allowance(self):
+		v = day("10:30 13:00 14:00 20:35")
+		self.assertAlmostEqual(v.attendance_percent, 580 / 600 * 100, places=1)
+		self.assertTrue(any("Breaks: 60 minutes" in r for r in v.reasons), v.reasons)
+
+	def test_alv768_a_gap_exactly_at_the_limit_is_a_break_and_one_minute_over_is_not(self):
+		at = day("10:30 13:00 16:00 20:35")           # 180 minutes
+		over = day("10:30 13:00 16:01 20:35")         # 181 minutes
+		self.assertAlmostEqual(at.attendance_percent, 460 / 600 * 100, places=1)
+		self.assertEqual(over.attendance_percent, 100.0)
+
+	def test_alv768_a_rule_set_with_another_limit_behaves_differently(self):
+		punches = "10:30 13:00 15:30 20:35"             # a 150 minute gap
+		self.assertAlmostEqual(day(punches, longest=180).attendance_percent, 490 / 600 * 100, places=1)
+		self.assertEqual(day(punches, longest=120).attendance_percent, 100.0)
+
+	def test_alv768_the_reason_names_the_gap_and_the_limit(self):
+		v = day("09:48 09:51 20:35 20:40")
+		line = [r for r in v.reasons if "not counted as a break" in r]
+		self.assertEqual(len(line), 1, v.reasons)
+		self.assertIn("644 minutes", line[0])
+		self.assertIn("180 minute limit", line[0])
+		self.assertIn("first punch to the last", line[0])
+
+	def test_alv768_no_reason_line_when_every_gap_is_a_real_break(self):
+		v = day("10:30 13:00 14:00 20:35")
+		self.assertFalse(any("not counted as a break" in r for r in v.reasons), v.reasons)
+
+	def test_alv768_an_odd_count_is_still_held(self):
+		self.assertTrue(day("09:48 09:51 20:35").held)
+
+	def test_alv768_no_break_rule_means_nothing_is_said(self):
+		v = day("09:48 09:51 20:35 20:40", break_allowance_minutes=0)
+		self.assertFalse(any("not counted as a break" in r for r in v.reasons), v.reasons)
+
+	def test_alv768_break_gaps_cuts_the_same_way_for_the_screens(self):
+		"""The on-screen break and the day-marks ladder call `break_gaps` with the limit."""
+		p = [588, 591, 1235, 1240]
+		self.assertEqual(break_gaps(p), [(591, 1235)])
+		self.assertEqual(break_gaps(p, 180), [])
+		self.assertEqual(break_gaps([630, 780, 840, 1235], 180), [(780, 840)])
+
+	def test_alv768_a_half_day_leave_day_reads_the_limit_too(self):
+		v = day("10:30 13:00 17:00 20:35", half_day_leave=True)
+		self.assertTrue(any("not counted as a break" in r for r in v.reasons), v.reasons)
+
+
+def rule_set(**fields):
+	args = {"doctype": "Alvoraa Payroll Rule Set", "company": "ALV768 Co", "grace_minutes": 6,
+	        "free_reds_per_month": 2, "special_day_multiplier": 2, "leave_threshold_days": 15,
+	        "accrual_month_days": 30, "count_shift_hours_only": 1, "break_allowance_minutes": 40,
+	        "slabs": [{"percent_from": 0, "percent_to": 50, "quarters_off": 2, "raises_red": 0},
+	                  {"percent_from": 50, "percent_to": 90, "quarters_off": 1, "raises_red": 0},
+	                  {"percent_from": 90, "percent_to": 100, "quarters_off": 0, "raises_red": 0}]}
+	args.update(fields)
+	return frappe.get_doc(args)
+
+
+class TestLongestBreakSetting(FrappeTestCase):
+
+	def test_alv768_a_new_rule_set_starts_at_180(self):
+		self.assertEqual(frappe.get_meta("Alvoraa Payroll Rule Set").get_field("longest_break_minutes").default, "180")
+		self.assertEqual(rule_set().longest_break_minutes, 180)
+
+	def test_alv768_a_good_value_is_accepted(self):
+		rs = rule_set(longest_break_minutes=120)
+		rs._normalise()
+		self.assertEqual(rs.longest_break_minutes, 120)
+
+	def test_alv768_zero_negative_or_not_above_the_allowance_is_refused(self):
+		for bad in (0, -5, 40, 39):
+			with self.assertRaises(frappe.ValidationError, msg=str(bad)) as cm:
+				rule_set(longest_break_minutes=bad)._normalise()
+			self.assertIn("must be more than the break allowance", str(cm.exception))
+
+	def test_alv768_a_category_allowance_not_below_the_limit_is_refused(self):
+		rs = rule_set(longest_break_minutes=100, categories=[
+			{"category": "Contract", "break_allowance_minutes": 100}])
+		with self.assertRaises(frappe.ValidationError) as cm:
+			rs._check_categories()
+		self.assertIn("must be less than the longest break", str(cm.exception))
+
+	def test_alv768_the_loaded_rule_set_carries_the_value_for_every_day(self):
+		"""`prepare` reads it once, with the rest of the rule set; `judge` and the screens take it from there."""
+		from alvoraa_portal.payroll_rules_apply import prepare
+		self.assertEqual(prepare(rule_set(), "2026-12-01", "2026-12-01")["longest_break"], 180)
+		self.assertEqual(prepare(rule_set(longest_break_minutes=120), "2026-12-01", "2026-12-01")["longest_break"], 120)

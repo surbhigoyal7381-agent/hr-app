@@ -305,6 +305,8 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 		"shift_hours_only": bool(rule_set.get("count_shift_hours_only")),
 		"late_quarter_after": int(rule_set.get("late_quarter_after_minutes") or 0),
 		"break_allowance": int(rule_set.get("break_allowance_minutes") or 0),
+		# ALV-768. 0 (a site not yet migrated) means no limit: judged exactly as before.
+		"longest_break": int(rule_set.get("longest_break_minutes") or 0),
 		"overtime_bands": overtime_bands(rule_set),
 		"overtime_next_percent": overtime_next_band_percent(rule_set),
 		# Slice 094. The basis decides what the band numbers mean; the rule decides
@@ -637,7 +639,8 @@ def day_rules_on(employee: str, date, rule_set, shift_grace=None) -> dict:
 	        "earns_marks": bool(flags["earns_marks"]),
 	        "shift_hours_only": ctx["shift_hours_only"],
 	        "late_quarter_after_minutes": flags["late_quarter_after_minutes"],
-	        "break_allowance_minutes": flags["break_allowance_minutes"]}
+	        "break_allowance_minutes": flags["break_allowance_minutes"],
+	        "longest_break_minutes": ctx["longest_break"]}
 
 
 def shift_day(punch):
@@ -811,7 +814,7 @@ def breaks_by_day(employee: str, company: str | None, days: dict, times_by_date:
 			start, end = shift[0], min(distinct[-1], shift[1])
 		else:
 			start, end = distinct[0], distinct[-1]
-		minutes = int(round(minutes_on_break(break_gaps(distinct), start, end)))
+		minutes = int(round(minutes_on_break(break_gaps(distinct, ctx["longest_break"]), start, end)))
 		values = {"break_state": "measured", "break_minutes": minutes}
 		if minutes > allowance:
 			values["break_over"] = minutes - allowance
@@ -922,6 +925,7 @@ def judge(attendance, ctx):
 		other_half_regularised=regularised,
 		shift_hours_only=ctx["shift_hours_only"],
 		break_gaps=gaps,
+		longest_break_minutes=ctx["longest_break"],
 		overtime_bands=ctx["overtime_bands"],
 		overtime_next_band_percent=ctx["overtime_next_percent"],
 		overtime_band_basis=ctx["overtime_basis"],

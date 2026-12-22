@@ -22,6 +22,7 @@
   "count_shift_hours_only",
   "late_quarter_after_minutes",
   "break_allowance_minutes",
+  "longest_break_minutes",
   "column_break_basics",
   "special_day_multiplier",
   "special_day_holiday_list",
@@ -135,6 +136,13 @@
    "fieldname": "break_allowance_minutes",
    "fieldtype": "Int",
    "label": "Break Allowance (Minutes)"
+  },
+  {
+   "default": "180",
+   "description": "A gap between two punches longer than this is not counted as a break, because it is most likely a repeat tap, not a real break. The day is then paid from the first punch to the last. Must be more than the break allowance.",
+   "fieldname": "longest_break_minutes",
+   "fieldtype": "Int",
+   "label": "Longest Break (Minutes)"
   },
   {
    "fieldname": "column_break_basics",

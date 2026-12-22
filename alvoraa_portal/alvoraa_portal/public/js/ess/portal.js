@@ -7207,6 +7207,14 @@ function acPfPaint() {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
   el.innerHTML = html;
+  /* ALV-770: on a no-scan Absent day the server refuses every reason but work away from the office, so the "Tell HR" list offers
+     only those. Not when the sheet is locked (HR marked the day by hand): there the form is the only way to ask. */
+  if (d.no_punch && !locked) {
+    var rs = document.getElementById("ac-reason");
+    if (rs) Array.prototype.slice.call(rs.options).forEach(function (o) {
+      if (o.value && ["Work From Home", "On Duty", "Field Work", "Training"].indexOf(o.value) < 0) rs.removeChild(o);
+    });
+  }
   /* Slice 103: the proof block on the employee's own panel (never on a manager's, who is not asked for proof). */
   if (fixing && !acPf.who && document.getElementById("pfx-file")) {
     var ps = EV["pfx-file"], need = !!d.proof_required;

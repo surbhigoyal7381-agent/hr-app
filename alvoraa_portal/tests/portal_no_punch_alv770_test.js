@@ -68,6 +68,27 @@ const sheet = extra => Object.assign({ status: "Absent", held: false, hours: 0, 
   await window.acPfLoad("2026-12-12");
   check(!/Add missing time/.test(flat(doc.getElementById("pfx-2026-12-12"))), "control: a full day with scans offers no Add missing time");
 
+  // a day with a request on it (the server sends no_punch false): the status line stays, no Add missing time
+  host("pfx-2026-12-13");
+  SHEETS["2026-12-13"] = sheet({ date: "2026-12-13", status: "Work From Home", no_punch: false });
+  await window.acPfLoad("2026-12-13");
+  const wf = flat(doc.getElementById("pfx-2026-12-13"));
+  check(!/Add missing time|Did you work/.test(wf) && /Work From Home/.test(wf), "a day with an approved request shows its status, not the offer (drew: " + wf.slice(0, 120) + ")");
+
+  // the Tell HR list on a no-scan Absent day offers only work away from the office; a locked day keeps the whole list
+  const reasonBox = () => { let s = doc.getElementById("ac-reason"); if (s) s.remove(); s = doc.createElement("select"); s.id = "ac-reason";
+    ["", "Forgot to Punch In", "Missed Punch Both Ways", "Work From Home", "On Duty", "Field Work", "Training", "Other"].forEach(v => { const o = doc.createElement("option"); o.value = v; s.appendChild(o); }); doc.body.appendChild(s); return s; };
+  reasonBox();
+  host("pfx-2026-12-14");
+  SHEETS["2026-12-14"] = sheet({ date: "2026-12-14" });
+  await window.acPfLoad("2026-12-14");
+  check(Array.from(doc.getElementById("ac-reason").options).map(o => o.value).join() === ",Work From Home,On Duty,Field Work,Training", "the reason list keeps only work away on a no-scan Absent day");
+  reasonBox();
+  host("pfx-2026-12-15");
+  SHEETS["2026-12-15"] = sheet({ date: "2026-12-15", blocked: "hand", blocked_text: "HR marked this day by hand." });
+  await window.acPfLoad("2026-12-15");
+  check(doc.getElementById("ac-reason").options.length === 8, "a locked day keeps the whole list, it is the only way to ask");
+
   console.log("### no-punch day DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

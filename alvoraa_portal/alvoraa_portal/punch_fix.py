@@ -599,7 +599,7 @@ def _keep_to_what_can_be_added(doc, row, types, aside):
 			frappe.throw(_("{0} is outside the shift, which runs {1} to {2}. Enter a time inside the shift. "
 			               "For a time outside it, ask HR.").format(say_time(when), say_time(start), say_time(end)))
 		if when > now_datetime():
-			frappe.throw(_("{0} has not happened yet. Enter the time you really came back or left.").format(
+			frappe.throw(_("{0} has not happened yet. Enter the time you really came in or left.").format(
 				say_time(when)))
 	if frappe.db.exists(REQUEST, {
 			"employee": doc.employee, "from_date": getdate(doc.from_date), "docstatus": ("<", 2),
@@ -890,8 +890,8 @@ def day_sheet(date):
 	out["short_day"] = bool(
 		can_be_short(row) and short_day(
 			[_mins(p.time, date) for p in every if p.name in counting], _shift_minutes(row.shift, date)))
-	# ALV-770: a day with no counted scan takes two times (came in, left), whatever its status.
-	out["no_punch"] = bool(can_be_short(row) and not counting)
+	# ALV-770: a Marked-Absent day with no counted scan and no request on it takes two times (came in, left).
+	out["no_punch"] = bool(can_be_short(row) and not counting and row.status == "Absent" and not row.attendance_request)
 	out["punches"] = [{"name": p.name, "time": _hhmm(p.time), "m": _mins(p.time, date), "log_type": p.log_type,
 	                   "source": _source(p),
 	                   "added": bool(p.get(ADDED)), "aside": bool(p.get(ASIDE)),
@@ -1134,6 +1134,11 @@ def refuse_no_time_on_no_punch_day(doc, at):
 		return
 	if not _no_time_on_no_punch_day(doc):
 		return
+	if at == "filing" and day_state(doc.employee, doc.from_date):
+		# The day sheet is locked (HR marked it by hand, say), so there is no Add missing time button to point at.
+		frappe.throw(_("This day has no punches and cannot be fixed from the day sheet, so HR needs to look at it. "
+		               "Ask HR. For work away from the office, choose On Duty, Work From Home, Field Work or "
+		               "Training."))
 	if at == "filing":
 		frappe.throw(_("This day has no punches, so HR needs the times. Open the day, press Add missing time and "
 		               "enter when you came in and when you left. For work away from the office, choose On Duty, "

@@ -683,9 +683,9 @@ class TheSpanReachesTheDay(CorrectionCase):
 
 
 class RaisingOne(CorrectionCase):
-	def test_forgetting_to_punch_in_goes_through(self):
-		"""The exact case this slice exists for, end to end. Before it, the
-		nearest reason on the portal was one the field refused."""
+	def test_a_request_with_a_reason_that_needs_no_time_goes_through(self):
+		"""Raising a request on an Absent day, end to end, with On Duty (ALV-770: a missed-punch
+		reason with no time is refused on a no-punch day, see test_no_time_request_alv770.py)."""
 		p, email = self.person("ACPunch")
 		self.day(p, self.d(3), 0.0, status="Absent")
 		frappe.set_user(email)

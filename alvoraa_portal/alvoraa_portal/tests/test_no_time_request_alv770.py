@@ -87,7 +87,7 @@ class NoPunchDay(base.PunchFixCase):
 		added = [(str(c.time)[11:16], c.log_type) for c in self.added(doc.name)]
 		self.assertEqual(sorted(added), [("09:05", "IN"), ("18:00", "OUT")])
 		day = frappe.db.get_value("Attendance", att, ["status", "working_hours", "in_time", "out_time", "alvoraa_held",
-		                                              "alvoraa_rules_why", "alvoraa_greens", "alvoraa_special_day_doubled"],
+		                                              "alvoraa_rules_why", "alvoraa_greens"],
 		                          as_dict=True)
 		self.assertEqual(day.status, "Present")
 		self.assertGreater(float(day.working_hours), 8.5)
@@ -96,7 +96,7 @@ class NoPunchDay(base.PunchFixCase):
 		self.assertNotIn("no punches", day.alvoraa_rules_why)
 		# typed at both ends, so it earns no green and no special-day doubling, as a typed punch does today (ALV-492)
 		self.assertEqual(_punches(self.emp, self.day)[4:6], (True, True))
-		self.assertEqual((day.alvoraa_greens, day.alvoraa_special_day_doubled), (0, 0))
+		self.assertEqual(day.alvoraa_greens, 0)   # (a special-day "not doubled" check is not here: this rule set has no special days, so it could not fail)
 
 	def test_one_time_on_a_no_punch_day_is_still_refused_with_its_own_words(self):
 		self.absent_day()
@@ -168,3 +168,37 @@ class NoPunchDay(base.PunchFixCase):
 		out = self.send_as_employee(["09:05", "18:00"])
 		self.refused(lambda: self.decide(out["name"], by=self.emp_user))
 		self.assertEqual(frappe.db.get_value(REQUEST, out["name"], "docstatus"), 0)
+
+	# ── review round 2 ─────────────────────────────────────────────────────
+	def test_the_day_sheet_offers_no_time_form_on_an_absent_day_with_no_request_and_not_on_one_with_a_request(self):
+		att, _n = self.absent_day()
+		frappe.set_user(self.emp_user)
+		try:
+			self.assertTrue(punch_fix.day_sheet(self.day)["no_punch"], "control: no request on the day")
+		finally:
+			frappe.set_user("Administrator")
+		wfh = self.old_request(reason="Work From Home", explanation="At home")
+		self.decide(wfh)
+		frappe.set_user(self.emp_user)
+		try:
+			sheet = punch_fix.day_sheet(self.day)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Attendance", att, "attendance_request"), wfh)
+		self.assertFalse(sheet["no_punch"], "an approved request is on the day")
+
+	def test_a_day_marked_absent_by_hand_is_told_to_ask_hr_not_to_press_a_button_that_is_not_there(self):
+		att, _n = self.absent_day()
+		frappe.db.set_value("Attendance", att, "owner", self.hr)
+		text = self.refused(lambda: self.raise_as_employee("Marked Absent by Mistake"), "Ask HR")
+		self.assertNotIn("press Add missing time", text)
+
+	def test_an_out_time_after_midnight_is_accepted_for_an_overnight_shift_on_an_empty_day(self):
+		from datetime import datetime, time, timedelta
+		night = frappe._dict(start_time=timedelta(hours=22), end_time=timedelta(hours=6))
+		day = held_day.getdate(self.day)
+		self.assertEqual(held_day.extra_when(night, day, time(22, 0)), datetime.combine(day, time(22, 0)))
+		self.assertEqual(held_day.extra_when(night, day, time(6, 0)), datetime.combine(day, time(6, 0)) + timedelta(days=1))
+		# control: a day shift does not move, and a day with a first punch is judged as before
+		dayshift = frappe._dict(start_time=timedelta(hours=9), end_time=timedelta(hours=18))
+		self.assertEqual(held_day.extra_when(dayshift, day, time(6, 0)), datetime.combine(day, time(6, 0)))

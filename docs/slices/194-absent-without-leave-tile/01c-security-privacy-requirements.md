@@ -163,7 +163,7 @@ rows or anyone outside scope.
 **SEC-6 · The caller must be an Active employee.**
 Both manager and HR callers need an Active Employee record behind their login, read with
 `status = "Active"` as `_me` does (`home_api.py:110-121`) and `_employee_for` does
-(`attendance_correction.py:287-295`). ERPNext does not disable a leaver's login (lesson 3), and
+(`attendance_correction.py:287-295`). ERPNext switches a leaver's login off only when the Employee is saved with a non-Active status and a linked login; a status changed any other way, or no linked login, leaves it on (lesson 3; corrected 23 Dec 2026, see 197's 06-security-review.md section 4), and
 `permitted_companies()` can still give a leaver HR companies through their User Permissions
 (`access.py:253-256` does not check the Employee status). Listed people are Active only.
 *Test:* HR user H with Company permission, Employee set to Left, login still enabled: refused.

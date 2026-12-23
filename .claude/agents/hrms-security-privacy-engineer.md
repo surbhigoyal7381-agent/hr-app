@@ -222,9 +222,13 @@ Each of these cost real time in this repo. Check them every time, and add new on
    three readers ignored the store scope every other surface honoured, so a store's HR
    person could list, plot and report on people outside their store. When you find one
    scoped reader, grep for its unscoped siblings before you write anything down.
-3. **ERPNext does not disable a leaver's login.** Any "who am I" helper that looks up
-   the Employee without `status = "Active"` keeps a leaver's access alive. Check every
-   such lookup; some in this codebase filter on status and some do not.
+3. **ERPNext disables a leaver's login only on a document save.** It switches the login off
+   when the Employee is saved with a non-Active status and a linked user (ERPNext
+   `employee.py` `update_user_status`). A status set any other way (`db.set_value`, SQL, some
+   imports), no linked user, or an Active status kept until a future relieving date leaves the
+   login on. So any "who am I" helper that looks up the Employee without `status = "Active"`
+   can keep a leaver's access alive. Check every such lookup. (Corrected 23 Dec 2026: this
+   lesson used to say ERPNext never disables the login, which was wrong; slice 197 review.)
 4. **An org-chart or "All Companies" view needs its own company check.** Slice 012 found
    an HR login with no Employee record getting the organisation view with no company
    filter at all. Never assume a tree or roll-up view inherits a scope from somewhere.

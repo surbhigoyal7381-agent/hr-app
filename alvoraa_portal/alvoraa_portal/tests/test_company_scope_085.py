@@ -111,7 +111,7 @@ class R5ApproveInScope(_Base):
 	def _request(self, employee):
 		day = add_days(nowdate(), -3)
 		return frappe.get_doc({"doctype": REQUEST, "employee": employee, "from_date": day, "to_date": day,
-		                       "reason": "Marked Absent by Mistake",
+		                       "reason": "On Duty",   # ALV-770: a no-time missed punch on a no-scan day is refused; this is about company scope
 		                       "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
 
 	def _submit_as(self, user, doc):

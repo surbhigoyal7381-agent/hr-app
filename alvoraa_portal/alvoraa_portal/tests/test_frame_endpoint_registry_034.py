@@ -39,7 +39,7 @@ from frappe.tests.utils import FrappeTestCase
 import alvoraa_portal
 
 MODULES = ("frame_api.py", "inbox_api.py", "staff_api.py", "home_api.py",
-           "pay_api.py", "time_api.py")
+           "pay_api.py", "time_api.py", "absent_without_leave.py")
 
 # ── The whole-file rules cover MORE files than the registry does (045) ──────
 #
@@ -66,6 +66,20 @@ STATE_MODULES = MODULES + ("team_api.py", "growth_api.py")
 # are, not by what the browser asked for. It takes no arguments at all, so its
 # scope case is the persona table itself.
 ENDPOINT_REGISTRY = {
+	# Slice 194: Absent without leave on Home. It names people, so all three cases are real refusals.
+	"absent_without_leave.absent_without_leave": {
+		"tests": "alvoraa_portal.tests.test_absent_194_access",
+		"guest": "Access194.test_refused_callers",
+		"persona": "Access194.test_cxo_gets_no_tile",
+		"scope": "Access194.test_manager_sees_direct_reports_only",
+	},
+	# Slice 197: Mark left. It ends an employment record, so all three cases are real refusals.
+	"absent_without_leave.mark_left_from_absent_list": {
+		"tests": "alvoraa_portal.tests.test_absent_197_call",
+		"guest": "MarkLeftCall197.test_who_may_not",
+		"persona": "MarkLeftCall197.test_who_may_not",
+		"scope": "MarkLeftCall197.test_scope_matrix",
+	},
 	"frame_api.get_frame": {
 		"tests": "alvoraa_portal.tests.test_frame_api_034",
 		"guest": "TestWhoMayCallIt.test_guest_is_refused",
@@ -468,6 +482,24 @@ class TestNoModuleLevelStateAndNoIgnorePermissions(FrappeTestCase):
 			# staff_api: the staff list itself and its total. Both take the same
 			# filters dict, built by the shared scope helper.
 			"staff_api.py": ("frappe.db.count", "frappe.get_all"),
+			# Slice 194 (absent_without_leave.py). One more `frappe.get_all` (Amendment 1): the names of the companies with the
+			# Absence Follow-up tick on, a list of company names and nothing about a person. Every other read is for people the scope has already chosen:
+			#   `_candidates` - one `frappe.qb.get_query` (the caller's scope as a condition on Employee,
+			#     built from `permitted_employee_filters()` or `reports_to = the caller`, never from an
+			#     argument) and one `frappe.qb.from_` (Absent rows of those people, grouped). Nothing but
+			#     employee ids leaves it.
+			#   `_read` - four `frappe.get_all` (Employee, Attendance, Leave Application, Attendance
+			#     Request) and, in `_read` and `_off_days`, two `frappe.db.sql` (check-in days, Holiday
+			#     rows), all filtered to the ids `_candidates` returned. Only dates and statuses are read.
+			# A get_list would add nothing here: it would drop a leave or a punch the caller may not see,
+			# and the tile must count the day as the records say, not as the caller may read them.
+			# Slice 197 (`mark_left_from_absent_list`) adds, all for the ONE person the call was asked about, after
+			# `_who`'s scope condition is part of the filter: one `frappe.get_all` (Employee, the scope lookup, with
+			# NO status filter), one `frappe.db.sql` (check-ins after the date), `frappe.get_all` x3
+			# (Attendance, Leave Application, Attendance Request after the date) and one `frappe.db.count`
+			# (people still reporting to the person). Counted from the AST scan.
+			"absent_without_leave.py": (("frappe.get_all",) * 9 + ("frappe.db.sql",) * 3 + ("frappe.db.count",)
+			                            + ("frappe.qb.get_query", "frappe.qb.from_")),
 			# time_api (slice 043). FIVE reads, and every one of them is
 			# filtered to a SINGLE employee id that `attendance_correction.
 			# _subject` already decided the caller may open:

@@ -16,17 +16,25 @@ see alvoraa_goals.permissions for the row-level rules applied to KPI queries.
 
 import frappe
 from frappe.utils import cint, flt, today, getdate, get_datetime
-from alvoraa_goals.permissions import get_effective_manager, get_hr_manager_employee
+from alvoraa_goals.permissions import (
+    HIDDEN_GOAL_FIELDS, HIDDEN_KPI_FIELDS, employees_with_numbers, employees_with_target, get_effective_manager, get_hr_manager_employee,
+)
 
 from alvoraa_goals.controllers.kpi import MAX_RATING, TOTAL_WEIGHTAGE, rating_from_attainment
 import alvoraa_goals.review_items as review_items
 from alvoraa_portal import growth_api
 from hrms.alvoraa_hr_core.access import (
-    permitted_companies, permitted_employees, refuse, refuse_hr_step_in_line, refuse_own_rating,
+    ALL_EMPLOYEES, HR_ROLES as COMPANY_HR_ROLES, NO_EMPLOYEES, log_refusal, permitted_companies,
+    permitted_employee_filters, permitted_employees, refuse, refuse_hr_step_in_line, refuse_own_rating,
     subjects_in_my_line,
 )
 
 HR_ROLES = frozenset({"HR Manager", "HR User", "System Manager"})
+
+# Slice 199: words shown to HR. The rule ids go to the security log.
+NO_COMPANY_LINE = ("You are not set up to look after any company, so no people or reviews are listed. "
+                   "Ask an HR manager to add your company.")
+OTHER_COMPANY_LINE = "This review cycle belongs to a company you do not look after."
 
 
 class MissingArgument(Exception):
@@ -63,7 +71,9 @@ def _employee_id(user=None):
     user = user or frappe.session.user
     if user == "Guest":
         frappe.throw("Please log in.", frappe.PermissionError)
-    return frappe.db.get_value("Employee", {"user_id": user}, "name")
+    # Active only (ALV-748, M3): a person marked Left, Inactive or Suspended whose login still works has no
+    # Employee record here, so no review, manager or HR-in-the-line power follows from the old one.
+    return frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")
 
 
 def _own_records():
@@ -74,6 +84,10 @@ def _own_records():
 def _require_employee():
     emp = _employee_id()
     if not emp:
+        if frappe.db.exists("Employee", {"user_id": frappe.session.user}):
+            # ALV-748 (M3): the only record is one that is no longer Active (left, inactive or suspended).
+            frappe.throw("Your Employee record is no longer Active, so this is closed to you. "
+                         "Ask HR if that is a mistake.", frappe.PermissionError)
         frappe.throw("No Employee record is linked to your account.")
     return emp
 
@@ -215,20 +229,26 @@ def _subordinates(employee_id):
 
 
 def _require_manages(employee_id):
-    """Caller must be this employee or somewhere above them, or HR."""
-    if _is_hr():
-        return
-    me = _require_employee()
-    if employee_id != me and employee_id not in _subordinates(me):
-        frappe.throw(
-            "You can only do this for yourself or someone who reports to you.",
-            frappe.PermissionError,
-        )
+    """Caller must be this employee, somewhere above them, or HR for their company.
+
+    ALV-748 (B2): HR used to pass for every company. The rule now lives in one place,
+    goals_api._require_manages, which checks yourself, then HR for the person's company,
+    then your reporting line (so a real manager keeps reach across a company line).
+    """
+    from alvoraa_portal import goals_api
+
+    if not _employee_id():
+        # Linked only to a person who has left (M3): the shared check below reads the Employee with no status.
+        # Refuses in that case. HR with no Employee record at all goes on to the shared check.
+        if frappe.db.exists("Employee", {"user_id": frappe.session.user}):
+            _require_employee()
+    goals_api._require_manages(employee_id)
 
 
 def _require_can_edit_kpi(doc):
-    """Revising or deleting a KPI is the creator's right, plus HR's."""
+    """Revising or deleting a KPI is the creator's right, plus HR's for the people they look after (ALV-748, B2)."""
     if _is_hr():
+        _require_manages(doc.employee)
         return
     me = _require_employee()
     if doc.employee != me and doc.employee not in _subordinates(me):
@@ -241,11 +261,16 @@ def _require_can_edit_kpi(doc):
 
 
 def _require_can_review(kpi_employee):
-    """Caller must be the employee's manager, or HR."""
-    if _is_hr():
+    """Caller must be the employee's manager, or HR for the employee's company (ALV-748, B2 sibling)."""
+    from alvoraa_portal import goals_api
+
+    if _is_hr() and goals_api._hr_may_act_for(kpi_employee):
         return
     me = _require_employee()
     if kpi_employee not in _reports_of(me):
+        if _is_hr():
+            refuse("This employee belongs to a company you do not look after.",
+                   "SEC-26", "_require_can_review", "Employee", kpi_employee)
         frappe.throw(
             "You can only review KPIs for your own direct reports.", frappe.PermissionError
         )
@@ -306,6 +331,38 @@ def _default_company():
     if not companies:
         frappe.throw("No Company exists on this site. Create one before running a review cycle.")
     return companies[0]
+
+
+def _hr_view():
+    """Whom this HR login may list, from the one rule in access (slice 199, SEC-1).
+
+    `scope` is permitted_employee_filters(): never empty, matches nobody for a login with no company.
+    `companies` names the caller's own companies for the page line (none for a CXO, who sees all).
+    `no_company` is true when the rule matches nobody.
+    """
+    scope = permitted_employee_filters()
+    no_company = scope == NO_EMPLOYEES
+    companies = [] if no_company or scope == ALL_EMPLOYEES else list(scope["company"][1])
+    return {"scope": scope, "companies": companies, "no_company": no_company}
+
+
+def _new_cycle_company():
+    """The company a new cycle is stamped with: the caller's default company when it is one of theirs, otherwise the
+    first of their companies by name. None when they look after none (slice 199, decision 7)."""
+    mine = permitted_companies()
+    default = frappe.defaults.get_user_default("Company")
+    if default in mine:
+        return default
+    return sorted(mine)[0] if mine else None
+
+
+def _refuse_cycle_company(company, endpoint, cycle=None):
+    """Stop before anything is written when the cycle's company is not one the caller looks after (SEC-6)."""
+    mine = permitted_companies()
+    if not mine:
+        refuse(NO_COMPANY_LINE, "199-SEC-4", endpoint, "Appraisal Cycle", cycle)
+    if company not in mine:
+        refuse(OTHER_COMPANY_LINE, "199-SEC-6", endpoint, "Appraisal Cycle", cycle)
 
 
 def _serialise_dates(row, *fields):
@@ -631,7 +688,14 @@ def get_kpi_update_log(kpi):
     my_emp = _require_employee()
 
     kpi_mgr = frappe.db.get_value("Employee", doc.employee, "reports_to")
-    if not (_is_hr() or doc.employee == my_emp or my_emp == kpi_mgr):
+    # ALV-748 (N2): HR reads a measure's log only for the companies it looks after.
+    from alvoraa_portal import goals_api
+
+    if not ((_is_hr() and goals_api._hr_may_act_for(doc.employee))
+            or doc.employee == my_emp or my_emp == kpi_mgr):
+        if _is_hr():
+            refuse("This measure belongs to a company you do not look after.",
+                   "SEC-26", "get_kpi_update_log", "KPI", kpi)
         frappe.throw("Not permitted.", frappe.PermissionError)
 
     rows = sorted(
@@ -767,7 +831,7 @@ def _appraisal_payload(emp_id, cycle, subject=False):
 def list_appraisals(cycle=None, status=None):
     """Every appraisal the caller may see.
 
-    HR sees the whole tenant; a manager sees their own plus everyone below
+    HR sees the people of the companies they look after (slice 199); a manager sees their own plus everyone below
     them; anyone else sees only their own. Rows carry the flags the UI needs so
     it does not have to re-derive who may open or act on what.
     """
@@ -787,8 +851,9 @@ def list_appraisals(cycle=None, status=None):
         filters["employee"] = ["in", subjects or [""]]
     else:
         # HR sees the companies they look after, plus their own line (decision 16).
+        # By where the person works now, not by the company stamped on the review (slice 199, SEC-3).
         or_filters = [
-            ["company", "in", permitted_companies() or [""]],
+            ["employee", "in", sorted(permitted_employees()) or [""]],
             ["employee", "in", [me, *_subordinates(me)]],
         ]
 
@@ -1659,10 +1724,13 @@ def hr_get_setup():
     """Everything the HR admin screen needs in one round trip."""
     _require_hr()
 
+    view = _hr_view()
+    filters = dict(view["scope"])
+    filters["status"] = "Active"
     employees = frappe.get_all(
         "Employee",
-        filters={"status": "Active"},
-        fields=["name", "employee_name", "designation", "department", "reports_to", "user_id"],
+        filters=filters,
+        fields=["name", "employee_name", "designation"],
         order_by="employee_name asc",
     )
     cycles = [
@@ -1686,7 +1754,8 @@ def hr_get_setup():
         "employees": employees,
         "cycles": cycles,
         "cascades": cascades,
-        "company": _default_company(),
+        "companies": view["companies"],
+        "no_company": view["no_company"],
         "max_rating": MAX_RATING,
     }
 
@@ -1744,6 +1813,8 @@ def _cycle_scoring(cycle):
 def hr_create_cycle(cycle_name, start_date, end_date, description=""):
     """Create a review cycle set up for KPI-based manual scoring."""
     _require_hr()
+    company = _new_cycle_company()
+    _refuse_cycle_company(company, "hr_create_cycle", cycle_name)
     if getdate(start_date) > getdate(end_date):
         frappe.throw("Cycle start date is after its end date.")
 
@@ -1754,7 +1825,7 @@ def hr_create_cycle(cycle_name, start_date, end_date, description=""):
 
     cycle = frappe.new_doc("Appraisal Cycle")
     cycle.cycle_name = cycle_name
-    cycle.company = _default_company()
+    cycle.company = company
     cycle.start_date = start_date
     cycle.end_date = end_date
     cycle.description = description
@@ -1778,30 +1849,36 @@ def hr_create_cycle(cycle_name, start_date, end_date, description=""):
 
 @frappe.whitelist()
 def get_wizard_filter_options():
-    """Return departments, designations and managers for the employee-selection step."""
+    """Return departments, designations and managers for the employee-selection step.
+
+    Built from the Active people the caller looks after (slice 199, SEC-2): nothing from another company.
+    """
     _require_hr()
-    departments = frappe.get_all("Department", filters={"is_group": 0}, pluck="name", order_by="name")
-    designations = frappe.db.sql_list(
-        "SELECT DISTINCT designation FROM `tabEmployee` WHERE status='Active' "
-        "AND designation IS NOT NULL AND designation!='' ORDER BY designation"
-    )
-    managers = frappe.db.sql(
-        "SELECT DISTINCT e.name, e.employee_name FROM `tabEmployee` e "
-        "WHERE EXISTS (SELECT 1 FROM `tabEmployee` r WHERE r.reports_to=e.name AND r.status='Active') "
-        "AND e.status='Active' ORDER BY e.employee_name",
-        as_dict=True,
-    )
+    view = _hr_view()
+    filters = dict(view["scope"])
+    filters["status"] = "Active"
+    people = frappe.get_all("Employee", filters=filters,
+                            fields=["name", "employee_name", "designation", "department", "reports_to"])
+    boss_ids = {p.reports_to for p in people if p.reports_to}
+    managers = sorted(({"name": p.name, "employee_name": p.employee_name} for p in people if p.name in boss_ids),
+                      key=lambda m: m["employee_name"] or "")
     grades = frappe.get_all("Employee Grade", pluck="name", order_by="name")
-    return {"departments": departments, "designations": designations, "managers": managers,
-            "grades": grades}
+    return {"departments": sorted({p.department for p in people if p.department}),
+            "designations": sorted({p.designation for p in people if p.designation}),
+            "managers": managers, "grades": grades,
+            "companies": view["companies"], "no_company": view["no_company"]}
 
 
 @frappe.whitelist()
 def get_filterable_employees(department=None, manager=None, designation=None,
                               joining_from=None, joining_to=None):
-    """Return active employees matching filters for the wizard employee-selection step."""
+    """Return active employees matching filters for the wizard employee-selection step.
+
+    Only people the caller looks after (slice 199, SEC-2). Their own filters narrow that; they never replace it.
+    """
     _require_hr()
-    filters = {"status": "Active"}
+    filters = dict(_hr_view()["scope"])
+    filters["status"] = "Active"
     if department:   filters["department"] = department
     if manager:      filters["reports_to"] = manager
     if designation:  filters["designation"] = designation
@@ -1826,6 +1903,17 @@ def get_filterable_employees(department=None, manager=None, designation=None,
     return employees
 
 
+def _people_kept(ids, company, by_kra):
+    """Of the people picked, those the caller may put in this cycle: Active, inside their HR scope and, in a
+    By KRA cycle, of the cycle's own company. One query. The scope is laid out as list conditions, so a picked id
+    can never replace the scope's own test on `name` (SEC-1)."""
+    conditions = [[field, cond[0], cond[1]] for field, cond in permitted_employee_filters().items()]
+    conditions += [["name", "in", ids], ["status", "=", "Active"]]
+    if by_kra:
+        conditions.append(["company", "=", company])
+    return set(frappe.get_all("Employee", filters=conditions, pluck="name"))
+
+
 @frappe.whitelist()
 def save_cycle_wizard(cycle_name, start_date, end_date,
                       description="", employee_fields=None, page_config=None,
@@ -1838,8 +1926,24 @@ def save_cycle_wizard(cycle_name, start_date, end_date,
     if getdate(start_date) > getdate(end_date):
         frappe.throw("Start date must be before end date.")
 
+    # Slice 199: check the cycle's company and the people picked BEFORE anything is written.
+    from alvoraa_goals import kra_scoring
+
+    is_existing = bool(existing_cycle and frappe.db.exists("Appraisal Cycle", existing_cycle))
+    company = frappe.db.get_value("Appraisal Cycle", existing_cycle, "company") if is_existing else _new_cycle_company()
+    _refuse_cycle_company(company, "save_cycle_wizard", existing_cycle if is_existing else cycle_name)
+    emp_list = json.loads(selected_employees) if isinstance(selected_employees, str) and selected_employees else selected_employees
+    picked = list(dict.fromkeys(i for i in (emp_list if isinstance(emp_list, list) else []) if isinstance(i, str) and i))
+    by_kra = kra_scoring.is_by_kra(existing_cycle) if is_existing else kra_scoring.new_cycles_on()
+    kept = _people_kept(picked, company, by_kra) if picked else set()
+    if picked and not kept:
+        refuse(OTHER_COMPANY_LINE, "199-SEC-5", "save_cycle_wizard", "Appraisal Cycle",
+               existing_cycle if is_existing else cycle_name)
+    emp_list = [i for i in picked if i in kept]
+    left_out = len(picked) - len(emp_list)
+
     # Create cycle (reuses hr_create_cycle logic)
-    if existing_cycle and frappe.db.exists("Appraisal Cycle", existing_cycle):
+    if is_existing:
         cycle = frappe.get_doc("Appraisal Cycle", existing_cycle)
         cycle.cycle_name = cycle_name
         cycle.start_date = start_date
@@ -1852,13 +1956,11 @@ def save_cycle_wizard(cycle_name, start_date, end_date,
             frappe.throw(f"A cycle called '{cycle_name}' already exists. Pick a different name.")
         cycle = frappe.new_doc("Appraisal Cycle")
         cycle.cycle_name = cycle_name
-        cycle.company = _default_company()
+        cycle.company = company
         cycle.start_date = start_date
         cycle.end_date = end_date
         cycle.description = description
         cycle.kra_evaluation_method = "Manual Rating"
-        from alvoraa_goals import kra_scoring
-
         kra_scoring.stamp_new_cycle(cycle)   # slice 178
         cycle.calculate_final_score_based_on_formula = 1
         _apply_scoring(cycle, scoring)
@@ -1881,13 +1983,6 @@ def save_cycle_wizard(cycle_name, start_date, end_date,
     cfg.employee_fields  = emp_fields_json
     cfg.page_config      = page_config_json
     cfg.page_settings    = page_settings_json
-
-    emp_list = []
-    if selected_employees:
-        if isinstance(selected_employees, str):
-            emp_list = json.loads(selected_employees)
-        elif isinstance(selected_employees, list):
-            emp_list = selected_employees
 
     cfg.selected_employees = json.dumps(emp_list)
 
@@ -1932,7 +2027,12 @@ def save_cycle_wizard(cycle_name, start_date, end_date,
     msg = f"Appraisal cycle created. {created} appraisals generated."
     if skipped:
         msg += f" {skipped} skipped (already existed or error)."
-    return {"name": cycle.name, "cycle_name": cycle.cycle_name, "message": msg, "created": created, "skipped": skipped}
+    out = {"name": cycle.name, "cycle_name": cycle.cycle_name, "message": msg, "created": created, "skipped": skipped}
+    if left_out:
+        # One line for the security log: no id, name, company or number (PRIV-1). The page shows the number.
+        log_refusal("199-PRIV-1", "save_cycle_wizard", "Appraisal Cycle", cycle.name)
+        out["left_out"] = left_out
+    return out
 
 
 @frappe.whitelist()
@@ -2286,8 +2386,13 @@ def unarchive_review(appraisal):
 def hr_start_cycle(cycle):
     """Start a Not Started cycle, so people's screens move to it (ALV-758). HR of that company only."""
     _require_hr()
+    from alvoraa_goals.controllers.approval_lock import _is_leaver
+
     row = frappe.db.get_value("Appraisal Cycle", cycle, ["company", "status"], as_dict=True)
-    if not row or row.company not in _hr_scope_companies():
+    # The shared company rule (slice 199), but only for someone who holds an HR role and has not left: a bare
+    # System Manager and an HR leaver stay refused, as in slice 198.
+    real_hr = bool(COMPANY_HR_ROLES & set(frappe.get_roles())) and not _is_leaver(frappe.session.user)
+    if not row or not real_hr or row.company not in permitted_companies():
         refuse("This review cycle belongs to a company you do not look after.",
                "ALV-758", "hr_start_cycle", "Appraisal Cycle", cycle)
     if row.status != "Not Started":
@@ -2418,25 +2523,39 @@ KPI_ON_TRACK = 70
 KPI_AT_RISK = 40
 
 
-def _scope_employees(scope, me, hr):
-    """Employee ids a given scope covers.
+# ALV-748 (B3): what a caller may read the numbers of. Everyone else in the tree keeps their goal names, owner and
+# dates, and these fields are set to None (and `numbers_hidden` to 1), so a colleague's rating inputs are not shown.
 
-    `team` (self + reporting subtree) is kept for the older include_team flag.
+
+def _tree_companies(me, hr):
+    """The companies the tree may show goals from: HR's own, or the caller's company. Never another one."""
+    if hr:
+        return permitted_companies()
+    company = frappe.db.get_value("Employee", me, "company") if me else None
+    return [company] if company else []
+
+
+def _scope_employees(scope, me, hr):
+    """Employee ids a given scope covers, inside the companies the caller may see (ALV-748, B3).
+
+    `team` (self + reporting subtree) is kept for the older include_team flag. The caller's own line is always
+    added, so a manager with a report in another company still sees that report (the org chart gives that reach).
     """
     from alvoraa_goals.permissions import manageable_employees, descendants
 
     if scope == "mine":
         return [me]
+    companies = _tree_companies(me, hr)
     if scope == "department":
         dept = frappe.db.get_value("Employee", me, "department")
         if not dept:
             return [me]
         return frappe.get_all(
-            "Employee", filters={"department": dept, "status": "Active"},
+            "Employee", filters={"department": dept, "status": "Active", "company": ["in", companies or [""]]},
             pluck="name", ignore_permissions=True,
         ) or [me]
     if scope == "organisation":
-        # Seeing every objective and KPI in the tenant is a supervisory view, so
+        # Seeing every objective and KPI in the company is a supervisory view, so
         # it takes someone below you or an HR role. Enforced here and not only
         # hidden in the UI, because the endpoint is callable directly.
         if not hr and not descendants(me):
@@ -2444,13 +2563,14 @@ def _scope_employees(scope, me, hr):
                 "The organisation-wide view is available to managers and HR.",
                 frappe.PermissionError,
             )
-        return frappe.get_all(
-            "Employee", filters={"status": "Active"}, pluck="name", ignore_permissions=True,
-        )
-    # team
-    return manageable_employees() if not hr else frappe.get_all(
-        "Employee", filters={"status": "Active"}, pluck="name", ignore_permissions=True,
+    elif not hr:
+        # team, not HR: their own line
+        return manageable_employees()
+    in_companies = frappe.get_all(
+        "Employee", filters={"status": "Active", "company": ["in", companies or [""]]},
+        pluck="name", ignore_permissions=True,
     )
+    return list({*in_companies, *([me, *descendants(me)] if me else [])})
 
 
 def _kpi_trajectory(k):
@@ -2509,7 +2629,7 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
     hr = _is_hr()
     me = _employee_id()
     if not me and not hr:
-        frappe.throw("No Employee record is linked to your account.")
+        _require_employee()    # ALV-748 (D1): a leaver gets the clear "no longer Active" refusal
     me = me or ""
 
     if not scope:
@@ -2522,6 +2642,9 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
         scope = "team"
 
     subjects = _scope_employees(scope, me, hr)
+
+    # ALV-748 (B3): whose numbers this caller may read: their own, their line's, and for HR their scope.
+    numbers_ok = employees_with_numbers()
 
     goals = frappe.get_all(
         "Individual Goal",
@@ -2547,22 +2670,36 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
                 if _overlaps(str(k["period_start"] or ""), str(k["period_end"] or ""), date_from, date_to)]
 
     # Trajectory / progress narrow what counts as a match.
+    # A number filter only matches rows whose number the caller may read. Otherwise a filter could be used to
+    # find a hidden number by asking "40 to 40" and "41 to 41" (ALV-748, B3).
     wanted_traj = [t.strip() for t in (trajectory or "").split(",") if t.strip()]
     if wanted_traj:
-        goals = [g for g in goals if (g["trajectory"] or "Not Started") in wanted_traj]
-        kpis = [k for k in kpis if _kpi_trajectory(k) in wanted_traj]
+        goals = [g for g in goals if g["employee"] in numbers_ok and (g["trajectory"] or "Not Started") in wanted_traj]
+        kpis = [k for k in kpis if k["employee"] in numbers_ok and _kpi_trajectory(k) in wanted_traj]
 
     if progress_min not in (None, ""):
         lo = flt(progress_min)
-        goals = [g for g in goals if flt(g["progress_pct"]) >= lo]
-        kpis = [k for k in kpis if flt(k["attainment_pct"]) >= lo]
+        goals = [g for g in goals if g["employee"] in numbers_ok and flt(g["progress_pct"]) >= lo]
+        kpis = [k for k in kpis if k["employee"] in numbers_ok and flt(k["attainment_pct"]) >= lo]
     if progress_max not in (None, ""):
         hi = flt(progress_max)
-        goals = [g for g in goals if flt(g["progress_pct"]) <= hi]
-        kpis = [k for k in kpis if flt(k["attainment_pct"]) <= hi]
+        goals = [g for g in goals if g["employee"] in numbers_ok and flt(g["progress_pct"]) <= hi]
+        kpis = [k for k in kpis if k["employee"] in numbers_ok and flt(k["attainment_pct"]) <= hi]
 
     matched_goals = len(goals)
     goals, context_ids = _add_ancestors(goals)
+    if context_ids:
+        # A parent goal owned in a company the caller may not see is not pulled in; its child shows as a root.
+        shown = set(subjects) | numbers_ok
+        outside = {g["employee"] for g in goals if g["name"] in context_ids and g["employee"] not in shown}
+        company_of = dict(frappe.get_all(
+            "Employee", filters={"name": ["in", sorted(outside) or [""]]}, fields=["name", "company"], as_list=True,
+            ignore_permissions=True)) if outside else {}
+        allowed = set(_tree_companies(me, hr))
+        goals = [g for g in goals if g["name"] not in context_ids or g["employee"] in shown
+                 or company_of.get(g["employee"]) in allowed]
+        kept = {g["name"] for g in goals}
+        context_ids = {n for n in context_ids if n in kept}
 
     user = frappe.session.user
     for g in goals:
@@ -2598,6 +2735,21 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
     _decorate_kpis(kpis)
     for k in kpis:
         k["in_cycle"] = (k.get("appraisal_cycle") or "") if k["review_badge"] else ""
+
+    target_ok = employees_with_target()
+    # ALV-748 (B3): last, so nothing above can read a number back after it is blanked. Names, owners, dates and
+    # the cascade stay; the numbers of people outside the caller's line and HR scope do not.
+    for g in goals:
+        g["numbers_hidden"] = int(g["employee"] not in numbers_ok)
+        if g["numbers_hidden"]:
+            target = g["target_value"]
+            g.update({f: None for f in HIDDEN_GOAL_FIELDS})
+            if g["employee"] in target_ok:
+                g["target_value"] = target        # a goal held above you shows its target only
+    for k in kpis:
+        k["numbers_hidden"] = int(k["employee"] not in numbers_ok)
+        if k["numbers_hidden"]:
+            k.update({f: None for f in HIDDEN_KPI_FIELDS})
 
     by_id = {g["name"]: g for g in goals}
 
@@ -2653,7 +2805,7 @@ def get_performance_tree(cycle=None, show="all", date_from=None, date_to=None,
                                "parent_goal", "goal_cascade", "target_value", "unit",
                                "progress_pct", "status", "trajectory", "start_date",
                                "end_date", "can_edit", "is_own", "is_organisational",
-                               "context")}
+                               "context", "numbers_hidden")}
             for g in goals
         ],
     }
@@ -2712,8 +2864,13 @@ def hr_save_kpi(employee, kpi_name, target_value, appraisal_cycle, weightage=0,
                 unit="Number", direction="Higher is Better", category="Financial",
                 baseline_value=0, period_start=None, period_end=None,
                 goal_cascade=None, individual_goal=None, description="", kpi=None):
-    """Create or update a KPI for any employee. `kpi` set = update."""
+    """Create or update a KPI for an employee HR looks after. `kpi` set = update."""
     _require_hr()
+    # ALV-748 (B2): HR's reach stops at their companies. For an update the saved owner counts as well as the
+    # new one, because _write_kpi sets the employee and could move a measure to another company's person.
+    _require_manages(employee)
+    if kpi:
+        _require_manages(frappe.db.get_value("KPI", kpi, "employee"))
     return _write_kpi(
         employee=employee, kpi_name=kpi_name, target_value=target_value,
         appraisal_cycle=appraisal_cycle, weightage=weightage, unit=unit,
@@ -3927,6 +4084,9 @@ def export_cycle_kpis_csv(cycle):
     """
     import csv, io, json
 
+    _require_hr()
+    if _hr_view()["no_company"]:
+        refuse(NO_COMPANY_LINE, "199-SEC-7", "export_cycle_kpis_csv", "Appraisal Cycle", cycle)
     reviews = _hr_cycle_reviews(cycle)
     copies = _copies_of(reviews)
     by_name = {a.name: a for a in reviews}
@@ -5546,7 +5706,7 @@ def get_manager_review(appraisal=None, view=None):
 def _is_manager_of(employee_id):
     """Return True if the logged-in user is in the direct management chain of employee_id."""
     user = frappe.session.user
-    me_emp = frappe.db.get_value("Employee", {"user_id": user}, "name")
+    me_emp = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")   # ALV-748 M3
     if not me_emp:
         return False
     mgr = frappe.db.get_value("Employee", employee_id, "reports_to")

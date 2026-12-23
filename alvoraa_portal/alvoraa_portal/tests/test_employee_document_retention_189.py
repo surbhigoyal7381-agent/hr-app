@@ -88,7 +88,7 @@ class TestDeletionShipsOff(_Base):
 		for name in ret.CLOCKS:
 			self.assertFalse(frappe.db.get_value("Employee Document Type", name, "keep_months"), name)
 		self.assertFalse(hasattr(ret, "set_the_clocks"), "nothing in the app writes a clock")
-		for kind in ("CV", "Offer letter", "Other interview documents"):
+		for kind in ("Joiner CV", "Joiner offer letter", "Joiner interview documents"):
 			self._doc(kind)
 		self._person(status="Left", relieving_date=add_months(today(), -200), date_of_joining=add_months(today(), -300))
 		name = self._old_joiner_with_rows()
@@ -107,7 +107,7 @@ class TestDeletionShipsOff(_Base):
 		return row.name
 
 	def test_the_numbers_a_system_manager_types_switch_it_on_and_blanking_switches_it_off(self):
-		self._doc("CV")
+		self._doc("Joiner CV")
 		self._person(status="Left", relieving_date=add_months(today(), -7))
 		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
 		_clocks(True)
@@ -131,25 +131,25 @@ class TestOnlyTheThreeTypesCanCarryAClock(_Base):
 		self.assertTrue(frappe.db.exists("File", file))
 
 	def test_one_of_the_three_with_a_blank_start_deletes_nothing_even_for_an_active_person(self):
-		row, file, _ = self._doc("Other interview documents")
+		row, file, _ = self._doc("Joiner interview documents")
 		self._person(status="Active", date_of_joining=add_months(today(), -100))
-		frappe.db.set_value("Employee Document Type", "Other interview documents", {"keep_months": 1, "counted_from": ""})
+		frappe.db.set_value("Employee Document Type", "Joiner interview documents", {"keep_months": 1, "counted_from": ""})
 		frappe.db.commit()
 		self.assertEqual(ret._types().__len__(), 2, "the blank one is not a clock")
 		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
 		self.assertTrue(frappe.db.exists(ROW, row) and frappe.db.exists("File", file))
 
 	def test_one_of_the_three_that_is_not_hr_only_deletes_nothing(self):
-		row, file, _ = self._doc("CV")
+		row, file, _ = self._doc("Joiner CV")
 		self._person(status="Left", relieving_date=add_months(today(), -20))
-		frappe.db.set_value("Employee Document Type", "CV", "hr_only", 0)
+		frappe.db.set_value("Employee Document Type", "Joiner CV", "hr_only", 0)
 		frappe.db.commit()
 		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
 		self.assertTrue(frappe.db.exists("File", file))
 
 	def test_a_number_without_a_start_cannot_be_saved(self):
 		"""The form refuses a blank "Counted from" once a number is typed (the job also ignores it)."""
-		doc = frappe.get_doc("Employee Document Type", "CV")
+		doc = frappe.get_doc("Employee Document Type", "Joiner CV")
 		doc.keep_months = 3
 		doc.counted_from = ""
 		with self.assertRaises(frappe.ValidationError):
@@ -161,28 +161,28 @@ class TestOnlyTheThreeTypesCanCarryAClock(_Base):
 		sm = own_user("s189retsm", ("System Manager",))
 		frappe.set_user(hr)
 		try:
-			doc = frappe.get_doc("Employee Document Type", "CV")
+			doc = frappe.get_doc("Employee Document Type", "Joiner CV")
 			self.assertEqual(doc.keep_months, 6, "control: HR Manager can read the clock")
 			doc.keep_months = 99
 			doc.counted_from = "Joining date"
 			doc.save()
 		finally:
 			frappe.set_user("Administrator")
-		self.assertEqual(frappe.db.get_value("Employee Document Type", "CV", "keep_months"), 6, "HR Manager's edit did not stick")
+		self.assertEqual(frappe.db.get_value("Employee Document Type", "Joiner CV", "keep_months"), 6, "HR Manager's edit did not stick")
 		frappe.set_user(sm)
 		try:
-			doc = frappe.get_doc("Employee Document Type", "CV")
+			doc = frappe.get_doc("Employee Document Type", "Joiner CV")
 			doc.keep_months = 7
 			doc.save()
 		finally:
 			frappe.set_user("Administrator")
-		self.assertEqual(frappe.db.get_value("Employee Document Type", "CV", "keep_months"), 7)
+		self.assertEqual(frappe.db.get_value("Employee Document Type", "Joiner CV", "keep_months"), 7)
 
 
 class TestDocumentsByTheirClock(_Base):
 	def test_an_offer_letter_goes_after_five_years_from_exit_and_not_before(self):
 		"""AC-100, AC-101."""
-		row, file, _ = self._doc("Offer letter")
+		row, file, _ = self._doc("Joiner offer letter")
 		self._person(status="Left", relieving_date=add_months(today(), -59))
 		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
 		self.assertTrue(frappe.db.exists(ROW, row))
@@ -190,10 +190,10 @@ class TestDocumentsByTheirClock(_Base):
 		self.assertEqual(ret.delete_the_documents()["deleted"], 1)
 		self.assertFalse(frappe.db.exists(ROW, row), "the child row is gone")
 		self.assertFalse(frappe.db.exists("File", file), "the file row is gone")
-		self.assertEqual(frappe.db.count(LOG, {"source": ret.SOURCE, "employee": self.person, "document_type": "Offer letter"}), 1)
+		self.assertEqual(frappe.db.count(LOG, {"source": ret.SOURCE, "employee": self.person, "document_type": "Joiner offer letter"}), 1)
 
 	def test_a_cv_goes_after_six_months_from_exit_and_its_earlier_copies_go_with_it(self):
-		row, file, olds = self._doc("CV", earlier=True)
+		row, file, olds = self._doc("Joiner CV", earlier=True)
 		self._person(status="Left", relieving_date=add_months(today(), -7))
 		self.assertEqual(ret.delete_the_documents()["deleted"], 1)
 		self.assertFalse(frappe.db.exists("File", file))
@@ -202,7 +202,7 @@ class TestDocumentsByTheirClock(_Base):
 
 	def test_left_with_no_relieving_date_is_kept_and_counted(self):
 		"""AC-101. Never delete on a guess."""
-		row, file, _ = self._doc("CV")
+		row, file, _ = self._doc("Joiner CV")
 		self._person(status="Left", relieving_date=None)
 		out = ret.delete_the_documents()
 		self.assertEqual(out["deleted"], 0)
@@ -210,14 +210,14 @@ class TestDocumentsByTheirClock(_Base):
 		self.assertTrue(frappe.db.exists(ROW, row) and frappe.db.exists("File", file))
 
 	def test_an_active_persons_cv_and_offer_letter_are_never_deleted(self):
-		cv, _f1, _ = self._doc("CV")
-		offer, _f2, _ = self._doc("Offer letter")
+		cv, _f1, _ = self._doc("Joiner CV")
+		offer, _f2, _ = self._doc("Joiner offer letter")
 		self._person(status="Active", relieving_date=add_months(today(), -100), date_of_joining=add_months(today(), -200))
 		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
 		self.assertTrue(frappe.db.exists(ROW, cv) and frappe.db.exists(ROW, offer))
 
 	def test_interview_notes_go_twelve_months_after_joining_even_while_employed(self):
-		row, file, _ = self._doc("Other interview documents")
+		row, file, _ = self._doc("Joiner interview documents")
 		self._person(status="Active", date_of_joining=add_months(today(), -11))
 		self.assertEqual(ret.delete_the_documents()["deleted"], 0)
 		self._person(date_of_joining=add_months(today(), -13))
@@ -241,7 +241,7 @@ class TestDocumentsByTheirClock(_Base):
 		"""AC-104, AC-105."""
 		self._person(status="Left", relieving_date=add_months(today(), -100))
 		for _ in range(3):
-			self._doc("CV")
+			self._doc("Joiner CV")
 		old = ret.BATCH
 		ret.BATCH = 2
 		try:
@@ -284,10 +284,10 @@ class TestOnlyThisPersonsOwnCopyIsDeleted(_Base):
 		frappe.db.set_value(DOCTYPE, held.name, "legal_hold", 1, update_modified=False)
 		self.assertEqual({old.file_url, other.file_url, held_file.file_url}, {old.file_url}, "control: all three share one address")
 		row = frappe.get_doc({"doctype": ROW, "parent": self.person, "parenttype": "Employee", "parentfield": "employee_documents",
-		                      "document_type": "CV", "status": "Received", "attachment": old.file_url, "idx": 1})
+		                      "document_type": "Joiner CV", "status": "Received", "attachment": old.file_url, "idx": 1})
 		row.db_insert()
 		rehire_row = frappe.get_doc({"doctype": ROW, "parent": rehire, "parenttype": "Employee", "parentfield": "employee_documents",
-		                             "document_type": "CV", "status": "Received", "attachment": other.file_url, "idx": 1})
+		                             "document_type": "Joiner CV", "status": "Received", "attachment": other.file_url, "idx": 1})
 		rehire_row.db_insert()
 		self.addCleanup(lambda: frappe.db.delete(ROW, {"parent": rehire}))
 		self._person(status="Left", relieving_date=add_months(today(), -7))
@@ -305,7 +305,7 @@ class TestOnlyThisPersonsOwnCopyIsDeleted(_Base):
 		                          "content": b"s189 foreign file " + frappe.generate_hash(length=6).encode()}).insert(ignore_permissions=True)
 		self.files.append(foreign.name)
 		row = frappe.get_doc({"doctype": ROW, "parent": self.person, "parenttype": "Employee", "parentfield": "employee_documents",
-		                      "document_type": "CV", "status": "Received", "attachment": foreign.file_url, "idx": 1})
+		                      "document_type": "Joiner CV", "status": "Received", "attachment": foreign.file_url, "idx": 1})
 		row.db_insert()
 		self._person(status="Left", relieving_date=add_months(today(), -7))
 		self.assertEqual(ret.delete_the_documents()["deleted"], 1)
@@ -319,7 +319,7 @@ class TestOnlyThisPersonsOwnCopyIsDeleted(_Base):
 		                      "content": b"s189 attached " + frappe.generate_hash(length=6).encode()}).insert(ignore_permissions=True)
 		self.files.append(own.name)
 		row = frappe.get_doc({"doctype": ROW, "parent": self.person, "parenttype": "Employee", "parentfield": "employee_documents",
-		                      "document_type": "CV", "status": "Received", "attachment": own.file_url, "idx": 1})
+		                      "document_type": "Joiner CV", "status": "Received", "attachment": own.file_url, "idx": 1})
 		row.db_insert()
 		self._person(status="Left", relieving_date=add_months(today(), -7))
 		self.assertEqual(ret.delete_the_documents()["deleted"], 1)

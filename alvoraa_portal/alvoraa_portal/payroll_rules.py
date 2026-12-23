@@ -81,6 +81,10 @@ exactly as before. Surbhi, 2026-11-11: nothing company-specific in code.
                  the reasons say so. A two-punch day (a muster-roll day, first
                  and last only) has no gap at all. 0: no break rule. (DTC: 40.)
 
+  longest_break_minutes  ALV-768. A gap longer than this is not a break: it is
+                 left out of the break total, with a reason line. A phone tap beside a machine scan makes four
+                 punches and read as a ten-hour break. Default 180.
+
   late_quarter_after_minutes  From the shift start, in whole minutes. Past
                  grace and up to this many minutes late: 1 red. Later: the
                  larger of 1 quarter and the band's quarters, and no red. A late
@@ -190,15 +194,29 @@ def label_punches(rows) -> list:
 	return out
 
 
-def break_gaps(times: list) -> list:
+def break_gaps(times: list, longest: int = 0) -> list:
 	"""The gaps between punch 2 and 3, 4 and 5, and so on, as (out, back) pairs.
 
 	`times` is the day's distinct punches in order. The first punch is the
 	arrival and, on a finished day, the last is the departure; every pair in
 	between is a break. The home banner asks this during the day too, when only
 	the breaks already over have a pair.
+
+	`longest` (ALV-768, the rule set's "Longest Break"): a gap longer than this
+	many minutes is left out - it is not a break. 0 leaves every gap in, as
+	before. Why: an app tap three minutes after a machine scan makes four
+	punches, and the gap between the second and the third read as a ten-hour
+	break and took four quarters.
 	"""
-	return [(times[k], times[k + 1]) for k in range(1, len(times) - 1, 2)]
+	return split_breaks([(times[k], times[k + 1]) for k in range(1, len(times) - 1, 2)], longest)[0]
+
+
+def split_breaks(gaps, longest: int = 0) -> tuple:
+	"""(gaps that are breaks, gaps too long to be one). `longest` 0 keeps all."""
+	if not longest:
+		return list(gaps), []
+	return ([g for g in gaps if g[1] - g[0] <= longest],
+	        [g for g in gaps if g[1] - g[0] > longest])
 
 
 def punch_minutes(times, day=None) -> list:
@@ -323,7 +341,7 @@ def _clock(minutes: float | None) -> str | None:
 
 def _worked_percent(counted_from: float, last_out: float, shift_start: int, shift_end: int,
                     length: float, shift_hours_only: bool, gaps, odd_count: bool,
-                    break_allowance: int, reasons: list) -> float:
+                    break_allowance: int, reasons: list, longest_break: int = 0) -> float:
 	"""The share of `length` worked, less breaks over the allowance.
 
 	With `shift_hours_only` the span is clipped to the shift; without it, it
@@ -342,6 +360,11 @@ def _worked_percent(counted_from: float, last_out: float, shift_start: int, shif
 				"A punch is missing from the middle of the day, so breaks could not "
 				"be measured and none is deducted.")
 		else:
+			gaps, too_long = split_breaks(gaps, longest_break)
+			for out, back in too_long:
+				reasons.append(
+					f"A gap of {back - out:.0f} minutes between punches ({_clock(out)} to {_clock(back)}) "
+					f"is longer than the {longest_break} minute limit, so it is not counted as a break.")
 			on_break = minutes_on_break(gaps, start, end)
 			over = max(0, on_break - break_allowance)
 			if on_break:
@@ -377,6 +400,9 @@ class DayVerdict:
 	slab_quarters: int = 0
 	extra_quarters: int = 0
 	doubled: bool = False
+	# ALV-752: the part of slab_quarters the special-day doubling ADDED. A split-out for
+	# the salary report only: it is already inside slab_quarters, so nothing else reads it.
+	doubled_quarters: int = 0
 	reds: int = 0
 	greens: int = 0
 	late_arrival: bool = False
@@ -422,6 +448,40 @@ class DayVerdict:
 		            carrying one quarter pays 0.75. That is correction C-1:
 		            every day an employee is owed salary for, they get.
 		"""
+		return self._credit_for(self.total_quarters)
+
+	@property
+	def quarters_cost_days(self) -> float:
+		"""What the quarters lost on this day cost, in paid days (ALV-752): the day's credit with
+		no quarters lost, less its credit as it is. On an absent day only the quarters above its
+		own four cost anything, so this is not always quarters / 4."""
+		return self._credit_for(0) - self.day_credit
+
+	@property
+	def doubled_days(self) -> float:
+		"""What the special-day doubling cost this day, in paid days (ALV-752).
+
+		The day's credit without the doubled quarters, less its credit with them. Asked of
+		the same rule as `day_credit` and not worked out as quarters / 4, because an absent
+		day charges only the quarters ABOVE its own four: where a rule set's lowest band
+		takes 2, doubling it to 4 adds two quarters and removes no pay at all.
+		"""
+		if not self.doubled_quarters:
+			return 0.0
+		return self._credit_for(self.total_quarters - self.doubled_quarters) - self.day_credit
+
+	@property
+	def late_days(self) -> float:
+		"""What the 11 AM quarter cost this day, in paid days (ALV-752): asked of the same rule as
+		`day_credit`, after the doubled part is taken out, so the doubling and the 11 AM quarter never
+		count the same quarter twice. On an absent day only the quarters above its own four cost
+		money, so an 11 AM quarter there can cost nothing."""
+		if not self.extra_quarters:
+			return 0.0
+		without_doubling = self.total_quarters - self.doubled_quarters
+		return self._credit_for(without_doubling - self.extra_quarters) - self._credit_for(without_doubling)
+
+	def _credit_for(self, total_quarters) -> float:
 		if self.held:
 			return 0.0
 		if self.half_leave:
@@ -430,16 +490,16 @@ class DayVerdict:
 			# quarter-day per quarter lost; absent, it is unpaid and only the
 			# quarters above its own two are charged (the full-day rule, halved).
 			if self.absent:
-				return -max(0, self.total_quarters - HALF_DAY_QUARTERS) / QUARTERS_PER_DAY
-			return 0.5 - self.total_quarters / QUARTERS_PER_DAY
+				return -max(0, total_quarters - HALF_DAY_QUARTERS) / QUARTERS_PER_DAY
+			return 0.5 - total_quarters / QUARTERS_PER_DAY
 		if self.on_leave:
 			# Approved leave. The day itself is funded by a leave credit at
 			# month level (LB-02), so it contributes nothing here - and it is
 			# certainly not an absence to be charged for.
 			return 0.0
 		if self.absent:
-			return -max(0, self.total_quarters - QUARTERS_PER_DAY) / QUARTERS_PER_DAY
-		return 1.0 - self.total_quarters / QUARTERS_PER_DAY
+			return -max(0, total_quarters - QUARTERS_PER_DAY) / QUARTERS_PER_DAY
+		return 1.0 - total_quarters / QUARTERS_PER_DAY
 
 
 # How many days a regular employee must attend before the month's leave class
@@ -642,7 +702,7 @@ def _window_applies(window_from, window_to, shift_start, grace_minutes):
 
 def _judge_other_half(v, shift_start, shift_end, first_in, last_out, punch_count, regularised,
                       slabs, doubles, multiplier, earns_marks, shift_hours_only=False,
-                      gaps=(), break_allowance=0):
+                      gaps=(), break_allowance=0, longest_break=0):
 	"""The worked half of a half-day leave day (slice 063; 01d D1-D5, OD-1 iv).
 
 	Surbhi, 21 Oct 2026. Frappe does not record WHICH half was the leave, so
@@ -666,7 +726,7 @@ def _judge_other_half(v, shift_start, shift_end, first_in, last_out, punch_count
 		v.reasons.append("Other half, measured against half the shift:")
 		percent = _worked_percent(first_in, last_out, shift_start, shift_end,
 		                          (shift_end - shift_start) / 2.0, shift_hours_only, gaps,
-		                          punch_count % 2 == 1, break_allowance, v.reasons)
+		                          punch_count % 2 == 1, break_allowance, v.reasons, longest_break)
 		v.attendance_percent = percent
 		row = find_slab(slabs, percent)
 		if row is None:
@@ -696,6 +756,7 @@ def _judge_other_half(v, shift_start, shift_end, first_in, last_out, punch_count
 	if doubles and quarters:
 		v.reasons.append("Special day: {0} quarter(s) multiplied by {1} to {2}."
 		                 .format(quarters, multiplier, quarters * multiplier))
+		v.doubled_quarters = quarters * multiplier - quarters
 		quarters = quarters * multiplier
 		v.doubled = True
 	v.slab_quarters = quarters
@@ -731,6 +792,7 @@ def evaluate_day(
 	shift_hours_only=False,
 	late_quarter_after_minutes=0,
 	break_allowance_minutes=0,
+	longest_break_minutes=0,
 	break_gaps=(),
 	overtime_bands=(),
 	overtime_next_band_percent=100,
@@ -786,7 +848,7 @@ def evaluate_day(
 			v, shift_start, shift_end, first_in, last_out, punch_count, other_half_regularised,
 			slabs, is_special_day and double_deduction_applies and special_day_multiplier > 1,
 			special_day_multiplier, earns_marks, shift_hours_only, break_gaps,
-			break_allowance_minutes)
+			break_allowance_minutes, longest_break_minutes)
 
 	# ── A genuine absence, versus a day nobody can measure ───────────────────
 	# Three cases look alike from a distance and must not be treated alike.
@@ -901,7 +963,8 @@ def evaluate_day(
 		counted_from = shift_start if (shift_hours_only and not v.late_arrival) else first_in
 		percent = _worked_percent(counted_from, last_out, shift_start, shift_end,
 		                          shift_minutes, shift_hours_only, break_gaps,
-		                          punch_count % 2 == 1, break_allowance_minutes, v.reasons)
+		                          punch_count % 2 == 1, break_allowance_minutes, v.reasons,
+		                          longest_break_minutes)
 		if v.early_departure:
 			v.reasons.append(
 				"Left {0:.0f} minutes before shift end.".format(shift_end - last_out))
@@ -922,6 +985,7 @@ def evaluate_day(
 		return v
 
 	slab_quarters = int(row.quarters_off or 0)
+	band_quarters = slab_quarters      # before any doubling (ALV-752)
 	slab_red = bool(row.raises_red)
 	v.reasons.append(
 		"Slab {0}-{1}%: {2} quarter(s) off{3}."
@@ -945,6 +1009,11 @@ def evaluate_day(
 	# The late quarter is never doubled, like the ATT-04 quarter: it charges the
 	# act of arriving, not minutes missed. Doubled band quarters can still exceed it.
 	v.slab_quarters, v.reds = charge_for(late, slab_quarters, slab_red)
+	if v.doubled:
+		# ALV-752: what the doubling added, measured AFTER the arrival charge met the band. A
+		# late quarter can lift a 0-quarter band to 1 with or without the doubling, and that
+		# quarter is not the doubling's.
+		v.doubled_quarters = v.slab_quarters - charge_for(late, band_quarters, slab_red)[0]
 	if v.slab_quarters != slab_quarters:
 		v.reasons.append(
 			"More than {0} minutes late: 1 quarter, as the band charged less."

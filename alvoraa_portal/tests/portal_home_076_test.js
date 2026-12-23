@@ -114,8 +114,9 @@ const lines = b => b.querySelector(".hm-l1").textContent;
   /* Slice 189: the welcome and New joiners cards sit above Pending (hidden until the server has something
      for this person); the rest of the order is what it always was. */
   const allCards = [...$("home-grid").children].map(c => c.id);
-  eq(allCards.slice(0, 3), ["home-welcome-card", "home-joiners-card", "home-pending-card"], "slice 189: Welcome and New joiners come before Pending");
-  const order = [...$("home-grid").children].map(c => c.id).filter(id => id !== "home-welcome-card" && id !== "home-joiners-card");
+  eq(allCards.filter(id => id !== "home-absent-card" && id !== "home-absent-own").slice(0, 3), ["home-welcome-card", "home-joiners-card", "home-pending-card"], "slice 189: Welcome and New joiners come before Pending");
+  /* Slice 194: the Absent without leave card and the own line sit above Pending too (hidden unless eligible). */
+  const order = [...$("home-grid").children].map(c => c.id).filter(id => id !== "home-welcome-card" && id !== "home-joiners-card" && id !== "home-absent-card" && id !== "home-absent-own");
   eq(order.slice(0, 3), ["home-pending-card", "home-notices-card", "home-leave-card"], "card order: Pending, Notices, Leave balance");
   yes(![...doc.querySelectorAll("button, a")].some(b => /send a notice/i.test(b.textContent)),
       "no 'Send a notice' button exists in Part A");

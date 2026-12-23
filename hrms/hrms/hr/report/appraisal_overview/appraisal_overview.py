@@ -11,7 +11,12 @@ def execute(filters: dict | None = None) -> tuple:
 	data = get_data(filters)
 	chart = get_chart_data(data)
 
-	return columns, data, None, chart
+	# ALV-748: HR sees a review here from the HR Review stage on (appraisal_query), so an empty list says so.
+	message = None
+	if not data and frappe.session.user != "Administrator":
+		message = _("No reviews to show. Reviews appear here once they reach HR Review.")
+
+	return columns, data, message, chart
 
 
 def get_columns() -> list[dict]:
@@ -66,31 +71,32 @@ def get_columns() -> list[dict]:
 
 
 def get_data(filters: dict | None = None) -> list[dict]:
-	Appraisal = frappe.qb.DocType("Appraisal")
-	query = (
-		frappe.qb.from_(Appraisal)
-		.select(
-			Appraisal.employee,
-			Appraisal.employee_name,
-			Appraisal.designation,
-			Appraisal.department,
-			Appraisal.appraisal_cycle,
-			Appraisal.name.as_("appraisal"),
-			Appraisal.avg_feedback_score,
-			Appraisal.total_score.as_("goal_score"),
-			Appraisal.self_score,
-			Appraisal.final_score,
-		)
-		.where(Appraisal.docstatus != 2)
-	)
-
+	# ALV-748 (slice 192): read through frappe.get_list so appraisal_query applies (company, HR Review stage,
+	# never your own). The old frappe.qb read showed every score in the tenant to any HR login.
+	# limit=0 on purpose: a report that quietly stopped at a page length would be worse than the leak.
+	conditions = {"docstatus": ["!=", 2]}
 	for condition in ["appraisal_cycle", "employee", "department", "designation", "company"]:
 		if filters.get(condition):
-			query = query.where(Appraisal[condition] == filters.get(condition))
+			conditions[condition] = filters.get(condition)
 
-	query = query.orderby(Appraisal.appraisal_cycle)
-	query = query.orderby(Appraisal.final_score, order=frappe.qb.desc)
-	appraisals = query.run(as_dict=True)
+	appraisals = frappe.get_list(
+		"Appraisal",
+		fields=[
+			"employee",
+			"employee_name",
+			"designation",
+			"department",
+			"appraisal_cycle",
+			"name as appraisal",
+			"avg_feedback_score",
+			"total_score as goal_score",
+			"self_score",
+			"final_score",
+		],
+		filters=conditions,
+		order_by="appraisal_cycle asc, final_score desc",
+		limit=0,
+	)
 
 	for row in appraisals:
 		row["feedback_count"] = frappe.db.count(

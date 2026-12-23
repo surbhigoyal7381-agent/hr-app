@@ -20,12 +20,13 @@ built for - so the report says so in words rather than showing a blank grid.
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_first_day, get_last_day, nowdate
+from frappe.utils import flt, get_first_day, get_last_day, getdate, nowdate
 
 import hrms.alvoraa_hr_core.access as access
 
 from alvoraa_portal.payroll_rules_apply import prepare, rule_set_for
-from alvoraa_portal.payroll_slip import month_summary
+from alvoraa_portal.payroll_month import days_in_month
+from alvoraa_portal.payroll_slip import ATTENDANCE_LINES, _split_shortfall, _tolerance, month_summary
 
 
 def execute(filters=None):
@@ -47,6 +48,11 @@ def execute(filters=None):
 	# somebody is waiting on.
 	ctx = prepare(rule_set, from_date, to_date)
 
+	# ALV-752: a salary slip shows Basic for the whole month only for exactly one calendar month.
+	# The rule set's tick must be on too: with it off no slip shows them.
+	whole_month = (getdate(from_date) == get_first_day(getdate(from_date))
+	               and getdate(to_date) == get_last_day(getdate(from_date))
+	               and bool(rule_set.get("show_pay_losses_as_lines")))
 	rows, skipped = [], []
 	employees = _employees(company, filters, from_date, to_date)
 	loans = _loans_for([e.name for e in employees], from_date, to_date)
@@ -61,7 +67,7 @@ def execute(filters=None):
 			skipped.append(emp.employee_name or emp.name)
 			continue
 		_feed_loans(emp.name, summary, from_date, to_date, loans)
-		rows.append(_row(emp, summary))
+		rows.append(_row(emp, summary, whole_month, days_in_month(getdate(to_date))))
 
 	# Slice 087 (V5): DTC pays outside the portal, so the changes still waiting for the employee's
 	# confirmation show here too, one flag per person, in the same words as HR's list before payroll.
@@ -241,7 +247,23 @@ def _employees(company, filters, from_date, to_date):
 	return [r for r in rows if may_read(r.name)]
 
 
-def _row(emp, s):
+def _slip_lines(s, month_days):
+	"""{figure name: rupees} as the salary slip shows each line, or None when the slip could not
+	carry them. The slip puts the paise left over from rounding on its largest line; the same
+	split is used here so the report and the slip show the same figure for each line."""
+	try:
+		lines = _split_shortfall(s, flt(s.daily_rate * month_days, 2) - flt(s.earning_basic, 2), _tolerance(s))
+	except ValueError:
+		return None
+	return {figure: abs(lines[name]) for name, _abbr, figure in ATTENDANCE_LINES if name in lines}
+
+
+def _row(emp, s, whole_month=True, month_days=None):
+	slip = _slip_lines(s, month_days) if whole_month and month_days else None
+
+	def line(figure):
+		raw = flt(getattr(s, figure), 2)
+		return flt(slip.get(figure, raw), 2) if slip is not None and raw else raw
 	return {
 		"employee": emp.name,
 		"employee_name": emp.employee_name,
@@ -258,7 +280,9 @@ def _row(emp, s):
 		"quarters": s.total_quarters,
 		"quarter_days": flt(s.quarter_days, 2),
 		"late_window_quarters": s.late_window_quarters,
-		"late_window_deduction": flt(s.late_window_deduction, 2),
+		"late_window_deduction": line("late_window_deduction"),
+		"double_quarters": s.double_quarters,
+		"double_deduction": line("double_deduction"),
 
 		"leave_earned": flt(s.leave_credits_earned, 2),
 		"leave_used": flt(s.leave_used_for_approved, 2),
@@ -270,6 +294,19 @@ def _row(emp, s):
 		"paid_days": flt(s.paid_days, 2),
 		"daily_rate": flt(s.daily_rate, 2),
 		"basic": flt(s.earning_basic, 2),
+		# ALV-752: the same Basic with nothing lost, and the lines that take it down to Basic
+		# earned. A slip for a whole month shows exactly these.
+		# Blank for a range that is not one whole calendar month: no slip shows them then.
+		"absence_deduction": line("absence_deduction") if whole_month else None,
+		"short_hours_deduction": line("short_hours_deduction") if whole_month else None,
+		"held_deduction": line("held_deduction") if whole_month else None,
+		"unpaid_leave_deduction": line("unpaid_leave_deduction") if whole_month else None,
+		"not_on_payroll_deduction": line("not_on_payroll_deduction") if whole_month else None,
+		"leave_credit_earning": line("leave_credit_earning") if whole_month else None,
+		"basic_shown": (flt(s.daily_rate * month_days, 2) if slip is not None else flt(
+			s.earning_basic + s.absence_deduction + s.short_hours_deduction + s.late_window_deduction
+			+ s.double_deduction + s.held_deduction + s.unpaid_leave_deduction
+			+ s.not_on_payroll_deduction - s.leave_credit_earning, 2)) if whole_month else None,
 
 		"overtime_quarters": s.overtime_quarters,
 		"overtime_earning": flt(s.overtime_earning, 2),
@@ -321,6 +358,19 @@ def _message(rule_set, from_date, to_date, skipped, live=True, undated_leavers=0
 		  "part of Quarters off, so it is already inside Basic earned and is "
 		  "shown only to split it out. <b>Grooming red deduction</b> is taken "
 		  "off Net as a separate line, and is 0 while grooming is switched off."),
+		_("<b>Double deduction</b> is the extra part charged on a special day: the quarters "
+		  "the doubling added, at the daily rate. It is part of Quarters off, so it is already "
+		  "inside Basic earned and Net, and is shown only to split it out. An approved leave is "
+		  "never doubled."),
+		_("<b>Basic shown</b> and the deduction columns beside it are filled only when the dates are one whole "
+		  "calendar month and the rule set has <b>Show pay losses as lines on the salary slip</b> ticked, because "
+		  "only then does a salary slip show them. Otherwise they are blank. "
+		  "<b>Basic shown</b> is the Basic the salary slip prints for a whole month. The slip then takes "
+		  "off Absence, Short hours, 11 AM, Double deduction, Held days, Unpaid leave and Days not on "
+		  "payroll as lines, and adds Leave credit pay, to reach <b>Basic earned</b>. Net is the same "
+		  "either way. Held days are not a fine: they are taken off until the missing time is approved. A slip "
+		  "that could not show these lines (its note says why) is priced as before: its Net is the same as here, "
+		  "but it has no lines and its Basic is the days counted."),
 		_("<b>Overtime pay</b> is quarters of a day earned by staying late, at the daily "
 		  "rate. It is separate from Quarters off, and Gross and Net include it once."),
 		_("Period: {0} to {1}. Rule set: {2}{3}.").format(
@@ -368,6 +418,10 @@ def _columns():
 		# so HR can see the part the 11 AM rule charged. Net does not change.
 		c("late_window_quarters", "11 AM quarters", 105, "Int"),
 		c("late_window_deduction", "11 AM deduction", 120, "Currency"),
+		# ALV-752: the part of "Quarters off" that special-day doubling added. Inside Basic
+		# earned already, like the 11 AM pair; shown apart. Net does not change.
+		c("double_quarters", "Double deduction quarters", 175, "Int"),
+		c("double_deduction", "Double deduction", 130, "Currency"),
 
 		c("leave_earned", "Leave earned", 105),
 		c("leave_used", "Leave used (absences and leave)", 95),
@@ -380,6 +434,15 @@ def _columns():
 		c("paid_days", "Paid days", 90),
 		c("daily_rate", "Daily rate", 100, "Currency"),
 		c("basic", "Basic earned", 110, "Currency"),
+		# ALV-752: what the salary slip shows as Basic for a whole month, and the lines that take
+		# it down to Basic earned. Each is inside Basic earned already; Net does not change.
+		c("absence_deduction", "Absence", 100, "Currency"),
+		c("short_hours_deduction", "Short hours deduction", 150, "Currency"),
+		c("held_deduction", "Held days (not paid yet)", 170, "Currency"),
+		c("unpaid_leave_deduction", "Unpaid leave", 100, "Currency"),
+		c("not_on_payroll_deduction", "Days not on payroll", 150, "Currency"),
+		c("leave_credit_earning", "Leave credit pay", 130, "Currency"),
+		c("basic_shown", "Basic shown", 115, "Currency"),
 
 		# Slice 091: quarters of a day earned by the last punch, and their money.
 		# Added to Gross once, on top of Basic earned; not part of Quarters off.

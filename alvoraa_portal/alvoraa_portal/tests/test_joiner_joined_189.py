@@ -287,7 +287,7 @@ class TestTheBlockAndTheFiles(_Base):
 		with self.assertRaises(frappe.ValidationError) as refused:
 			joiner_invite.make_sign_in(submission=row.name)
 		self.assertIn("Nothing was made", str(refused.exception))
-		self.assertIn("CV", str(refused.exception))
+		self.assertIn("Joiner CV", str(refused.exception))
 		self.assertFalse(frappe.db.get_value(DOCTYPE, row.name, "user"))
 
 	def test_a_past_date_a_far_date_and_a_manager_with_no_login_are_refused(self):
@@ -333,17 +333,17 @@ class TestTheBlockAndTheFiles(_Base):
 		employee = frappe.db.get_value(DOCTYPE, name, "employee")
 		rows = frappe.get_all("Employee Document", filters={"parent": employee},
 		                      fields=["name", "document_type", "attachment"])
-		self.assertEqual({r.document_type for r in rows}, {"CV", "Offer letter"})
-		cv = next(r for r in rows if r.document_type == "CV")
+		self.assertEqual({r.document_type for r in rows}, {"Joiner CV", "Joiner offer letter"})
+		cv = next(r for r in rows if r.document_type == "Joiner CV")
 		notes = frappe.get_doc({"doctype": "Employee Document", "parent": employee, "parenttype": "Employee",
-		                        "parentfield": "employee_documents", "document_type": "Other interview documents",
+		                        "parentfield": "employee_documents", "document_type": "Joiner interview documents",
 		                        "attachment": cv.attachment, "idx": 99})
 		notes.db_insert()
 		frappe.db.set_value("Employee", employee, "user_id", self.hr_user)  # as if it were their own record
 		try:
 			frappe.set_user(self.hr_user)
 			listed = {r["document_type"] for r in hr_api.get_my_documents()["rows"]}
-			self.assertEqual(listed, {"CV", "Offer letter"})
+			self.assertEqual(listed, {"Joiner CV", "Joiner offer letter"})
 			employee_documents_read.open_my_document(row=cv.name)
 			self.assertEqual(frappe.local.response.type, "download")
 			with self.assertRaises(frappe.PermissionError):
@@ -361,8 +361,8 @@ class TestTheBlockAndTheFiles(_Base):
 		from alvoraa_portal import employee_documents_read
 
 		self.assertFalse(set(employee_documents_read.ticked_types()) & set(joiner_joined.HR_FILE_TYPES))
-		self.assertEqual(frappe.db.get_value("Employee Document Type", "Other interview documents", "person_may_see"), 0)
-		self.assertEqual(frappe.db.get_value("Employee Document Type", "CV", "person_may_see"), 1)
+		self.assertEqual(frappe.db.get_value("Employee Document Type", "Joiner interview documents", "person_may_see"), 0)
+		self.assertEqual(frappe.db.get_value("Employee Document Type", "Joiner CV", "person_may_see"), 1)
 
 
 class TestWaitingRows(_Base):
@@ -595,7 +595,7 @@ class TestUndoThePress(_Base):
 		stop the undo, and it must not be deleted. It loses its Employee link and keeps a way back."""
 		name, _pw, employee = self._pressed()
 		log = frappe.get_doc({"doctype": "Alvoraa Photo Access Log", "source": "Employee document",
-		                      "employee": employee, "document_type": "CV", "viewed_by": self.hr_user,
+		                      "employee": employee, "document_type": "Joiner CV", "viewed_by": self.hr_user,
 		                      "viewed_at": frappe.utils.now(), "viewed_on_date": today()}).insert(ignore_permissions=True)
 		self.addCleanup(lambda: frappe.db.delete("Alvoraa Photo Access Log", {"name": log.name}))
 		frappe.db.commit()
@@ -876,7 +876,7 @@ class TestUndoLeavesNothingBehind(_Base):
 
 	def _look(self, employee, reason=None):
 		log = frappe.get_doc({"doctype": "Alvoraa Photo Access Log", "source": "Employee document", "employee": employee,
-		                      "document_type": "CV", "viewed_by": self.hr_user, "viewed_at": frappe.utils.now(),
+		                      "document_type": "Joiner CV", "viewed_by": self.hr_user, "viewed_at": frappe.utils.now(),
 		                      "viewed_on_date": today(), "reason": reason}).insert(ignore_permissions=True)
 		self.addCleanup(lambda: frappe.db.delete("Alvoraa Photo Access Log", {"name": log.name}))
 		return log.name

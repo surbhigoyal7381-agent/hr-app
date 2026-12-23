@@ -1,0 +1,15 @@
+SLIP (tick on): Sal Slip/HR-EMP-00099/00001 2026-04-01 to 2026-04-30 | Working days 30.0 | Payment days 24.0 | Absent days 3.0
+EARNINGS
+  L067 Basic                         default    31000.0  amount    31000.0
+  Leave Credit Pay                   default        0.0  amount     3100.0
+  Gross pay 34100.0
+DEDUCTIONS
+  Absence                            amount    3099.99 (engine line, has Why?)
+  Short Hours Deduction              amount    2066.67 (engine line, has Why?)
+  Late Window Deduction              amount     516.67 (engine line, has Why?)
+  Double Deduction                   amount     1550.0 (engine line, has Why?)
+  Held Days (Not Paid Yet)           amount    2066.67 (engine line, has Why?)
+  Total deduction 9300.0
+NET PAY 24800.0
+COMMENTS ON THE SLIP:
+  - 2 day(s) are held for a missing check-out and are NOT in these paid days. Each is neither paid nor deducted until the missing time is supplied and HR approves it. A day approved after this slip is final is paid by hand today: nothing adds it to a later slip. Where Basic is shown for the whole month,

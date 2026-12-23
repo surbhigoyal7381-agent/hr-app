@@ -148,8 +148,9 @@ class SimplifyCase(base.PunchFixCase):
 	# ── SEC-7 ─────────────────────────────────────────────────────────────
 	def test_times_outside_the_shift_are_refused_inside_are_accepted(self):
 		self.short_day()
-		self.refused(lambda: self.send_as_employee(["13:30", "18:40"]), "18:40 is outside the shift, which runs 09:00 to 18:00")
-		self.refused(lambda: self.send_as_employee(["08:30", "13:30"]), "08:30 is outside the shift")
+		# ALV-770: the range is the shift's punch window (05:00 to 22:00 for this fixture), not only the shift itself
+		self.refused(lambda: self.send_as_employee(["13:30", "22:10"]), "22:10 is outside the shift's punch window, which runs 05:00 to 22:00")
+		self.refused(lambda: self.send_as_employee(["04:50", "13:30"]), "04:50 is outside the shift's punch window")
 		self.assertTrue(self.send_as_employee(["13:30", "18:00"])["name"], "the shift's end itself is inside")
 
 	def test_a_time_in_the_future_is_refused(self):

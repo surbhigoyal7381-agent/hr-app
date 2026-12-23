@@ -66,8 +66,8 @@ ENDPOINT = "joiner_joined"
 # The three files HR attaches. Created by `make_the_hr_only_types`, marked HR only, and never on the
 # joiner's own form. CV and offer letter are required before the sign-in is made; the third is optional.
 HR_FILE_TYPES = joiner_public.HR_FILE_TYPES
-REQUIRED_HR_FILES = ("CV", "Offer letter")
-PERSON_MAY_SEE = ("CV", "Offer letter")   # counsel C8a; the interview documents are not on it
+REQUIRED_HR_FILES = ("Joiner CV", "Joiner offer letter")
+PERSON_MAY_SEE = ("Joiner CV", "Joiner offer letter")   # counsel C8a; the interview documents are not on it
 
 # One sentence for every refusal of a press, so the answer is not an oracle (SEC-1).
 def REFUSAL():
@@ -111,7 +111,7 @@ def _refuse(submission, endpoint):
 # ── the HR-only document types ─────────────────────────────────────────────
 
 def make_the_hr_only_types():
-	"""Create CV, Offer letter and Other interview documents on this site, marked HR only.
+	"""Create Joiner CV, Joiner offer letter and Joiner interview documents on this site, marked HR only.
 
 	Safe to run twice, and it NEVER changes a type that already exists. A tenant that already
 	has its own type with one of these names keeps it exactly as it is, and each such clash is
@@ -143,7 +143,7 @@ def make_the_hr_only_types():
 
 def _hr_type_is_safe(type_name):
 	"""HR may attach a file only under a type that is marked HR only. Fails closed: a tenant's own
-	"CV" that is not marked would show the file to whoever its settings show that type to."""
+	"Joiner CV" that is not marked would show the file to whoever its settings show that type to."""
 	return type_name in HR_FILE_TYPES and bool(frappe.db.get_value(DOC_TYPE, type_name, "hr_only"))
 
 

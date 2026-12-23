@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 197 prototype v1 - Left? and Mark left on the absent tile (Sample people)</title>
+<style>
+/* Tokens copied from alvoraa_portal/templates/includes/design_system.html (light and dark). */
+:root,:root[data-theme="light"]{
+  --bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-h:#4A3D73;--primary-d:#3D3461;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--hero-bg:#3D3461;--hero-fg:#FFFFFF;
+  --sh1:0 1px 2px rgba(0,0,0,.05);--sh2:0 4px 12px rgba(0,0,0,.10);--sh3:0 12px 32px rgba(0,0,0,.16);
+  --font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--r:10px;--r-sm:6px;--r-full:999px;
+  --fs-xs:11px;--fs-sm:12px;--fs-base:13px;--fs-md:15px;--fs-lg:18px;--fs-xl:24px;--fs-2xl:32px;--topbar-h:56px;--bottom-h:68px;
+}
+:root[data-theme="dark"]{
+  --bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-h:#BBAEE0;--primary-d:#7A6BA8;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F;--hero-bg:#2A2438;--hero-fg:#F0EDE8;
+  --sh1:0 1px 2px rgba(0,0,0,.30);--sh2:0 4px 12px rgba(0,0,0,.45);--sh3:0 12px 32px rgba(0,0,0,.60);
+}
+
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:var(--surface2);color:var(--text);font-size:14px;line-height:1.4}
+button,input{font:inherit;color:inherit}
+/* Review bar: scaffolding, not part of the product */
+.rv{position:sticky;top:0;z-index:100;background:var(--surface);border-bottom:1px solid var(--border2);padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:13px}
+.rv label{display:flex;align-items:center;gap:6px}
+.rv b{font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:.05em}
+.rv select{min-height:34px;border:1px solid var(--border2);border-radius:8px;background:var(--surface);color:var(--text);padding:0 8px;font-size:13px;max-width:300px}
+.samplebadge{background:var(--amber-lt);color:var(--amber);border:1px solid var(--amber);border-radius:999px;padding:2px 10px;font-weight:700;font-size:12px}
+.wrap{display:flex;gap:16px;padding:14px;align-items:flex-start}
+.stage{flex:1;min-width:0}
+.side{width:330px;flex:none;display:flex;flex-direction:column;gap:12px;font-size:13px}
+.pnl{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 14px}
+.pnl h3{margin:0 0 6px;font-size:14px}.pnl p{margin:4px 0}.pnl code{font-size:12px}
+.pnl table{width:100%;border-collapse:collapse;font-size:12px}.pnl td,.pnl th{padding:3px 4px;border-top:1px solid var(--border);text-align:left}
+@media(max-width:1000px){.wrap{flex-direction:column}.side{width:100%}}
+/* Device frame */
+.dev{position:relative;background:var(--bg);color:var(--text);overflow:hidden;border:1px solid var(--border2);box-shadow:var(--sh3);display:flex;flex-direction:column;font-size:var(--fs-base);line-height:1.4}
+.dev.phone{border-radius:22px;height:780px;--fs-xs:12px;--fs-sm:13px;--fs-base:15px;--fs-md:16px}
+.dev.lap{border-radius:8px;height:900px}
+.top{height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+.top .brand{font-weight:700;color:var(--primary);font-size:var(--fs-md);flex:1}
+.top .tag{background:var(--amber-lt);color:var(--amber);border:1px solid var(--amber);border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700}
+.scr{flex:1;overflow-y:auto;overflow-x:hidden;min-width:0;padding:16px}
+.lap .scr{padding:28px}
+.pt{font-size:var(--fs-lg);font-weight:700;margin:0 0 12px}.lap .pt{font-size:var(--fs-xl)}
+.btn{border:1.5px solid var(--border2);background:var(--surface);color:var(--text);border-radius:var(--r-sm);padding:0 16px;min-height:34px;font-weight:600;font-size:var(--fs-base);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.phone .btn{min-height:44px}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:var(--surface)}
+.btn:focus-visible,.rw-main:focus-visible,.hm-tbtn:focus-visible,input:focus-visible,.chk:focus-within{outline:3px solid var(--primary);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh1);overflow:hidden}
+/* The absent tile: classes mirror panels.css (hm-*, aw-*) */
+.hm-head{display:flex;align-items:center;gap:8px;min-height:52px;padding:8px 16px}
+.hm-title{margin:0;font-size:var(--fs-md);font-weight:700;flex:1}
+.hm-tbtn{min-height:44px;padding:0 10px;border:0;background:none;color:var(--primary);font-weight:600;font-size:var(--fs-base);cursor:pointer;border-radius:var(--r-sm)}
+.hm-tbtn:hover{background:var(--primary-lt)}
+.aw-meta{margin:0;padding:0 16px 8px;font-size:var(--fs-base);color:var(--text2)}
+.aw-lists{display:grid;grid-template-columns:1fr}
+.lap .aw-lists{grid-template-columns:1fr 1fr}.lap .aw-lists>.aw-col+.aw-col{border-left:1px solid var(--border)}
+.aw-sub{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 16px;border-top:1px solid var(--border)}
+.aw-sub b{flex:1 1 0;min-width:0;font-size:var(--fs-base)}
+.aw-none{padding:8px 16px 12px;font-size:var(--fs-base);color:var(--text2)}
+/* NEW in slice 197: a row is a name part (the old tap) plus one compact button */
+.rw{display:flex;align-items:center;gap:8px;min-height:56px;padding:6px 16px;border-top:1px solid var(--border)}
+.rw-main{flex:1;min-width:0;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;padding:0;display:block}
+.rw-main:hover{background:var(--surface2)}
+.hm-l1{display:block;font-weight:600;font-size:var(--fs-md);overflow-wrap:anywhere}
+.hm-l2{display:block;font-size:var(--fs-base);color:var(--text2)}
+.hm-l3{display:block;font-size:var(--fs-base);color:var(--text)}
+.rw-act{flex:none;display:flex;align-items:center}
+.rw-act .btn{padding:0 12px}
+.wait{display:inline-flex;align-items:center;border:1px solid var(--border2);background:var(--surface2);border-radius:999px;padding:3px 10px;font-size:var(--fs-sm);font-weight:600;white-space:nowrap;color:var(--text)}
+.hm-foot{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 8px 0 16px;border-top:1px solid var(--border)}
+.hm-note{font-size:var(--fs-base);color:var(--text2)}
+.err{margin:0 16px 12px;padding:10px 12px;border-radius:var(--r-sm);background:var(--amber-lt);border:1px solid var(--amber)}
+/* Sheets: pfx-* from panels.css (the 089 sheet) and the 194 "See all" sheet */
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:560px;background:var(--surface);border-radius:16px 16px 0 0;padding:16px 16px 24px;max-height:92%;overflow:auto}
+.sheet h2{margin:0;font-size:var(--fs-lg);line-height:24px}
+.sheet.wide{max-width:640px;padding:0}
+.shh{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.shh h2{flex:1}
+.pctx{font-size:14px;color:var(--text2);margin:4px 0 12px}
+.pfield{margin-bottom:12px}
+.pfl{display:block;font-weight:600;font-size:14px;margin:0 0 4px}
+.sheet input[type=date]{font-size:16px;padding:8px 12px;border:1px solid var(--border2);border-radius:var(--r-sm);background:var(--surface);color:var(--text);width:100%;min-height:48px}
+.sheet input.bad{border-color:var(--red);border-width:2px}
+.perr{color:var(--red);font-weight:600;font-size:14px;margin:8px 0;min-height:0}
+.pacts{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}.pacts .btn{min-height:48px}
+.pacts.full .btn{flex:1}
+.chk{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:6px 0;cursor:pointer;font-size:14px}
+.chk input{width:24px;height:24px;margin:0;flex:none}
+.rep{background:var(--primary-lt);border-radius:var(--r-sm);padding:8px 12px;margin:0 0 12px;font-size:14px}
+.ok{color:var(--green);font-weight:700}
+.desk{max-width:640px;background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:16px;font-size:13px}
+.desk h4{margin:0 0 8px;font-size:14px}.desk .hlp{color:var(--text2);margin:4px 0 0 26px}
+.desk .row{display:flex;gap:10px;align-items:center}
+.desk .row input{width:16px;height:16px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="rv" role="toolbar" aria-label="Prototype controls (not part of the product)">
+  <span class="samplebadge">Sample people only</span>
+  <label><b>Person</b><select id="c-person"><option value="mgr">Manager: Ritu Sharma</option><option value="hr">HR Manager: Neha Gupta</option></select></label>
+  <label><b>Device</b><select id="c-dev"><option value="360">Phone 360</option><option value="390">Phone 390</option><option value="412">Phone 412</option><option value="1440">Laptop 1440</option></select></label>
+  <label><b>Case</b><select id="c-case"></select></label>
+  <label><b>Button</b><select id="c-place"><option value="row">On every row (as drawn)</option><option value="all">Only in "See all"</option></select></label>
+  <label><b>Store on phone rows</b><select id="c-store"><option value="on">Shown (as built)</option><option value="sheet">Only in See all</option></select></label>
+  <label><b>Theme</b><select id="c-theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+</div>
+<div class="wrap">
+  <div class="stage" id="stage"></div>
+  <div class="side">
+    <div class="pnl"><h3>What to try</h3><p id="help"></p></div>
+    <div class="pnl"><h3>Measured now (this frame)</h3><div id="meas"></div></div>
+  </div>
+</div>
+<script>
+"use strict";
+var ERRS=[];window.addEventListener("error",function(e){ERRS.push(String(e.message))});
+var TODAY="2026-12-21", MIN31="2026-11-20";
+var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],WD=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+function P(i){var a=i.split("-");return new Date(Date.UTC(+a[0],+a[1]-1,+a[2]))}
+function sh(i){var d=P(i);return d.getUTCDate()+" "+MON[d.getUTCMonth()]}
+function lg(i){return sh(i)+" "+P(i).getUTCFullYear()}
+function wd(i){return WD[P(i).getUTCDay()]+" "+sh(i)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+/* Made-up people. mine = reports to Ritu. last = last day actually worked (for the example). */
+var PPL=[
+ {id:"pooja",n:"Pooja Verma",w:"a",days:25,span:"17 Nov to 18 Dec",br:"Noida store",mine:1},
+ {id:"meena",n:"Meena Rao",w:"a",days:11,span:"3 to 18 Dec",br:"Noida store",mine:1},
+ {id:"anil",n:"Anil Kumar",w:"a",days:8,span:"10 to 18 Dec",br:"Noida store",mine:1},
+ {id:"rohit",n:"Rohit Sharma",w:"a",days:7,span:"11 to 18 Dec",br:"Gurgaon store",mine:0},
+ {id:"imran",n:"Imran Ali",w:"b",days:12,br:"Gurgaon store",mine:0},
+ {id:"divya",n:"Divya Nair",w:"b",days:10,br:"Noida store",mine:0},
+ {id:"suresh",n:"Suresh Patel",w:"b",days:8,br:"Noida store",mine:1},
+ {id:"kavita",n:"Kavita Joshi",w:"b",days:7,br:"Noida store",mine:1},
+ {id:"arjun",n:"Arjun Mehta",w:"b",days:7,br:"Gurgaon store",mine:0}
+];
+var S,CASES={mgr:[["start","Start: nobody reported yet"],["reported","Anil already reported (row says Waiting for HR)"],["old","Pooja: last day more than 31 days ago (refused)"]],
+ hr:[["start","Start: nobody reported yet"],["reported","Ritu reported Anil (row and sheet show it)"],["fail","Meena: other people report to her (cannot mark)"],["setting","The one tick box in Desk (setting text)"]]};
+var HELP={
+ start:{mgr:"Press <b>Left?</b> on Anil. This is the form managers already have (slice 089), drawn as built. Press its button, then Done: the row stays and says Waiting for HR.",hr:"Press <b>Mark left</b> on Anil. Try Mark left with nothing filled in, then with the date but no tick. Then fill both: the row leaves the list. Try <b>See all</b>."},
+ reported:{mgr:"Anil was reported on 18 Dec. The row says Waiting for HR and has no button (the server allows one open report per person).",hr:"Anil's row carries who reported and the date they gave. Open Mark left: the same line is in the sheet."},
+ old:{mgr:"The sheet is opened for Pooja with a date of 16 Nov and has been pressed once. Phone date pickers may not even offer this date (inferred, not checked).",hr:""},
+ fail:{mgr:"",hr:"The sheet is filled in for Meena Rao. Press Mark left to see the refusal. Nothing is saved when it is refused."},
+ setting:{mgr:"",hr:"The Company form in Desk. The one existing tick box, with the extended help text."}
+};
+function reset(){
+  var c=document.getElementById("c-case").value||"start";
+  S.items=PPL.map(function(p){var o=Object.assign({},p);o.rep=null;o.gone=false;return o});
+  S.sheet=null;S.e={};S.sending=false;S.done=null;
+  var by=function(id){return S.items.filter(function(x){return x.id===id})[0]};
+  if(c==="reported"){by("anil").rep={by:"Ritu",on:"18 Dec",last:"2026-12-09"}}
+  if(c==="old"){S.sheet={t:"report",id:"pooja",date:"2026-11-16"};S.e={err:"refuse"}}
+  if(c==="fail"){S.sheet={t:"mark",id:"meena",date:"2026-12-02",tick:true}}
+  if(c==="reported"&&S.person==="hr"&&false){}
+}
+function vis(w){return S.items.filter(function(x){return !x.gone&&x.w===w&&(S.person==="hr"||x.mine)}).sort(function(a,b){return b.days-a.days})}
+function ppl(n){return n===1?"1 person":n+" people"}
+function first(p){return p.n.split(" ")[0]}
+function rowH(p,w,inSheet){
+  var l2=p.days+" working days"+(w==="a"?" \u00b7 "+p.span:" this month");
+  if(S.person==="hr"&&p.br&&(+S.dev>=1000||inSheet||S.store==="on"))l2+=" \u00b7 "+p.br;
+  var l3=(S.person==="hr"&&p.rep)?'<span class="hm-l3"><b>Reported left</b> by '+esc(p.rep.by)+" on "+esc(p.rep.on)+" · last day "+esc(wd(p.rep.last))+"</span>":"";
+  var act="";
+  if(S.person==="mgr"){
+    if(p.rep)act='<span class="wait">Waiting for HR</span>';
+    else if(S.place==="row"||inSheet)act='<button type="button" class="btn" data-a="open:report:'+p.id+'" aria-label="Left? Report that '+esc(p.n)+' left">Left?</button>';
+  }else if(S.place==="row"||inSheet){
+    act='<button type="button" class="btn" data-a="open:mark:'+p.id+'" aria-label="Mark left: '+esc(p.n)+'">Mark left</button>';
+  }
+  return '<div class="rw"><button type="button" class="rw-main" data-a="see:'+p.id+'"><span class="hm-l1">'+esc(p.n)+'</span><span class="hm-l2">'+esc(l2)+'</span>'+l3+'</button><span class="rw-act">'+act+'</span></div>';
+}
+function head(w,list,all){
+  var t=w==="a"?"7 or more working days in a row":"7 or more working days this month";
+  return '<div class="aw-sub"><b>'+t+" \u00b7 "+(list.length?ppl(list.length):"No one")+'</b>'+(all&&list.length>3?'<button type="button" class="hm-tbtn" data-a="all">See all '+list.length+' \u203a</button>':"")+'</div>';
+}
+function col(w,inSheet){
+  var l=vis(w),shown=inSheet?l:l.slice(0,3);
+  return '<div class="aw-col">'+head(w,l,!inSheet)+shown.map(function(p){return rowH(p,w,inSheet)}).join("")+(l.length?"":'<div class="aw-none">No one</div>')+"</div>";
+}
+function meta(){return S.person==="hr"?"Up to Sun 20 Dec. Everyone in PP Jewellers (Sample). No leave application on record.":"Up to Sun 20 Dec. Your direct reports. No leave application on record."}
+function tile(){
+  var none=!vis("a").length&&!vis("b").length;
+  var h='<section class="card" id="tile" aria-labelledby="th"><div class="hm-head"><h2 class="hm-title" id="th">Absent without leave</h2><button type="button" class="hm-tbtn" data-a="how">How counted \u203a</button></div>';
+  if(none)return h+'<p class="aw-meta">No one has been absent 7 or more working days without a leave application. Checked up to Sun 20 Dec.</p></section>';
+  return h+'<p class="aw-meta">'+meta()+'</p><div class="aw-lists">'+col("a")+col("b")+"</div></section>";
+}
+function item(){return S.items.filter(function(x){return x.id===S.sheet.id})[0]}
+function sheetReport(){
+  var p=item(),f=first(p),s=S.sheet,e=S.e;
+  if(s.done){return '<h2 id="st">'+esc(p.n)+' left?</h2><p class="pctx"><b class="ok">\u2713 Sent for confirmation</b><br>You reported this on 21 Dec 2026. '+esc(f)+' shows as working until it is confirmed. Wrong person or date? Ask HR.</p><div class="pacts full"><button class="btn pri" data-a="done">Done</button></div>'}
+  return '<h2 id="st">'+esc(p.n)+' left?</h2><div class="pfield"><label class="pfl" for="dt">Last working day</label><input type="date" id="dt" value="'+esc(s.date||TODAY)+'" min="'+MIN31+'" max="2027-02-19" data-in="date"'+(e.err?' class="bad"':"")+'><p class="pctx" style="margin-bottom:0">The last day '+esc(f)+' worked, or will work.</p></div>'
+   +'<p class="pctx" id="prev" role="status">You are reporting: '+esc(p.n)+' \u00b7 last working day '+esc(lg(s.date||TODAY))+'.</p>'
+   +'<p class="pctx">This is sent for confirmation. Until it is confirmed, nothing changes for '+esc(f)+': '+esc(f)+' stays on your team and is shown as working.</p>'
+   +'<div class="perr" role="alert">'+(e.err==="refuse"?"That day is more than 31 days ago, so it cannot be reported here. Ask HR to mark "+esc(f)+" as left.":"")+"</div>"
+   +'<div class="pacts full"><button class="btn" data-a="close">Not now</button><button class="btn pri" data-a="send"'+(S.sending?" disabled":"")+">"+(S.sending?"Sending\u2026":"Report that "+esc(f)+" left")+"</button></div>";
+}
+function sheetMark(){
+  var p=item(),f=first(p),s=S.sheet,e=S.e;
+  if(s.done){return '<h2 id="st">'+esc(p.n)+' is marked as left</h2><p class="pctx"><b class="ok">\u2713 Done</b> Last working day '+esc(wd(s.date))+'. Final settlement is due within 2 working days.</p><p class="pctx">Marked by you on 21 Dec 2026. Wrong person? In Desk, open '+esc(p.n)+"'s employee record, set Status to Active and clear the Relieving Date. Phone check-in may need to be set up again.</p><div class=\"pacts full\"><button class=\"btn pri\" data-a=\"done\">Done</button></div>"}
+  var rep=p.rep?'<p class="rep"><b>Reported left</b> by '+esc(p.rep.by)+" on "+esc(p.rep.on)+". The last working day "+esc(p.rep.by)+" gave: "+esc(wd(p.rep.last))+". It is a guide only.</p>":"";
+  return '<h2 id="st">Mark '+esc(p.n)+' as left?</h2>'+rep
+   +'<div class="pfield" style="margin-top:8px"><label class="pfl" for="dt">Last working day</label><input type="date" id="dt" value="'+esc(s.date||"")+'" max="'+TODAY+'" data-in="date"'+(e.date?' class="bad"':"")+' aria-describedby="dh"><p class="pctx" id="dh" style="margin-bottom:0">The last day '+esc(f)+' actually worked.</p></div>'
+   +'<label class="chk"><input type="checkbox" id="tk" data-in="tick"'+(s.tick?" checked":"")+'><span>I confirm the written notices were sent and the waiting time is over.</span></label>'
+   +'<p class="pctx" style="margin-bottom:4px">After you press Mark left, final settlement is due within 2 working days. '+esc(f)+"'s phone check-in stops.</p>"
+   +'<div class="perr" role="alert">'+esc(e.msg||"")+"</div>"
+   +'<div class="pacts"><button class="btn" data-a="close">Cancel</button><button class="btn pri" data-a="mark"'+(S.sending?" disabled":"")+">"+(S.sending?"Marking left\u2026":"Mark left")+"</button></div>";
+}
+function sheetAll(){
+  return '<div class="shh"><h2 id="st">Absent without leave</h2><button class="hm-tbtn" data-a="close">Close</button></div><p class="aw-meta" style="padding-top:8px">'+meta()+"</p>"+col("a",1)+col("b",1);
+}
+function sheetHow(){return '<div class="shh"><h2 id="st">How this is counted</h2><button class="hm-tbtn" data-a="close">Close</button></div><p class="aw-meta" style="padding:12px 16px">Unchanged from slice 194 (not redrawn here).</p>'}
+function overlay(){
+  if(!S.sheet)return"";
+  var t=S.sheet.t,b=t==="report"?sheetReport():t==="mark"?sheetMark():t==="all"?sheetAll():sheetHow();
+  return '<div class="scrim" data-a="scrim"><div class="sheet'+(t==="all"||t==="how"?" wide":"")+'" role="dialog" aria-modal="true" aria-labelledby="st">'+b+"</div></div>";
+}
+function desk(){
+  return '<div class="desk"><h4>Company: PP Jewellers (Sample) \u00b7 Absence Follow-up (Desk)</h4><div class="row"><input type="checkbox" checked aria-label="Absence Follow-up"><b>Absence Follow-up</b></div><p class="hlp">Turn this on to show managers and HR who has been absent for 7 or more working days with no leave application, and to tell each of those people on their own Home. <b>It also adds a "Left?" button for managers and a "Mark left" button for HR on each name. HR must confirm every case and tick that the written notices were sent.</b> Before you turn it on, add a line to your employee privacy notice. Sample line: "Unapproved absence counts (7 or more days) are visible to the employee, their direct manager and HR, for attendance follow-up." Leave it off and none of this appears. Doubtful days are never counted.</p></div>';
+}
+function frame(){
+  var w=+S.dev,ph=w<1000,c=document.getElementById("c-case").value;
+  var body=c==="setting"&&S.person==="hr"?desk():'<h1 class="pt">Home</h1>'+tile();
+  return '<div class="dev '+(ph?"phone":"lap")+'" id="dev" style="width:'+w+'px"><div class="top"><span class="brand">Alvoraa \u00b7 PP Jewellers</span><span class="tag">Sample</span></div><div class="scr" id="scr">'+body+"</div>"+overlay()+"</div>";
+}
+function draw(){
+  var st=document.getElementById("stage");st.innerHTML='<div id="sc" style="transform-origin:top left">'+frame()+"</div>";
+  var d=document.getElementById("dev"),avail=st.clientWidth||innerWidth-380,k=Math.min(1,avail/(+S.dev+2));
+  var sc=document.getElementById("sc");sc.style.transform=k<1?"scale("+k+")":"";st.style.height=(d.offsetHeight*k+8)+"px";
+  document.getElementById("help").innerHTML=(HELP[document.getElementById("c-case").value]||HELP.start)[S.person]||HELP.start[S.person];
+  measure();
+}
+function measure(){
+  var d=document.getElementById("dev"),m=document.getElementById("meas");if(!d)return;
+  S.sl=[];var ph=+S.dev<1000,t=document.getElementById("tile"),rows=[].slice.call(d.querySelectorAll("#tile .rw")),small=0,tiny=0;
+  [].slice.call(d.querySelectorAll("button,input,select")).forEach(function(b){var r=b.getBoundingClientRect(),sc=r.width/(b.offsetWidth||1)||1;var h=r.height/sc;if(h&&h<(ph?43.5:24)){small++;(S.sl=S.sl||[]).push(b.className+'|'+b.textContent.slice(0,14)+'|'+Math.round(h))}});
+  [].slice.call(d.querySelectorAll("*")).forEach(function(n){if(n.children.length===0&&n.textContent.trim()&&parseFloat(getComputedStyle(n).fontSize)<12)tiny++});
+  var o=d.scrollWidth>d.clientWidth+1;
+  S.m={sl:(S.sl||[]).join(';'),tile:t?Math.round(t.offsetHeight):0,rows:rows.map(function(r){return Math.round(r.offsetHeight)}),small:small,tiny:tiny,wide:o};
+  m.innerHTML='<table><tr><td>Tile height</td><td><b>'+S.m.tile+' px</b></td></tr><tr><td>Row heights</td><td>'+S.m.rows.join(", ")+' px</td></tr><tr><td>Targets under '+(ph?44:24)+' px</td><td>'+small+'</td></tr><tr><td>Text under 12 px</td><td>'+tiny+'</td></tr><tr><td>Wider than the screen</td><td>'+(o?"YES":"no")+'</td></tr></table><p>Set Button to "Only in See all" and compare the tile height. Drawn values, not the live portal.</p>';
+}
+function act(a,tg){
+  var p=a.split(":"),k=p[0];
+  if(k==="open"){S.sheet={t:p[1],id:p[2],date:p[1]==="report"?TODAY:"",tick:false};S.e={};S.done=null}
+  else if(k==="all"){S.sheet={t:"all"}}
+  else if(k==="how"){S.sheet={t:"how"}}
+  else if(k==="close"||k==="done"){
+    if(k==="done"&&S.sheet&&S.sheet.done){var it=item();if(S.sheet.t==="report")it.rep={by:"Ritu",on:"21 Dec",last:S.sheet.date};else it.gone=true}
+    S.sheet=null;S.e={};S.sending=false}
+  else if(k==="see"){/* the name tap goes to the existing screen (slice 194): not redrawn */ }
+  else if(k==="scrim"){if(tg===document.querySelector(".scrim")){S.sheet=null}}
+  else if(k==="send"){
+    var s=S.sheet;if(s.date<MIN31){S.e={err:"refuse"};return draw()}
+    S.e={};S.sending=true;draw();setTimeout(function(){S.sending=false;if(S.sheet&&S.sheet.t==="report"){S.sheet.done=true;draw()}},700);return
+  }
+  else if(k==="mark"){
+    var s2=S.sheet,e=null;
+    if(!s2.date)e={date:1,msg:"Choose the last day "+first(item())+" actually worked."};
+    else if(s2.date>TODAY)e={date:1,msg:"The last working day cannot be in the future."};
+    else if(!s2.tick)e={msg:"Tick the box to confirm the written notices were sent and the waiting time is over."};
+    if(e){S.e=e;draw();var f=document.getElementById(e.date?"dt":"tk");if(f)f.focus();return}
+    S.e={};S.sending=true;draw();
+    setTimeout(function(){S.sending=false;if(!S.sheet)return;var it=item();
+      if(it.id==="meena"){S.e={msg:it.n+" could not be marked as left. 2 people still report to her. Move them to another manager first, then try again. Nothing was changed."}}
+      else S.sheet.done=true;draw()},700);return
+  }
+  draw();
+  var f2=document.querySelector(".sheet input,.sheet .btn");if(S.sheet&&f2)f2.focus();
+}
+function init(){
+  S={person:"mgr",dev:"390",place:"row",store:"on",items:[]};
+  var cp=document.getElementById("c-person"),cd=document.getElementById("c-dev"),cc=document.getElementById("c-case"),cl=document.getElementById("c-place"),ct=document.getElementById("c-theme"),cs=document.getElementById("c-store");cs.onchange=function(){S.store=cs.value;draw()};
+  function fill(){cc.innerHTML=CASES[S.person].map(function(c){return '<option value="'+c[0]+'">'+c[1]+"</option>"}).join("")}
+  fill();
+  cp.onchange=function(){S.person=cp.value;fill();reset();draw()};
+  cd.onchange=function(){S.dev=cd.value;draw()};
+  cc.onchange=function(){reset();draw()};
+  cl.onchange=function(){S.place=cl.value;draw()};
+  ct.onchange=function(){document.documentElement.setAttribute("data-theme",ct.value)};
+  document.addEventListener("click",function(ev){var b=ev.target.closest("[data-a]");if(b)act(b.getAttribute("data-a"),ev.target)});
+  document.addEventListener("input",function(ev){var n=ev.target.getAttribute&&ev.target.getAttribute("data-in");if(!n||!S.sheet)return;
+    if(n==="date"){S.sheet.date=ev.target.value;S.e={};var pv=document.getElementById("prev");if(pv&&ev.target.value)pv.textContent="You are reporting: "+item().n+" \u00b7 last working day "+lg(ev.target.value)+"."}
+    if(n==="tick"){S.sheet.tick=ev.target.checked;S.e={};var pe=document.querySelector(".perr");if(pe)pe.textContent=""}});
+  document.addEventListener("keydown",function(e){if(e.key==="Escape"&&S.sheet){S.sheet=null;S.e={};draw()}});
+  window.addEventListener("resize",function(){draw()});
+  reset();draw();
+}
+init();
+/* Review shortcut for screenshots: #p=hr&d=360&c=reported&s=mark:anil&store=sheet */
+(function(){var q={};location.hash.slice(1).split("&").forEach(function(x){var a=x.split("=");q[a[0]]=a[1]});
+ if(!q.p)return;S.person=q.p;document.getElementById("c-person").value=q.p;document.getElementById("c-person").onchange();
+ if(q.d){S.dev=q.d;document.getElementById("c-dev").value=q.d}if(q.store){S.store=q.store;document.getElementById("c-store").value=q.store}
+ if(q.c){document.getElementById("c-case").value=q.c;reset()}
+ if(q.s){var a=q.s.split(":");S.sheet={t:a[0],id:a[1],date:a[0]==="report"?TODAY:"",tick:false}}
+ if(q.th){document.documentElement.setAttribute("data-theme",q.th)}draw()})();
+/* Self test, run by headless Chrome: index.html#selftest */
+if(location.hash==="#selftest"){
+  var out=[];
+  ["mgr","hr"].forEach(function(p){["360","390","412","1440"].forEach(function(dv){["row","all","rowns"].forEach(function(pl){
+    S.store=pl==="rowns"?"sheet":"on";var plx=pl==="rowns"?"row":pl;
+    S.person=p;S.dev=dv;S.place=plx;document.getElementById("c-case").innerHTML='<option value="start">s</option>';reset();draw();
+    var r={p:p,dev:dv,place:pl,tile:S.m.tile,rows:S.m.rows.join("/"),small:S.m.small,sl:S.m.sl,tiny:S.m.tiny,wide:S.m.wide};
+    ["open:"+(p==="mgr"?"report":"mark")+":anil","all"].forEach(function(a){act(a);r[a.split(":")[0]]=JSON.stringify({s:S.m.small,t:S.m.tiny,w:S.m.wide});S.sheet=null;});
+    out.push(r)})})});
+  /* waiting chip and reported line */
+  ["mgr","hr"].forEach(function(p){["360"].forEach(function(dv){S.person=p;S.dev=dv;S.place="row";document.getElementById("c-case").innerHTML='<option value="reported">r</option>';reset();draw();out.push({p:p,dev:dv,case:"reported",tile:S.m.tile,rows:S.m.rows.join("/"),small:S.m.small,tiny:S.m.tiny,wide:S.m.wide})})});
+  var pre=document.createElement("pre");pre.id="selftest-out";pre.textContent=JSON.stringify({errors:ERRS,out:out},null,0).replace(/\},\{/g,"},\n{");document.body.appendChild(pre);
+}
+</script>
+</body>
+</html>

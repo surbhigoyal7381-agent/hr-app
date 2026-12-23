@@ -956,12 +956,14 @@ class TestTheJoinersOwnPhotograph(_Base):
 		frappe.set_user("Administrator")
 		self.assertEqual(
 			frappe.db.get_value(DOCTYPE, submission, "status"), "Submitted")
-		# HR's CV and offer letter (slice 189) are on every row; what is asserted is that the JOINER stored nothing.
+		# HR's own files (slice 189) are on every row; what is asserted is that the JOINER stored nothing.
+		# Taken from HR_FILE_TYPES, not written out, so renaming a type cannot quietly break this test
+		# (ALV-766: it was written out, and did).
+		hr_files = tuple(f"joiner-{submission}-{t}" for t in joiner_public.HR_FILE_TYPES)
 		self.assertEqual([f.file_name for f in frappe.get_all("File", filters={
 			"attached_to_doctype": DOCTYPE,
 			"attached_to_name": submission,
-		}, fields=["file_name"]) if not f.file_name.startswith(f"joiner-{submission}-CV")
-			and not f.file_name.startswith(f"joiner-{submission}-Offer letter")], [])
+		}, fields=["file_name"]) if not f.file_name.startswith(hr_files)], [])
 
 	def test_the_reserved_name_is_not_a_type_anybody_can_make(self):
 		"""The collision guard, asserted rather than assumed: a document type is

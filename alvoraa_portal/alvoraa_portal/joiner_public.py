@@ -249,7 +249,7 @@ def _document_types():
 # Slice 189: HR attaches these to the row. They are HR's, not the joiner's: they never count toward the joiner's
 # 12 files or their byte total, never make an empty send look like it carried a document, and are never
 # listed on the joiner's own page. `joiner_joined` and `joiner_to_employee` ask for all of them.
-HR_FILE_TYPES = ("CV", "Offer letter", "Other interview documents")
+HR_FILE_TYPES = ("Joiner CV", "Joiner offer letter", "Joiner interview documents")
 
 
 def _all_files(submission):

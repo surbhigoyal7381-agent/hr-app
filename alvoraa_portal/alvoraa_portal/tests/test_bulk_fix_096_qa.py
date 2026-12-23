@@ -606,5 +606,6 @@ class TestWhatConfirmStillAsks(b.BulkCase):
 		for reason in ("Forgot to Punch In", "Forgot to Punch Out", "Other"):
 			e, _ = self.staff("Rs" + reason.split()[-1])
 			self.absent_run(e)
-			name = self.file(e, self.first, self.first, reason=reason, text="He was in")["name"]
+			with self.predated():
+				name = self.file(e, self.first, self.first, reason=reason, text="He was in")["name"]
 			self.assertEqual(frappe.db.get_value(REQUEST, name, "alvoraa_needs_confirm"), 1, reason)

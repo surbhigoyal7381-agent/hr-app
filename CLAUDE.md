@@ -159,6 +159,10 @@ explanation, and every commit message.
 - Do not hide bad news in the middle of a paragraph. Put it first, in bold.
 - Do not explain how clever the fix was. Explain what it does.
 
+**Explain every outcome through one worked example** (rule given 23 Dec 2026): one made-up
+person doing one real thing, in numbered plain steps, before and after, with a small table of who
+is affected. The full shape is `.claude/context/explain-the-outcome.md`, binding on every agent.
+
 **A good test before sending:** could a smart person who does not work on this
 codebase follow it? If not, rewrite it.
 
@@ -190,6 +194,8 @@ Shared context they all read, in `.claude/context/`:
 
 - `verify-before-you-say-it.md` — §0 above in full: the seven habits, the real failures
   behind each one, and the read-back questions before any report goes out
+- `explain-the-outcome.md` — §6 in practice: every outcome explained through one made-up
+  person doing one real thing, before and after, with a who-is-affected table
 - `change-process.md` — §2 above, expanded so every agent applies it the same way
 - `frappe-conventions.md` — §1, §3, §4 and §5 above, expanded
 - `product-context.md` — who we serve, build status, competitive frame

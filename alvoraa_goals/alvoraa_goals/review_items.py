@@ -365,6 +365,15 @@ def _items_for_review(ext, ap, start, end):
     if kra_scoring.is_by_kra(ap.appraisal_cycle):
         # ALV-719 R5-1: a By KRA review holds this cycle's objectives only (R7). R16 stops a double count between
         # overlapping old-model reviews; here the score is per area, so there is none to stop.
+        # ALV-748 (M1): a measure counts through its objective, whatever cycle it is filed under, exactly as the
+        # live score reads it (kra_scoring.load_live). Otherwise the score moves when the review first opens.
+        kpis = frappe.get_all(
+            "KPI",
+            filters={"employee": ap.employee, "individual_goal": ["in", [g.name for g in goals] or [""]],
+                     "status": ["!=", "Cancelled"]},
+            fields=_KPI_FIELDS,
+            order_by="creation asc",
+        )
         return goals, kpis
 
     held_goals, held_kpis = _held_by_other_open_reviews(ap.employee, ext.name)

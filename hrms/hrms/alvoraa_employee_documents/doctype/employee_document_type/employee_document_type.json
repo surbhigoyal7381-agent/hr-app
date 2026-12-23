@@ -131,7 +131,7 @@
    "fieldname": "keep_months",
    "fieldtype": "Int",
    "label": "Keep the file for (months)",
-   "description": "Counsel, 20 Dec 2026. Blank means the daily clean-up never deletes this type's files (the default: deletion is OFF). Only a System Manager can change this, and only on the three types the joiner hand-over makes (CV, Offer letter, Other interview documents).",
+   "description": "Counsel, 20 Dec 2026. Blank means the daily clean-up never deletes this type's files (the default: deletion is OFF). Only a System Manager can change this, and only on the three types the joiner hand-over makes (Joiner CV, Joiner offer letter, Joiner interview documents).",
    "permlevel": 1
   },
   {

@@ -534,7 +534,10 @@ def _minutes(value):
 
 def _clock(value):
 	text = str(value or "")
-	return text[:5] if ":" in text else text
+	if ":" not in text:
+		return text
+	hours, minutes = text.split(":")[:2]
+	return "%02d:%02d" % (int(hours), int(minutes))
 
 
 def _aside_sentences(change):

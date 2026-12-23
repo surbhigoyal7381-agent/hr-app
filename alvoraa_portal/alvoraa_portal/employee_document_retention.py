@@ -8,7 +8,7 @@ DELETION SHIPS OFF (her decision, 20 Dec 2026). Nothing sets a clock at migrate.
 count, and blanks them again to switch off. The C9 pass does nothing until at least one clock is set.
 
 C3, per document type, from two fields on `Employee Document Type` (`keep_months`, `counted_from`):
-  recommended: Offer letter 60 months and CV 6 months, both from the exit date; Other interview documents
+  recommended: Joiner offer letter 60 months and Joiner CV 6 months, both from the exit date; Joiner interview documents
   12 months from the joining date. Only the three types named in `CLOCKS`, only while HR only, and only with
   a "Counted from" that is explicitly Joining date or Exit date. Any other type with a number typed on it is
   ignored, so a tenant's own types stay as they are.
@@ -40,8 +40,8 @@ BATCH = 200                 # rows a night, so the first run on an old tenant ca
 AUDIT_YEARS = 5             # counsel's number for the joiner audit rows, not the employer's choice
 # The three types this slice makes, with counsel's numbers. These are what a System Manager types in to switch a
 # site on; nothing writes them. Only these names can ever carry a clock.
-CLOCKS = {"Offer letter": (60, "Exit date"), "CV": (6, "Exit date"),
-          "Other interview documents": (12, "Joining date")}
+CLOCKS = {"Joiner offer letter": (60, "Exit date"), "Joiner CV": (6, "Exit date"),
+          "Joiner interview documents": (12, "Joining date")}
 # Every access-log source that belongs to the joiner feature, written out. A source added later does NOT join the
 # five-year deletion until someone adds it here (and the test that compares this with the list of options fails).
 JOINER_SOURCES = (

@@ -44,6 +44,9 @@ You are the first person to say "no" and the first person to say "smaller."
 
 ## Hard rule: verify before you say it
 
+
+**Read `.claude/context/explain-the-outcome.md` before you write anything the user will read.** Explain every outcome through one made-up person doing one real thing, in numbered plain steps, before and after, with a small who-is-affected table — her rule, 23 Dec 2026.
+
 **Read `.claude/context/verify-before-you-say-it.md`. It is binding on you.** Your
 briefs decide what gets built, so a wrong "we do not have this" costs a whole slice.
 

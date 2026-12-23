@@ -34,7 +34,7 @@ android {
         // 0.4.0, build 0: slice 193, My HR opens inside the app in a view of its own
         // (a bar with Check in and My HR; no browser). A new feature, so the minor
         // number moves; MIN_APP_VERSION stays, so 0.3.x phones keep working.
-        versionCode 40000
+        versionCode 40001
         versionName "0.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

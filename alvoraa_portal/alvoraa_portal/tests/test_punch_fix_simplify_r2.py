@@ -70,8 +70,8 @@ class Round2(base.PunchFixCase):
 		self.as_user(self.emp_user, lambda: ac.withdraw(first))
 		# SEC-1: the employee still cannot set a scan aside on the new request
 		self.refused(lambda: self.send_as_employee(["14:00", "17:00"], set_aside=[names[1]]), "cannot set a punch aside")
-		# SEC-7: a time outside the shift (09:00-18:00) is refused on the new request
-		self.refused(lambda: self.send_as_employee(["13:30", "21:30"]))
+		# SEC-7: a time outside the shift's punch window (05:00-22:00) is refused on the new request
+		self.refused(lambda: self.send_as_employee(["13:30", "22:30"]))
 		# R1-style: still creates fine inside the shift (control; this is the resend)
 		second = self.send_as_employee(["14:00", "17:00"])["name"]
 		self.assertTrue(second)

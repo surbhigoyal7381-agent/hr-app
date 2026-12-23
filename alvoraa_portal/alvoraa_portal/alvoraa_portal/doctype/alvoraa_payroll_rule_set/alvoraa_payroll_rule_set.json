@@ -8,6 +8,7 @@
  "field_order": [
   "company",
   "enabled",
+  "show_pay_losses_as_lines",
   "column_break_head",
   "grade_field",
   "double_deduction_field",
@@ -21,6 +22,7 @@
   "count_shift_hours_only",
   "late_quarter_after_minutes",
   "break_allowance_minutes",
+  "longest_break_minutes",
   "column_break_basics",
   "special_day_multiplier",
   "special_day_holiday_list",
@@ -65,6 +67,13 @@
    "fieldname": "enabled",
    "fieldtype": "Check",
    "label": "Enabled"
+  },
+  {
+   "default": "0",
+   "description": "On: a salary slip for a whole month shows Basic in full and each pay loss (absence, short hours, held days and so on) as its own deduction line. Off: Basic is prorated by paid days, with no such lines.",
+   "fieldname": "show_pay_losses_as_lines",
+   "fieldtype": "Check",
+   "label": "Show pay losses as lines on the salary slip"
   },
   {
    "fieldname": "column_break_head",
@@ -127,6 +136,13 @@
    "fieldname": "break_allowance_minutes",
    "fieldtype": "Int",
    "label": "Break Allowance (Minutes)"
+  },
+  {
+   "default": "180",
+   "description": "A gap between two punches longer than this is not counted as a break. Other breaks are still counted. Standard is 180. Raise it if a real break can be longer. Must be more than the break allowance.",
+   "fieldname": "longest_break_minutes",
+   "fieldtype": "Int",
+   "label": "Longest Break (Minutes)"
   },
   {
    "fieldname": "column_break_basics",
@@ -315,7 +331,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-29 12:00:00.000000",
+ "modified": "2026-12-23 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Payroll Rule Set",

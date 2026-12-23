@@ -661,7 +661,10 @@
   <!-- ============================== the bar (slice 193) ============================== -->
   <!-- Two tabs, one writer. The My HR view is drawn by Android above the strip and this bar. -->
   <footer class="app-foot" id="app-foot" hidden>
-    <p class="app-strip" id="app-strip" hidden></p>
+    <p class="app-strip" id="app-strip" hidden>
+      <span class="strip-text" id="app-strip-text"></span>
+      <button type="button" class="strip-close" id="app-strip-close" data-action="strip-close" hidden></button>
+    </p>
     <nav class="app-bar" id="app-bar" aria-label="Main">
       <button type="button" class="bar-tab" id="bar-checkin" data-action="bar-checkin">
         <span data-icon="login"></span><span class="bar-label" id="bar-checkin-label"></span>

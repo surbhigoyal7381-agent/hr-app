@@ -10,6 +10,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 import frappe
 from frappe import _
 from frappe.utils import flt
+from pypika import Case
 from pypika.functions import Sum
 
 import hrms.alvoraa_hr_core.access as access
@@ -73,6 +74,17 @@ def _log_failure(name):
 		pass
 
 
+def _lines_taken_off(doc):
+	"""ALV-752: a slip that shows Basic for the whole month has the losses as deduction lines, so
+	its gross is larger than the pay earned by exactly those lines. The limit is measured against
+	pay earned, as it always was, so the engine's deduction lines are taken back out of gross
+	here. Zero on a slip with no such lines."""
+	from alvoraa_portal.payroll_slip import _engine_line_rows
+
+	deductions = {id(r) for r in doc.get("deductions") or []}
+	return sum(flt(r.amount) for r in _engine_line_rows(doc) if id(r) in deductions)
+
+
 def slip_onload(doc, method=None):
 	"""Salary Slip onload. HR roles only, decided here on the server. Never raises."""
 	try:
@@ -82,7 +94,7 @@ def slip_onload(doc, method=None):
 		for row in doc.get("deductions") or []:
 			if row.salary_component in parts:
 				parts[row.salary_component] += flt(row.amount)
-		found = result(doc.gross_pay, parts, limit_of(doc.company))
+		found = result(flt(doc.gross_pay) - _lines_taken_off(doc), parts, limit_of(doc.company))
 		if found:
 			doc.set_onload("alvoraa_recovery", found)
 	except Exception:
@@ -115,20 +127,38 @@ def entry_onload(doc, method=None):
 			"Salary Slip", fields=["name"], filters=filters, ignore_permissions=False
 		)
 		row = frappe.qb.DocType("Salary Detail")
-		sums = dict(
-			frappe.qb.from_(row)
-			.select(row.parent, Sum(row.amount))
+		# ALV-752: the engine's deduction lines are not recovery and not pay earned (see
+		# _lines_taken_off). Read in the same grouped query, as a second column, so the slip
+		# tables are still asked twice in all.
+		from alvoraa_portal.payroll_slip import ENGINE_REF, LINE_NAMES
+
+		line = frappe.qb.DocType("Additional Salary")
+		sums = {
+			parent: (flt(recovery), flt(lines))
+			for parent, recovery, lines in frappe.qb.from_(row)
+			.left_join(line)
+			.on(row.additional_salary == line.name)
+			.select(
+				row.parent,
+				Sum(Case().when(row.salary_component.isin(NAMES), row.amount).else_(0)),
+				Sum(
+					Case()
+					.when(row.salary_component.isin(LINE_NAMES) & (line.ref_doctype == ENGINE_REF), row.amount)
+					.else_(0)
+				),
+			)
 			.where(
 				(row.parent.isin(readable))
 				& (row.parenttype == "Salary Slip")
 				& (row.parentfield == "deductions")
-				& (row.salary_component.isin(NAMES))
 			)
 			.groupby(row.parent)
 			.run()
-		)
+		}
 		for s in slips:
-			s.total = sums.get(s.name, 0)
+			recovery, lines = sums.get(s.name, (0, 0))
+			s.total = recovery
+			s.gross_pay = flt(s.gross_pay) - lines
 		over = sorted(
 			(
 				s

@@ -290,6 +290,7 @@
             <div>
               <div class="pf-h">Performance Administration</div>
               <div class="pf-sub">Run the whole review cycle from here — no desk required.</div>
+              <div class="pf-sub" id="pf-hr-scope" role="status"></div>
             </div>
             <div style="display:flex;gap:8px;align-items:center">
               <select class="gp-input pf-cycle-select" id="pf-hr-cycle" onchange="pfLoadHrCycle()"></select>
@@ -297,8 +298,8 @@
             </div>
           </div>
           <div class="pf-hr-actions">
-            <button class="btn btn-primary btn-sm" onclick="pfOpenNewCycleDialog()">+ New Cycle</button>
-            <button class="btn btn-outline btn-sm" onclick="pfExportCycleCsv()">Export CSV</button>
+            <button class="btn btn-primary btn-sm" id="pf-hr-new" onclick="pfOpenNewCycleDialog()">+ New Cycle</button>
+            <button class="btn btn-outline btn-sm" id="pf-hr-export" onclick="pfExportCycleCsv()">Export CSV</button>
           </div>
           <div id="pf-hr-start"></div>
           <div id="pf-hr-ready"></div>

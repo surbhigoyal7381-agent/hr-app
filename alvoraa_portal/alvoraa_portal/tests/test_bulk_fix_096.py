@@ -70,6 +70,13 @@ class BulkCase(HeldTeamCase):
 		finally:
 			frappe.set_user("Administrator")
 
+	def predated(self):
+		"""ALV-770: a no-time request on a no-scan day is now refused at filing for everyone but the stamped manager
+		door. A test that is about something else (the Confirm mark, the monthly figure) files its request as one
+		that predates that rule: only the filing refusal is switched off."""
+		real = punch_fix.refuse_no_time_on_no_punch_day
+		return patch.object(punch_fix, "refuse_no_time_on_no_punch_day", lambda d, at: None if at == "filing" else real(d, at))
+
 	def count(self, employee=None):
 		return frappe.db.count(REQUEST, {"employee": employee} if employee else {})
 
@@ -145,10 +152,10 @@ class TestRangeRules(BulkCase):
 		for reason in held_day.RANGE_REASONS:       # control: all six are taken
 			e, _ = self.staff("Why" + reason.split()[0])
 			self.file(e, reason=reason)
-		# regression: one day with Other from the single-day form is accepted exactly as today
+		# ALV-770: one day with Other and no time on a day with no scan is no longer taken, even from the manager door
 		e1, _ = self.staff("Why1")
-		self.file(e1, self.first, self.first, reason="Other", text="Visitor from head office")
-		self.assertEqual(self.count(e1), 1)
+		self.refused(lambda: self.file(e1, self.first, self.first, reason="Other", text="Visitor from head office"), "no punches")
+		self.assertEqual(self.count(e1), 0)
 
 	def test_a_day_on_a_final_salary_slip_refuses_the_run_but_not_a_single_day(self):
 		emp, _ = self.staff("Paid")
@@ -540,10 +547,12 @@ class TestNoConfirmForAManagersStatusFix(BulkCase):
 		self.assertEqual(self.needs(self.file(emp)["name"]), 0)
 		# one day with "Other" from the single-day form: still marked (the reason is not one of the six)
 		e2, _ = self.staff("Nc2")
-		self.assertEqual(self.needs(self.file(e2, self.first, self.first, reason="Other")["name"]), 1)
+		with self.predated():
+			self.assertEqual(self.needs(self.file(e2, self.first, self.first, reason="Other")["name"]), 1)
 		# a half day: still marked  (fails first if the half_day term is dropped)
 		e3, _ = self.staff("Nc3")
-		half = self.file(e3, self.first, self.first, reason=FIX, half_day=1, half_day_date=str(self.first))
+		with self.predated():
+			half = self.file(e3, self.first, self.first, reason=FIX, half_day=1, half_day_date=str(self.first))
 		self.assertEqual(self.needs(half["name"]), 1)
 
 	def test_an_hr_login_and_a_manager_who_is_also_hr_still_mark_it(self):
@@ -551,9 +560,10 @@ class TestNoConfirmForAManagersStatusFix(BulkCase):
 		self.absent_run(emp)
 		frappe.set_user(self.hr)
 		try:
-			doc = frappe.get_doc({"doctype": REQUEST, "employee": emp, "from_date": self.first, "to_date": self.last,
-			                      "reason": FIX, "explanation": "HR filed this", "alvoraa_needs_confirm": 0,
-			                      "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
+			with self.predated():
+				doc = frappe.get_doc({"doctype": REQUEST, "employee": emp, "from_date": self.first, "to_date": self.last,
+				                      "reason": FIX, "explanation": "HR filed this", "alvoraa_needs_confirm": 0,
+				                      "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(self.needs(doc.name), 1)       # AC-75 and AC-76: HR-filed, and a client's 0 is ignored
@@ -570,9 +580,10 @@ class TestNoConfirmForAManagersStatusFix(BulkCase):
 		self.absent_run(emp)
 		frappe.set_user(self.boss_email)
 		try:
-			doc = frappe.get_doc({"doctype": REQUEST, "employee": emp, "from_date": self.first, "to_date": self.last,
-			                      "reason": FIX, "explanation": "Straight to the document",
-			                      "alvoraa_review_status": "Waiting"}).insert()
+			with self.predated():
+				doc = frappe.get_doc({"doctype": REQUEST, "employee": emp, "from_date": self.first, "to_date": self.last,
+				                      "reason": FIX, "explanation": "Straight to the document",
+				                      "alvoraa_review_status": "Waiting"}).insert()
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(self.needs(doc.name), 1)
@@ -644,7 +655,8 @@ class TestWhatTheEmployeeSees(BulkCase):
 	def test_the_employees_own_request_and_an_hr_request_get_no_block(self):
 		frappe.set_user(self.login)
 		try:
-			own = ac.raise_correction(str(self.first), str(self.first), FIX, "My own words")
+			# ALV-770: a no-time "Marked Absent by Mistake" on a no-punch day is now refused to the employee, so this uses On Duty
+			own = ac.raise_correction(str(self.first), str(self.first), "On Duty", "My own words")
 		finally:
 			frappe.set_user("Administrator")
 		self.assertNotIn("filed_for_me", [r for r in self.as_emp(ac.my_requests) if r["name"] == own["name"]][0])
@@ -733,9 +745,10 @@ class TestAskHr(BulkCase):
 		self.refused(lambda: self.ask(text="x" * 501), "500 characters")
 		own = self.as_emp_own()
 		self.refused(lambda: self.ask(name=own), "cannot send HR a message")
-		hr_filed = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": add_days(self.first, -30),
-		                           "to_date": add_days(self.first, -30), "reason": FIX, "explanation": "HR filed",
-		                           "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True).name
+		with self.predated():
+			hr_filed = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": add_days(self.first, -30),
+			                           "to_date": add_days(self.first, -30), "reason": FIX, "explanation": "HR filed",
+			                           "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True).name
 		self.refused(lambda: self.ask(name=hr_filed), "cannot send HR a message")
 		frappe.db.set_value(REQUEST, self.req, "alvoraa_review_status", "Declined")
 		self.refused(lambda: self.ask(), "closed")
@@ -744,7 +757,8 @@ class TestAskHr(BulkCase):
 	def as_emp_own(self):
 		frappe.set_user(self.login)
 		try:
-			return ac.raise_correction(str(add_days(self.first, -20)), str(add_days(self.first, -20)), FIX, "mine")["name"]
+			with self.predated():
+				return ac.raise_correction(str(add_days(self.first, -20)), str(add_days(self.first, -20)), FIX, "mine")["name"]
 		finally:
 			frappe.set_user("Administrator")
 
@@ -819,8 +833,9 @@ class TestHrCount(BulkCase):
 		self.assertEqual(self.count(), base + 2)
 		# HR-filed, and an employee's own request, do not count
 		frappe.set_user(self.hr)
-		frappe.get_doc({"doctype": REQUEST, "employee": a, "from_date": add_days(self.first, -2), "to_date": add_days(self.first, -2),
-		                "reason": FIX, "explanation": "HR", "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
+		with self.predated():
+			frappe.get_doc({"doctype": REQUEST, "employee": a, "from_date": add_days(self.first, -2), "to_date": add_days(self.first, -2),
+			                "reason": FIX, "explanation": "HR", "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
 		frappe.set_user("Administrator")
 		self.assertEqual(self.count(), base + 2)
 		# another month does not count

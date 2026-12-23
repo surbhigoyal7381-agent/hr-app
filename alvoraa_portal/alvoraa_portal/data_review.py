@@ -416,13 +416,17 @@ def company_findings(company, minimum, as_of, rules=DAY_RULES + DAILY_RULES, bra
 	return out
 
 
-def _doubtful_days(company, minimum, as_of, also_days=(), holidays=frozenset()):
+def _doubtful_days(company, minimum, as_of, also_days=(), holidays=frozenset(), start=None, only_branches=None):
 	"""D5 for every named branch and day in the window. Three queries for the company,
 	and a fourth only when a record older than the window is still Open.
 
 	Employees with no branch are not checked (decision D-12).
+
+	`start` (slice 194) is the first day to look at. Left out it is WINDOW_DAYS back, as before; the
+	Absent without leave tile asks from the start of last month, which can be 62 days back.
+	`only_branches` (slice 194) limits the look to those branches; left out, every branch.
 	"""
-	start, end = add_days(as_of, -WINDOW_DAYS), add_days(as_of, -1)
+	start, end = start or add_days(as_of, -WINDOW_DAYS), add_days(as_of, -1)
 	params = {"company": company, "start": start, "end": end, "minimum": minimum,
 	          "end_next": add_days(end, 1)}
 	days = frappe.db.sql("""
@@ -431,10 +435,12 @@ def _doubtful_days(company, minimum, as_of, also_days=(), holidays=frozenset()):
 		from `tabAttendance` a
 		where a.docstatus = 1 and a.company = %(company)s
 		  and a.alvoraa_branch is not null and a.alvoraa_branch != ''
+		  {only}
 		  and a.attendance_date between %(start)s and %(end)s
 		group by a.alvoraa_branch, a.attendance_date
 		having expected >= %(minimum)s and absent * 100 >= expected * {absent_pct}
-	""".format(absent_pct=ABSENT_PCT), params, as_dict=True)
+	""".format(absent_pct=ABSENT_PCT, only="and a.alvoraa_branch in %(only_branches)s" if only_branches else ""),
+		{**params, "only_branches": sorted(only_branches or ())}, as_dict=True)
 
 	older = sorted({(b, getdate(d)) for b, d in also_days if b and getdate(d) < getdate(start)})
 	if older:

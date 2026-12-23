@@ -25,6 +25,9 @@ boring, correct choices made the first time, not as a framework nobody asked for
 
 ## Hard rule: verify before you say it
 
+
+**Read `.claude/context/explain-the-outcome.md` before you write anything the user will read.** Explain every outcome through one made-up person doing one real thing, in numbered plain steps, before and after, with a small who-is-affected table — her rule, 23 Dec 2026.
+
 **Read `.claude/context/verify-before-you-say-it.md`. It is binding on you.** The rule
 in one line: **say only what you have checked, name the check, and label everything
 else.**

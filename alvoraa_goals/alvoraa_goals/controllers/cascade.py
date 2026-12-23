@@ -12,15 +12,29 @@ def validate_goal_cascade(doc, method=None):
 
 def get_cascade_tree(cascade_name):
     cascade = frappe.get_doc("Goal Cascade", cascade_name)
-    goals = frappe.get_all(
+    # ALV-748 (R2-A): the caller's own goal rules decide which goals come back, and the numbers of people outside
+    # their line or HR scope are blanked, as in the performance tree. run_alignment_check reads its own totals.
+    goals = frappe.get_list(
         "Individual Goal",
         filters={"goal_cascade": cascade_name, "docstatus": ["!=", 2]},
         fields=["name", "employee", "employee_name", "goal_name", "target_value",
                 "actual_progress", "progress_pct", "status", "trajectory",
                 "parent_goal", "unit", "start_date", "end_date"],
-        ignore_permissions=True,
+        limit=0,
     )
-    roots = [g for g in goals if not g.parent_goal]
+    from alvoraa_goals.permissions import HIDDEN_GOAL_FIELDS, employees_with_numbers, employees_with_target
+
+    numbers_ok = employees_with_numbers()
+    target_ok = employees_with_target()
+    for g in goals:
+        g["numbers_hidden"] = int(g.employee not in numbers_ok)
+        if g["numbers_hidden"]:
+            target = g.target_value
+            g.update({f: None for f in HIDDEN_GOAL_FIELDS})
+            if g.employee in target_ok:
+                g["target_value"] = target
+    listed = {g.name for g in goals}
+    roots = [g for g in goals if not g.parent_goal or g.parent_goal not in listed]
     children_map = {}
     for g in goals:
         if g.parent_goal:

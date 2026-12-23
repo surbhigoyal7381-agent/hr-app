@@ -200,6 +200,8 @@ doc_events = {
             # validate at submit replaced. The checks below then see the figures HR saw.
             "alvoraa_portal.payroll_slip.restore_draft_pay_before_submit",
             "alvoraa_portal.payroll_slip.check_grooming_before_submit",
+            # ALV-752: Basic shown whole is submitted only with every deduction line beside it.
+            "alvoraa_portal.payroll_slip.check_attendance_lines_before_submit",
             # Slice 087 (V5): not while an HR-filed or cut change in the period is unconfirmed.
             "alvoraa_portal.punch_fix.refuse_slip_while_unconfirmed",
             # Slice 095 (R-SYNC): the slip's advance and loan lines equal the report's.
@@ -585,6 +587,8 @@ doc_events = {
             "alvoraa_portal.held_day.guard_company_settings",
             # ALV-592 (SEC-6, same rule): who may stop showing salary slips.
             "alvoraa_portal.payslip_sharing.guard_company_settings",
+            # Slice 194 (SEC-6): who may switch the Absence Follow-up list on.
+            "alvoraa_portal.absent_without_leave.guard_company_settings",
             # Slice 095 (SEC-11): only a System Manager changes the advance and loan policy.
             "alvoraa_portal.advance_loans.guard_company_settings",
             # Goal check-ins: only an HR Manager of this company or a System Manager changes the rhythm.
@@ -1031,6 +1035,8 @@ after_migrate = [
     # ALV-592: whether a company shows salary slips to its own employees. Both
     # lists, for the same reason as the two above.
     "alvoraa_portal.payslip_sharing.after_migrate",
+    # Slice 194: the Absence Follow-up tick on Company. Both lists, as above.
+    "alvoraa_portal.absent_without_leave.after_migrate",
     # Slice 088: the link from a changed day to the printed page the employee signed,
     # for the staff who have no app. AFTER punch_fix, because it is inserted after that
     # module's `alvoraa_replaces` field, and a Custom Field with an `insert_after` naming
@@ -1079,9 +1085,11 @@ after_migrate = [
     # Slice 095: Loan Approver (WITH Desk access, the one role here that keeps it), the
     # advance and loan fields, two salary components, and the Employee Advance rights.
     "alvoraa_portal.advance_loans.after_migrate",
+    # ALV-752: the eight Salary Components the slip's attendance deduction lines use. Both lists.
+    "alvoraa_portal.payroll_slip.make_line_components",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
-    # Slice 189: CV, Offer letter and Other interview documents, marked HR only. Both lists.
+    # Slice 189 / ALV-766: Joiner CV, Joiner offer letter and Joiner interview documents, marked HR only. Both lists.
     "alvoraa_portal.joiner_joined.make_the_hr_only_types",
     # Slice 189: only a System Manager sets the retention clocks, also on a site whose own permission rows hide the JSON's.
     "alvoraa_portal.employee_document_retention.let_system_managers_set_the_clocks",
@@ -1169,6 +1177,8 @@ after_install = [
     # ALV-592: whether a company shows salary slips to its own employees. Both
     # lists, for the same reason as the two above.
     "alvoraa_portal.payslip_sharing.after_migrate",
+    # Slice 194: the Absence Follow-up tick on Company. Both lists, as above.
+    "alvoraa_portal.absent_without_leave.after_migrate",
     # Slice 088: the link from a changed day to the printed page the employee signed,
     # for the staff who have no app. AFTER punch_fix, because it is inserted after that
     # module's `alvoraa_replaces` field, and a Custom Field with an `insert_after` naming
@@ -1210,9 +1220,11 @@ after_install = [
     "alvoraa_portal.people_trends.make_role",
     # Slice 095: same as after_migrate - a fresh install never runs a migrate.
     "alvoraa_portal.advance_loans.after_migrate",
+    # ALV-752: the eight Salary Components the slip's attendance deduction lines use. Both lists.
+    "alvoraa_portal.payroll_slip.make_line_components",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
-    # Slice 189: CV, Offer letter and Other interview documents, marked HR only. Both lists.
+    # Slice 189 / ALV-766: Joiner CV, Joiner offer letter and Joiner interview documents, marked HR only. Both lists.
     "alvoraa_portal.joiner_joined.make_the_hr_only_types",
     # Slice 189: only a System Manager sets the retention clocks, also on a site whose own permission rows hide the JSON's.
     "alvoraa_portal.employee_document_retention.let_system_managers_set_the_clocks",

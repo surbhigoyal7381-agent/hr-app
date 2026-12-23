@@ -44,6 +44,16 @@ from dataclasses import dataclass, field
 from alvoraa_portal.payroll_rules import QUARTERS_PER_DAY, leave_credits_for_month
 
 
+# ALV-752: what each month's group of days adds up, by position: [credits, 11 AM quarters,
+# overtime quarters, doubled days] as before, then the quarters lost, and the days absent,
+# held and on leave, and what the 11 AM quarter cost in days.
+G_QLOSS, G_ABSENT, G_HELD, G_LEAVE, G_LATE = 4, 5, 6, 7, 8
+
+
+def _new_group():
+	return [0.0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+
 def days_in_month(day):
 	"""How many days the calendar month of `day` has (30 for Nov, 31 for Dec)."""
 	return calendar.monthrange(day.year, day.month)[1]
@@ -70,6 +80,25 @@ class MonthSummary:
 	# it again.
 	late_window_quarters: int = 0
 	late_window_deduction: float = 0.0
+	# ALV-752: the part of total_quarters the special-day doubling added, and its rupee
+	# value. The same kind of split-out as the 11 AM pair: already inside total_quarters,
+	# so Basic carries it and Net must not subtract it again. The rupees are what Basic
+	# actually lost to the doubling, which on an absent day is not always quarters / 4.
+	double_quarters: int = 0
+	double_deduction: float = 0.0
+	# ALV-752 (option B): where the rest of the pay shortfall went, in rupees, so a slip can
+	# show Basic for the whole month and take each loss off as its own line. Every one is
+	# already inside Basic earned (they are what it lost); Net must not subtract them again.
+	# With the two above they add up to: Basic for the month - Basic earned
+	# + leave_credit_earning. `short_hours_deduction` is the quarters lost on a day that are
+	# neither the 11 AM quarter nor the doubled part.
+	absence_deduction: float = 0.0
+	short_hours_deduction: float = 0.0
+	held_deduction: float = 0.0
+	unpaid_leave_deduction: float = 0.0
+	not_on_payroll_deduction: float = 0.0
+	# Leave credits worth more than the leave days taken: pay that Basic does not carry.
+	leave_credit_earning: float = 0.0
 	# Slice 091: quarters EARNED by staying late, and their money. Separate from
 	# total_quarters (lost), and added to Gross once, as its own line.
 	overtime_quarters: int = 0
@@ -170,34 +199,44 @@ def summarise_month(
 		divisor = days_in_month(day) if day else month_days
 		if day:
 			months.add((day.year, day.month))
-		group = by_divisor.setdefault(divisor, [0.0, 0, 0])
+		group = by_divisor.setdefault(divisor, _new_group())
 		m.total_quarters += v.total_quarters
 		if not v.held:
 			# A held day is neither paid nor deducted, so it charges nothing.
 			m.late_window_quarters += v.extra_quarters
 			group[1] += v.extra_quarters
+			group[G_LATE] += v.late_days
+			m.double_quarters += v.doubled_quarters
+			group[3] += v.doubled_days
 		m.day_credits += v.day_credit
 		group[0] += v.day_credit
+		group[G_QLOSS] += v.quarters_cost_days
 		m.overtime_quarters += v.overtime_quarters
 		group[2] += v.overtime_quarters
 		if v.half_leave:
 			m.days_on_leave += 0.5
+			group[G_LEAVE] += 0.5
 			if v.held:
 				m.days_held += 0.5
+				group[G_HELD] += 0.5
 			elif v.absent:
 				m.days_absent += 0.5
+				group[G_ABSENT] += 0.5
 			else:
 				m.days_worked += 0.5
 				m.reds += v.reds
 			continue
 		if v.held:
 			m.days_held += 1
+			group[G_HELD] += 1
 			continue
 		if v.on_leave:
 			m.days_on_leave += 1
+			group[G_LEAVE] += 1
 			continue
 		if v.absent:
 			m.days_absent += 1
+			group[G_ABSENT] += 1
 			continue
 		m.days_worked += 1
 		m.reds += v.reds
@@ -287,17 +326,36 @@ def summarise_month(
 	# month the period ends in. A whole single month gives the same figures as
 	# before: one group, one divisor, the same sums in the same order.
 	pay_divisor = days_in_month(pay_date) if pay_date else month_days
-	by_divisor.setdefault(pay_divisor, [0.0, 0, 0])
+	by_divisor.setdefault(pay_divisor, _new_group())
 	leave_paid = 0.0 if m.credit_table else m.leave_credits_earned
-	for divisor, (credits, late_quarters, overtime_quarters) in by_divisor.items():
+	leave_money = 0.0
+	for divisor, group in by_divisor.items():
+		credits, overtime_quarters, doubled_days = group[0], group[2], group[3]
 		rate = (float(basic) / divisor) if divisor else 0.0
-		paid = credits + (leave_paid if divisor == pay_divisor else 0.0)
+		leave_credit = leave_paid if divisor == pay_divisor else 0.0
+		paid = credits + leave_credit
 		m.earning_basic += paid * rate
-		# Same conversion as DayVerdict.day_credit: a quarter is 1/4 of a day.
-		m.late_window_deduction += late_quarters / QUARTERS_PER_DAY * rate
+		# What the 11 AM quarter cost in pay (DayVerdict.late_days): a quarter on a worked day, nothing
+		# on an absent day that was already losing more than its own four.
+		m.late_window_deduction += group[G_LATE] * rate
+		# In paid days, from the day's own credit rule: on an absent day only the quarters
+		# above its own four cost money (DayVerdict.doubled_days).
+		m.double_deduction += doubled_days * rate
+		# ALV-752: the rest of the shortfall. Quarters lost that are not the 11 AM quarter and
+		# not the doubled part are plain short hours. Leave days are paid by the month's credits,
+		# so what is left of them (days on leave less the credits) is unpaid, or surplus pay.
+		m.absence_deduction += group[G_ABSENT] * rate
+		m.held_deduction += group[G_HELD] * rate
+		m.short_hours_deduction += (group[G_QLOSS] - group[G_LATE] - doubled_days) * rate
+		leave_money += (group[G_LEAVE] - leave_credit) * rate
 		m.overtime_earning += overtime_quarters / QUARTERS_PER_DAY * rate
 	# The report's "Daily rate" is the pay month's rate.
 	m.daily_rate = (float(basic) / pay_divisor) if pay_divisor else 0.0
+	m.unpaid_leave_deduction = max(0.0, leave_money)
+	m.leave_credit_earning = max(0.0, -leave_money)
+	# Days of the period with no attendance record are not paid (seven-day week). For a joiner
+	# or leaver they are the days outside their employment.
+	m.not_on_payroll_deduction = max(0, month_days - m.days_with_record) * m.daily_rate
 	if pay_date:
 		months.add((pay_date.year, pay_date.month))
 	if len(months) > 1:

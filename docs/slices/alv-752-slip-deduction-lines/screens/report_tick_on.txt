@@ -1,0 +1,13 @@
+absence_deduction            3100.0
+short_hours_deduction        2066.67
+late_window_deduction        516.67
+double_deduction             1550.0
+held_deduction               2066.67
+unpaid_leave_deduction       0.0
+not_on_payroll_deduction     0.0
+leave_credit_earning         3100.0
+basic                        24800.0
+basic_shown                  31000.0
+net                          24800.0
+
+labels: late_window_deduction=11 AM deduction, double_deduction=Double deduction, basic=Basic earned, absence_deduction=Absence, short_hours_deduction=Short hours deduction, held_deduction=Held days (not paid yet), unpaid_leave_deduction=Unpaid leave, not_on_payroll_deduction=Days not on payroll, leave_credit_earning=Leave credit pay, basic_shown=Basic shown, net=Net

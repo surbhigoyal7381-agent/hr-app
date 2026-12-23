@@ -200,7 +200,7 @@ def marks_today(employee, employee_row, shift, checkin_rows, date_):
 		counted_from = anchor
 	times = collapse_duplicate_punches(
 		[t for t in (_mins(r["time"], day) for r in checkin_rows) if t is not None])
-	over = _break_over(break_gaps(times), counted_from,
+	over = _break_over(break_gaps(times, rules["longest_break_minutes"]), counted_from,
 	                   end if shift_only else 24 * 60, rules["break_allowance_minutes"])
 	out["ladder"] = _ladder(rule_set, start, end, counted_from,
 	                        (out["red"] or {}).get("in_late_window"), late, over, shift_only,

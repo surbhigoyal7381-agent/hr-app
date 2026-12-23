@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Shotoff QA752</title>
+	<meta name="generator" content="frappe">
+	<link type="text/css" rel="stylesheet" href="/assets/frappe/dist/css/print.bundle.GRESLQE2.css">
+	<script type="text/javascript" src="/assets/frappe/dist/js/print.bundle.27VKHZQE.js"></script>
+	
+		<style>
+		@media screen {
+	.print-format-gutter {
+		background-color: #d1d8dd;
+		padding: 30px 0px;
+	}
+	.print-format {
+		background-color: white;
+		border-radius: 8px;
+		max-width: 8.3in;
+		min-height: 11.69in;
+		padding: 0.75in;
+		margin: auto;
+		color: var(--gray-900);
+	}
+
+	.print-format.landscape {
+		max-width: 11.69in;
+		padding: 0.2in;
+	}
+
+	.page-break {
+		/* padding: 15px 0px; */
+		border-bottom: 1px dashed #888;
+	}
+
+	/* .page-break:first-child {
+		padding-top: 0px;
+	} */
+
+	.page-break:last-child {
+		border-bottom: 0px;
+	}
+
+	/* mozilla hack for images in table */
+	body:last-child .print-format td img {
+		width: 100% !important;
+	}
+
+	@media(max-width: 767px) {
+		.print-format {
+			padding: 0.2in;
+		}
+	}
+}
+
+@media print {
+	.print-format p {
+		margin-left: 1px;
+		margin-right: 1px;
+	}
+}
+
+.disabled-check {
+	color: #eee;
+}
+
+.data-field {
+	margin-top: 5px;
+	margin-bottom: 5px;
+}
+
+.data-field .value {
+	word-wrap: break-word;
+}
+
+.important .value {
+	font-size: 120%;
+	font-weight: bold;
+}
+
+.important label {
+	line-height: 1.8;
+	margin: 0px;
+}
+
+.table {
+	font-size: inherit;
+	margin: 20px 0px;
+}
+
+.checkbox-options {
+	columns: var(--checkbox-options-columns);
+}
+
+.square-image {
+	width: 100%;
+	height: 0;
+	padding: 50% 0;
+	background-size: contain;
+	/*background-size: cover;*/
+	background-repeat: no-repeat !important;
+	background-position: center center;
+	border-radius: 4px;
+}
+
+.print-item-image {
+	object-fit: contain;
+}
+
+.pdf-variables,
+.pdf-variable,
+.visible-pdf {
+	display: none !important;
+}
+
+.print-format {
+	font-size: 9pt;
+	font-family: 
+	"InterVariable", "Inter", -apple-system", "BlinkMacSystemFont",
+		"Segoe UI", "Roboto", "Oxygen", "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans",
+		"Helvetica Neue", sans-serif;
+	;
+	-webkit-print-color-adjust:exact;
+}
+
+.page-break {
+	page-break-after: always;
+}
+
+.print-heading {
+	border-bottom: 1px solid #aaa;
+	margin-bottom: 10px;
+}
+
+.print-heading h2 {
+	margin: 0px;
+}
+.print-heading h4 {
+	margin-top: 5px;
+}
+
+table.no-border, table.no-border td {
+	border: 0px;
+}
+
+.print-format label {
+	/* wkhtmltopdf breaks label into multiple lines when it is inline-block */
+	display: block;
+	font-weight: 700;
+}
+
+.print-format img {
+	max-width: 100%;
+}
+
+.print-format table td > .primary:first-child {
+	font-weight: bold;
+}
+
+.print-format td, .print-format th {
+	vertical-align: top !important;
+	padding: 6px !important;
+}
+
+.print-format p {
+	margin: 3px 0px 3px;
+}
+
+.print-format .ql-snow p {
+	margin-top: 0px;
+}
+
+.print-format table td pre {
+	white-space: normal;
+	word-break: normal;
+}
+
+table td div {
+	
+	/* needed to avoid partial cutting of text between page break in wkhtmltopdf */
+	page-break-inside: avoid !important;
+	
+}
+
+/* hack for webkit specific browser */
+@media (-webkit-min-device-pixel-ratio:0) {
+	thead, tfoot {
+		display: table-header-group;
+	}
+}
+
+[document-status] {
+	margin-bottom: 5mm;
+}
+
+.signature-img {
+	background: #fff;
+	border-radius: 3px;
+	margin-top: 5px;
+	max-height: 150px;
+}
+
+.print-format-preview [data-fieldtype="Table"] {
+	overflow: auto;
+}
+.print-format {
+    font-size: 13px;
+    background: white;
+}
+
+.print-heading {
+    border-bottom: 1px solid #f4f5f6;
+    padding-bottom: 5px;
+    margin-bottom: 10px;
+}
+
+.print-heading h2 {
+    font-size: 24px;
+}
+
+.print-heading h2 div {
+    font-weight: 600;
+}
+
+.print-heading small {
+    font-size: 13px !important;
+    font-weight: normal;
+    line-height: 2.5;
+    color: #4c5a67;
+}
+
+.print-format .letter-head {
+    margin-bottom: 30px;
+}
+
+.print-format label {
+    font-weight: normal;
+    font-size: 13px;
+    color: #4C5A67;
+    margin-bottom: 0;
+}
+
+.print-format .data-field {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.print-format .value {
+    color: #192734;
+    line-height: 1.8;
+}
+
+.print-format .section-break:not(:last-child) {
+    margin-bottom: 0;
+}
+
+.print-format .row:not(.section-break) {
+    line-height: 1.6;
+    margin-top: 15px !important;
+}
+
+.print-format .important .value {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.print-format th {
+    color: #74808b;
+    font-weight: normal;
+    border-bottom-width: 1px !important;
+}
+
+.print-format .table-bordered td, .print-format .table-bordered th {
+    border: 1px solid #f4f5f6;
+}
+
+.print-format .table-bordered {
+    border: 1px solid #f4f5f6;
+}
+
+.print-format td, .print-format th {
+    padding: 10px !important;
+}
+
+.print-format .primary.compact-item {
+    font-weight: normal;
+}
+
+.print-format table td .value {
+    font-size: 12px;
+    line-height: 1.8;
+}
+.print-format table tr td.table-sr{
+	line-height: 1.8;
+	font-size: 12px;
+}
+
+		</style>
+	
+</head>
+<body>
+	<div class="action-banner print-hide">
+		<a class="p-2" onclick="window.print();">
+			Print
+		</a>
+		<a class="p-2"
+			href="/api/method/frappe.utils.print_format.download_pdf?doctype=Salary Slip&name=Sal Slip/HR-EMP-00100/00001&format=Standard&_lang=en&pdf_generator=wkhtmltopdf">
+			Get PDF
+		</a>
+	</div>
+	<div class="print-format-gutter">
+		<div class="print-format">
+			
+<div class="page-break">
+	<div  id="header-html" class="hidden-pdf" >
+		
+		<div class="letter-head"><style>
+	.print-format-preview {
+		margin-top: 12px;
+	}
+	.letter-head {
+		border-radius: 18px;
+		background: #f8f8f8;
+		padding: 12px;
+		margin-left: 12px;
+		margin-right: 12px;
+	}
+	.letterhead-container {
+		width: 100%;
+	}
+	.letterhead-container .other-details {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+	}
+	.logo-address {
+		width: 65%;
+		vertical-align: top;
+	}
+
+	.letter-head .logo {
+		width: 90px;
+		display: block;
+		margin-bottom: 10px;
+	}
+
+	.letter-head .logo img {
+		border-radius: 15px;
+	}
+
+	.company-name {
+		color: #171717;
+		font-weight: bold;
+		line-height: 23px;
+		margin-bottom: 5px;
+	}
+
+	.company-address {
+		color: #171717;
+		width: 300px;
+	}
+
+	.invoice-title {
+		font-weight: bold;
+	}
+
+	.invoice-number {
+		color: #7c7c7c;
+	}
+
+	.contact-title {
+		color: #7c7c7c;
+		width: 60px;
+		display: inline-block;
+		vertical-align: top;
+		margin-right: 10px;
+	}
+
+	.contact-value {
+		color: #171717;
+		display: inline-block;
+	}
+	.letterhead-container td {
+		padding: 0px !important;
+		position: relative;
+	}
+</style>
+
+<table class="letterhead-container">
+	<tbody>
+		<tr>
+			<td class="logo-address">
+				 
+				<div class="company-name">L067 Slip Co</div>
+				<div class="company-address">
+					 
+				</div>
+			</td>
+
+			<td style="vertical-align: top">
+				<div style="height: 90px; margin-bottom: 10px; text-align: right">
+					<div class="invoice-title">Salary Slip</div>
+					<div class="invoice-number">Sal Slip/HR-EMP-00100/00001</div>
+					<br />
+				</div>
+				<div style="text-align: left; float: right" class="other-details">
+					      
+				</div>
+			</td>
+		</tr>
+	</tbody>
+</table></div>
+	
+	
+	<div class="print-heading">
+		<h2>
+			<div>Salary Slip</div>
+			<small class="sub-heading">Sal Slip/HR-EMP-00100/00001</small>
+		</h2>
+	</div>
+	
+	</div>
+
+	
+	<div class="row section-break" data-label="">
+	</div>
+	
+	<div class="row section-break" data-label="Employee Info">
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="employee" data-fieldtype="Link">
+				<div class="col-xs-12">
+					
+					<label>Employee: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					HR-EMP-00100
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="employee_name" data-fieldtype="Read Only">
+				<div class="col-xs-12">
+					
+					<label>Employee Name: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					Shotoff QA752
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="company" data-fieldtype="Link">
+				<div class="col-xs-12">
+					
+					<label>Company: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					L067 Slip Co
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="posting_date" data-fieldtype="Date">
+				<div class="col-xs-12">
+					
+					<label>Posting Date: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					2026-04-30
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="status" data-fieldtype="Select">
+				<div class="col-xs-12">
+					
+					<label>Status: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					Submitted
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+	</div>
+	
+	<div class="row section-break" data-label="Payroll Info">
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="payroll_frequency" data-fieldtype="Select">
+				<div class="col-xs-12">
+					
+					<label>Payroll Frequency: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					Monthly
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="start_date" data-fieldtype="Date">
+				<div class="col-xs-12">
+					
+					<label>Start Date: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					2026-04-01
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="end_date" data-fieldtype="Date">
+				<div class="col-xs-12">
+					
+					<label>End Date: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					2026-04-30
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="salary_structure" data-fieldtype="Link">
+				<div class="col-xs-12">
+					
+					<label>Salary Structure: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					L067 Structure
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			
+			</div>
+		
+	</div>
+	
+	<div class="row section-break" data-label="">
+			<div class="col-xs-6 column-break">
+			
+				
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="total_working_days" data-fieldtype="Float">
+				<div class="col-xs-5">
+					
+					<label>Working Days: </label>
+					
+				</div>
+				<div class="col-xs-7
+				
+	text-right value">
+					30
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="unmarked_days" data-fieldtype="Float">
+				<div class="col-xs-5">
+					
+					<label>Unmarked days: </label>
+					
+				</div>
+				<div class="col-xs-7
+				
+	text-right value">
+					0
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="leave_without_pay" data-fieldtype="Float">
+				<div class="col-xs-5">
+					
+					<label>Leave Without Pay: </label>
+					
+				</div>
+				<div class="col-xs-7
+				
+	text-right value">
+					0
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-6 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="absent_days" data-fieldtype="Float">
+				<div class="col-xs-5">
+					
+					<label>Absent Days: </label>
+					
+				</div>
+				<div class="col-xs-7
+				
+	text-right value">
+					3
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="payment_days" data-fieldtype="Float">
+				<div class="col-xs-5">
+					
+					<label>Payment Days: </label>
+					
+				</div>
+				<div class="col-xs-7
+				
+	text-right value">
+					24
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+	</div>
+	
+	<div class="row section-break" data-label="">
+			<div class="col-xs-6 column-break">
+			
+				<div data-fieldname="earnings" data-fieldtype="Table">
+			<table class="table table-bordered table-condensed">
+				<thead>
+					<tr>
+						<th style="width: 40px" class="table-sr">Sr</th>
+						
+						<th style="width: 150px;" class="
+	" data-fieldname="earnings" data-fieldtype="Table">
+							Component</th>
+						
+						<th style="width: 80px;" class="
+	text-right" data-fieldname="earnings" data-fieldtype="Table">
+							Amount</th>
+						
+						<th style="width: 80px;" class="
+	text-right" data-fieldname="earnings" data-fieldtype="Table">
+							Year To Date</th>
+						
+						<th style="width: 80px;" class="
+	text-right" data-fieldname="earnings" data-fieldtype="Table">
+							Tax on flexible benefit</th>
+						
+						<th style="width: 80px;" class="
+	text-right" data-fieldname="earnings" data-fieldtype="Table">
+							Tax on additional salary</th>
+						
+					</tr>
+				</thead>
+				<tbody>
+					
+					<tr>
+						<td class="table-sr">1</td>
+						
+							<td class="
+	" data-fieldname="earnings" data-fieldtype="Table">
+							
+								<div class="value">L067 Basic
+	</div></td>
+							
+						
+							<td class="
+	text-right" data-fieldname="earnings" data-fieldtype="Table">
+							
+								<div class="value">
+		₹ 24,800.00
+	</div></td>
+							
+						
+							<td class="
+	text-right" data-fieldname="earnings" data-fieldtype="Table">
+							
+								<div class="value">
+		₹ 24,800.00
+	</div></td>
+							
+						
+							<td class="
+	text-right" data-fieldname="earnings" data-fieldtype="Table">
+							
+								<div class="value">
+		₹ 0.00
+	</div></td>
+							
+						
+							<td class="
+	text-right" data-fieldname="earnings" data-fieldtype="Table">
+							
+								<div class="value">
+		₹ 0.00
+	</div></td>
+							
+						
+					</tr>
+					
+				</tbody>
+			</table>
+		</div>
+			
+			</div>
+		
+			<div class="col-xs-6 column-break">
+			
+			</div>
+		
+	</div>
+	
+	<div class="row section-break" data-label="Totals">
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="gross_pay" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Gross Pay: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="base_gross_pay" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Gross Pay (Company Currency): </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="gross_year_to_date" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Gross Year To Date: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="base_gross_year_to_date" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Gross Year To Date(Company Currency): </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="total_deduction" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Total Deduction: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="base_total_deduction" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Total Deduction (Company Currency): </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="net_pay" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Net Pay: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="base_net_pay" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Net Pay (Company Currency): </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row important data-field" data-fieldname="rounded_total" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Rounded Total: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row important data-field" data-fieldname="base_rounded_total" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Rounded Total (Company Currency): </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-4 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="year_to_date" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Year To Date: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="base_year_to_date" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Year To Date(Company Currency): </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="month_to_date" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Month To Date: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 24,800.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="base_month_to_date" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Month To Date(Company Currency): </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+	</div>
+	
+	<div class="row section-break" data-label="">
+			<div class="col-xs-2 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="total_in_words" data-fieldtype="Data">
+				<div class="col-xs-12">
+					
+					<label>Total in words: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					INR Twenty Four Thousand, Eight Hundred only.
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-2 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="base_total_in_words" data-fieldtype="Data">
+				<div class="col-xs-12">
+					
+					<label>Total in words (Company Currency): </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					INR Twenty Four Thousand, Eight Hundred only.
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="ctc" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>CTC: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="income_from_other_sources" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Income from Other Sources: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="total_earnings" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Total Earnings: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-2 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="non_taxable_earnings" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Non Taxable Earnings: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="standard_tax_exemption_amount" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Standard Tax Exemption Amount: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="tax_exemption_declaration" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Tax Exemption Declaration: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="deductions_before_tax_calculation" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Deductions before tax calculation: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="annual_taxable_amount" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Annual Taxable Amount: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-2 column-break">
+			
+				
+		
+			<div class="row  data-field" data-fieldname="income_tax_deducted_till_date" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Income Tax Deducted Till Date: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="current_month_income_tax" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Current Month Income Tax: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="future_income_tax_deductions" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Future Income Tax: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+				
+		
+			<div class="row  data-field" data-fieldname="total_income_tax" data-fieldtype="Currency">
+				<div class="col-xs-12">
+					
+					<label>Total Income Tax: </label>
+					
+				</div>
+				<div class="col-xs-12
+				
+	 value">
+					
+		₹ 0.00
+	
+				</div>
+			</div>
+		
+			
+			</div>
+		
+			<div class="col-xs-2 column-break">
+			
+			</div>
+		
+	</div>
+	
+
+	<div  id="footer-html" class="visible-pdf" >
+		
+		
+			<p class="text-center small page-number visible-pdf">
+				Page <span class="page"></span> of <span class="topage"></span>
+			</p>
+		
+	</div>
+</div>
+
+		</div>
+	</div>
+	<script>
+		document.addEventListener('DOMContentLoaded', () => {
+			const page_div = document.querySelector('.page-break');
+
+			if (page_div) {
+				page_div.style.display = 'flex';
+				page_div.style.flexDirection = 'column';
+			}
+
+			const footer_html = document.getElementById('footer-html');
+			if (footer_html)  {
+				footer_html.classList.add('hidden-pdf');
+				footer_html.classList.remove('visible-pdf');
+				footer_html.style.order = 1;
+				footer_html.style.marginTop = '20px';
+			}
+			document.querySelectorAll("svg[data-barcode-value]").forEach(render_barcode)
+		});
+	</script>
+</body><!-- Administrator --></html>

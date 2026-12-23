@@ -6930,7 +6930,8 @@ window.acPfLoad = async function (date) {
 };
 
 /* How many times this day asks for: a held day misses one scan, a short day two. */
-function pfxNeeds(d) { return d.short_day && !d.held ? 2 : 1; }
+/* ALV-770: a day with no scan at all takes two as well: when you came in, when you left. */
+function pfxNeeds(d) { return (d.short_day && !d.held) || d.no_punch ? 2 : 1; }
 function pfxScans(d) {
   return (d.punches || []).filter(function (p) { return p.counted && !p.aside; })
     .sort(function (a, b) { return pfM(a) - pfM(b); });
@@ -6940,7 +6941,8 @@ function pfxPicked(d, st) {
   var out = [], scans = pfxScans(d), night = d.shift && pfMin(d.shift.start) > pfMin(d.shift.end);
   for (var i = 0; i < pfxNeeds(d); i++) {
     var t = ptChosen(i ? "2" : "", st);
-    if (t !== null && night && scans.length && t < pfM(scans[0])) t += 1440;
+    /* ALV-770: on a day with no scan, an overnight shift's time earlier than the shift start is after midnight too. */
+    if (t !== null && night && (scans.length ? t < pfM(scans[0]) : t < (d.window ? d.window.from : pfMin(d.shift.start)))) t += 1440;
     out.push(t);
   }
   return out;
@@ -6993,7 +6995,16 @@ function pfxVerdict(d, st, who) {
     if (near !== null) return {text: ptFmt(near) + " is " + (who ? who + "\u2019s" : "your") + " machine scan already. Pick the time that is missing.", bad: true, ok: false};
   }
   if (ts.length === 2 && Math.abs(ts[0] - ts[1]) < 5) {
-    return {text: "The two times are the same. Pick when you came back, and when you left.", bad: true, ok: false};
+    return {text: d.no_punch ? "The two times are the same. Pick when you came in, and when you left." : "The two times are the same. Pick when you came back, and when you left.", bad: true, ok: false};
+  }
+  /* ALV-770: two times must sit inside the shift's punch window (the server's own rule, said before the send). */
+  if (ts.length === 2 && d.window && !who) {
+    for (i = 0; i < ts.length; i++) {
+      if (ts[i] < d.window.from || ts[i] > d.window.to) {
+        return {text: ptFmt(ts[i]) + " is outside the shift\u2019s punch window, which runs " + ptFmt(d.window.from) + " to " + ptFmt(d.window.to % 1440)
+          + ". Enter the time you really came in or left.", bad: true, ok: false};
+      }
+    }
   }
   var rows = pfxRows(d, ts), txt = [];
   if (who) {
@@ -7099,7 +7110,7 @@ function acPfPaint() {
      A Held day whose scans already pair - a punch typed in later, or a machine punch after midnight - is
      neither, and offering the button here walked people into a refusal they could do nothing about. */
   var odd = pfxScans(d).length % 2 === 1;
-  var canAdd = !locked && !waiting && (odd || d.short_day) && !(r && r.state === "approved" && r.time_2);
+  var canAdd = !locked && !waiting && (odd || d.short_day || d.no_punch) && !(r && r.state === "approved" && r.time_2);
   /* one status line */
   if (locked) {
     html += '<div class="pfx-sl pfx-lock"><span class="pfx-ic" aria-hidden="true">&#9679;</span><span>This day cannot be fixed here</span></div>'
@@ -7131,7 +7142,7 @@ function acPfPaint() {
       + (r.hr_note ? '<p class="pfx-sub">Reason from HR: ' + gpEsc(r.hr_note) + "</p>" : "");
   } else if (d.held) {
     html += '<div class="pfx-sl pfx-held"><span class="pfx-ic" aria-hidden="true">!</span><span>Held &middot; not paid yet</span></div>';
-  } else if (d.short_day || odd) {
+  } else if (d.short_day || odd || d.no_punch) {
     /* The pill in the panel head says "Short day" (or the message says a scan is missing); no Frappe status beside it. */
   } else {
     html += '<div class="pfx-sl pfx-ok"><span class="pfx-ic" aria-hidden="true">&#10003;</span><span>' + gpEsc(d.status) + "</span></div>"
@@ -7148,6 +7159,9 @@ function acPfPaint() {
     html += odd
       ? '<p class="pfx-msg">One scan is missing.' + (scans.length > 1
           ? '<br><span class="pfx-quiet">It can be at the start of the day, or in the middle, for example when you came back from lunch.</span>' : "") + "</p>"
+      : d.no_punch
+      ? '<p class="pfx-msg">There are no scans on this day.' + (d.shift ? " Your shift is " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) + "." : "")
+        + '<br><span class="pfx-quiet">Did you work? Add when you came in and when you left.</span></p>'
       : '<p class="pfx-msg">Your day is short: you worked <b>' + Math.floor(worked / 60) + "h" + (worked % 60 ? " " + (worked % 60) + "m" : "") + "</b>."
         + (d.shift ? " Your shift is " + gpEsc(ptStr(d.shift.start)) + " to " + gpEsc(ptStr(d.shift.end)) + "." : "")
         + '<br><span class="pfx-quiet">Did you come back after a break and leave without scanning? Add both times.</span></p>';
@@ -7171,7 +7185,7 @@ function acPfPaint() {
       + (r && r.state === "declined" && r.level ? gpEsc(drT("Raise again")) : "Add missing time") + "</button>";
   } else if (fixing) {
     var v = pfxVerdict(d, acPf, acPf.who), two = pfxNeeds(d) === 2;
-    html += (two ? '<p class="pfx-q first">When did you come back?</p>' + pfxPicker("") + '<p class="pfx-q">When did you leave?</p>' + pfxPicker("2")
+    html += (two ? '<p class="pfx-q first">' + (d.no_punch ? "When did you come in?" : "When did you come back?") + "</p>" + pfxPicker("") + '<p class="pfx-q">When did you leave?</p>' + pfxPicker("2")
                  : '<p class="pfx-q first">Missing time</p>' + pfxPicker(""))
       + '<div id="pfx-says" class="pfx-says2' + (v.bad ? " bad" : "") + (v.text ? "" : " empty") + '" role="' + (v.bad ? "alert" : "status") + '" aria-live="polite">' + v.text + "</div>"
       + '<p class="pfx-q">Why?</p><div class="pfx-why">'
@@ -7199,10 +7213,18 @@ function acPfPaint() {
     html += '<p class="pfx-sub">' + (scans.length
       ? whose + " scans on this day already go in and out, so there is no missing time to add. The day is still held. Ask HR to look at it."
       : "There are no scans on this day, so there is no missing time to add. Ask HR to look at it.") + "</p>";
-  } else if (!locked && !waiting && !d.held && !d.short_day && d.status) {
+  } else if (!locked && !waiting && !d.held && !d.short_day && !d.no_punch && d.status) {
     html += '<p class="pfx-sub">Nothing to do on this day.</p>';
   }
   el.innerHTML = html;
+  /* ALV-770: on a no-scan Absent day the server refuses every reason but work away from the office, so the "Tell HR" list offers
+     only those. Not when the sheet is locked (HR marked the day by hand): there the form is the only way to ask. */
+  if (d.no_punch && !locked) {
+    var rs = document.getElementById("ac-reason");
+    if (rs) Array.prototype.slice.call(rs.options).forEach(function (o) {
+      if (o.value && ["Work From Home", "On Duty", "Field Work", "Training"].indexOf(o.value) < 0) rs.removeChild(o);
+    });
+  }
   /* Slice 103: the proof block on the employee's own panel (never on a manager's, who is not asked for proof). */
   if (fixing && !acPf.who && document.getElementById("pfx-file")) {
     var ps = EV["pfx-file"], need = !!d.proof_required;
@@ -7333,8 +7355,16 @@ function pfxConfirmBlock(r, mode) {
     h += '<div class="pfx-field"><label class="pfx-fl" for="pfx-nr-time-' + n + '">' + gpEsc(PFX_KIND_Q[it.label] || "What time was it?")
       + ' <span class="pfx-req">Required</span></label>'
       + '<input type="time" id="pfx-nr-time-' + n + '" oninput="acPfNrEffect(&quot;' + n + '&quot;)" data-sent="' + gpEsc(it.time) + '" data-approved="' + (ap ? 1 : 0) + '" aria-describedby="pfx-nr-terr-' + n + '">'
-      + '<p class="pfx-sub">' + gpEsc(ptStr(it.time)) + " was sent.</p>"
+      + (it.time_2 ? "" : '<p class="pfx-sub">' + gpEsc(ptStr(it.time)) + " was sent.</p>")
       + '<div class="pfx-err" id="pfx-nr-terr-' + n + '" role="alert"></div></div>';
+    /* ALV-770: HR sent both times for a day with no scan, so the employee gives both corrected times. */
+    if (it.time_2) {
+      h = h.replace(/<label class="pfx-fl" for="pfx-nr-time-[^"]*">[^<]*/, '<label class="pfx-fl" for="pfx-nr-time-' + n + '">When did you come in?');
+      h += '<div class="pfx-field"><label class="pfx-fl" for="pfx-nr-time2-' + n + '">When did you leave? <span class="pfx-req">Required</span></label>'
+        + '<input type="time" id="pfx-nr-time2-' + n + '" data-sent="' + gpEsc(it.time_2) + '" aria-describedby="pfx-nr-terr2-' + n + '">'
+        + '<p class="pfx-sub">HR sent ' + gpEsc(ptStr(it.time)) + " and " + gpEsc(ptStr(it.time_2)) + ".</p>"
+        + '<div class="pfx-err" id="pfx-nr-terr2-' + n + '" role="alert"></div></div>';
+    }
   }
   h += '<div class="pfx-field"><label class="pfx-fl" for="pfx-nr-text-' + n + '">What is not right? <span class="pfx-req">Required</span></label>'
     + '<p class="pfx-sub">HR will read this.</p>'
@@ -7389,8 +7419,11 @@ function pfxNrTimeError(t, sent) {
 window.acPfConfirm = async function (name, ok, mode) {
   var why = ((document.getElementById("pfx-nr-text-" + name) || {}).value || "").trim();
   var tEl = document.getElementById("pfx-nr-time-" + name), t = tEl ? tEl.value : "";
+  var t2El = document.getElementById("pfx-nr-time2-" + name), t2 = t2El ? t2El.value : "";
   if (!ok) {
-    var terr = tEl ? pfxNrTimeError(t, tEl.getAttribute("data-sent")) : "";
+    var terr = t2El ? (!t || !t2 ? "Enter both times: when you came in and when you left."
+      : (t === tEl.getAttribute("data-sent") && t2 === t2El.getAttribute("data-sent") ? "Those are the times that were sent. If they are right, go back and press Confirm." : ""))
+      : tEl ? pfxNrTimeError(t, tEl.getAttribute("data-sent")) : "";
     var e = document.getElementById("pfx-nr-err-" + name), te = document.getElementById("pfx-nr-terr-" + name);
     if (te) te.textContent = terr;
     if (tEl) { tEl.classList.toggle("bad", !!terr); }
@@ -7403,7 +7436,7 @@ window.acPfConfirm = async function (name, ok, mode) {
   }
   showLoad();
   try {
-    await pfApi("confirm", {name: name, ok: ok ? 1 : 0, reason: why, time: t});
+    await pfApi("confirm", {name: name, ok: ok ? 1 : 0, reason: why, time: t, time2: t2 || null});
     hideLoad();
     var effEl = document.getElementById("pfx-nr-eff-" + name), apr = !!effEl && effEl.getAttribute("data-approved") === "1";
     toast(ok ? "Confirmed. Thank you." : apr ? (t ? "Sent to HR as a new request. Your day stays as it is until HR decides." : "Sent to HR. Your day stays as it is until HR decides.")
@@ -12479,6 +12512,7 @@ document.addEventListener("click", function (e) {
   else if (what === "jn-done") jnDoneTask(i);
   else if (what === "jn-retry") jnRetry(i);
   else if (what === "jn-open") { if (JN.rows[i]) window.location.href = jnDesk(JN.rows[i].name); }
+  else if (what.indexOf("aw-") === 0) awClick(what, t);
   else if (what === "jn-all") jnAll();
   else if (what === "jn-lead") jnLead();
   else if (what === "jn-hide") jnHide();
@@ -12861,6 +12895,408 @@ document.addEventListener("change", function (e) {
   }
 });
 
+/* ── Absent without leave (slice 194) ─────────────────────────────────────
+   Own block, prefix aw. Who has been marked Absent for 7 or more working days with no leave application on
+   record: list A (a run still going) and list B (this month). A manager sees their direct reports, HR their
+   companies; the SERVER decides who may ask and who is on a list. This file only asks (the role flags are a
+   hint so employees make no call) and draws. Rules: a failure is an error card, never "No one" and never
+   nothing; a refusal (403) draws nothing; every name goes through esc(); nothing is kept in the browser's
+   storage; the card and sheet are emptied when the page is hidden, so a name cannot sit behind a Back press
+   on a shared phone. */
+var AW_API = "alvoraa_portal.absent_without_leave.absent_without_leave";
+var AW = {d: null, busy: false, gen: 0, timer: null, sh: null};
+var AW_WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+var AW_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function awEligible() {
+  var r = window._roles || {};
+  return !!(r.known && (r.is_manager || r.is_hr) && !r.is_system_manager);
+}
+function awCard() { return hmEl("home-absent-card"); }
+function awShow(card, on) { if (card) card.style.display = on ? "" : "none"; if (window.homeReflow) homeReflow(); }
+function awDate(iso) {
+  var p = isoParts(iso);
+  if (!p) return "";
+  return drT(AW_WD[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()]) + " " + p[2] + " " + drT(MON3[p[1] - 1]);
+}
+function awSpan(a, b) {
+  var pa = isoParts(a), pb = isoParts(b);
+  if (!pa || !pb) return "";
+  return drT("{0} to {1}", [pa[1] === pb[1] && pa[0] === pb[0] ? pa[2] : hmDay(a), hmDay(b)]);
+}
+function awPeople(n) { return n === 1 ? drT("1 person") : drT("{0} people", [n]); }
+function awMeta(d) {
+  var hr = !!(window._roles && window._roles.is_hr), co = window._me && window._me.company;
+  return esc(hr
+    ? drT("Up to {0}. Everyone in {1}. No leave application on record.", [awDate(d.checked_up_to), co || drT("your companies")])
+    : drT("Up to {0}. Your direct reports. No leave application on record.", [awDate(d.checked_up_to)]));
+}
+/* Slice 197: a row is a name control (the old tap) and, beside it, one button or chip. Never a button inside a
+   button. HR who confirm leavers get "Mark left"; a manager gets "Left?" or, once reported, the chip. The
+   store and company sit in .aw-st, which a phone hides on the tile (the See all sheet always shows them). */
+function awCanMark() { return !!(AW.d && AW.d.can_mark_left); }
+function awRowHtml(r, w, inSheet) {
+  var hr = !!(window._roles && window._roles.is_hr);
+  var l2 = w === "a" ? drT("{0} working days \u00b7 {1}", [r.days, awSpan(r.first, r.last)])
+                     : drT("{0} working days this month", [r.days]);
+  var st = (r.branch ? " \u00b7 " + r.branch : "") + (r.company ? " \u00b7 " + r.company : "");
+  var l3 = hr && r.reported_by
+    ? '<span class="hm-l2 aw-l3" style="white-space:normal">'
+      + esc(drT("Reported left by {0} on {1} \u00b7 last day {2}", [r.reported_by, hmDay(r.reported_on), awDate(r.reported_day)])) + '</span>' : "";
+  var name = r.employee_name || "", id = esc(r.employee), act = "";
+  if (hr) {
+    if (awCanMark()) act = '<button type="button" class="btn aw-btn" data-hm="aw-mark" data-e="' + id + '" aria-label="'
+      + esc(drT("Mark left: {0}", [name])) + '">' + esc(drT("Mark left")) + '</button>';
+  } else if (r.reported) {
+    act = '<span class="aw-chip">' + esc(drT("Waiting for HR")) + '</span>';
+  } else {
+    act = '<button type="button" class="btn aw-btn" data-hm="aw-left" data-e="' + id + '" aria-label="'
+      + esc(drT("Left? Report that {0} left", [name])) + '">' + esc(drT("Left?")) + '</button>';
+  }
+  return '<div class="aw-row"><button type="button" class="hm-row aw-main" data-hm="aw-open" data-e="' + id + '"><span class="hm-rt">'
+    + '<span class="hm-l1" style="white-space:normal">' + esc(name) + '</span>'
+    + '<span class="hm-l2" style="white-space:normal">' + esc(l2) + '<span class="' + (inSheet ? "" : "aw-st") + '">' + esc(st) + '</span></span>'
+    + l3 + '</span>' + (act ? "" : '<span class="hm-go" aria-hidden="true">\u203a</span>') + '</button>'
+    + (act ? '<span class="aw-act">' + act + '</span>' : "") + '</div>';
+}
+function awHead(w, list, withAll) {
+  var t = w === "a" ? drT("7 or more working days in a row") : drT("7 or more working days this month");
+  if (list.error) return '<div class="aw-sub"><b>' + esc(t) + '</b><span class="hm-note">' + esc(drT("Could not check")) + '</span></div>';
+  return '<div class="aw-sub"><b>' + esc(t + " \u00b7 " + (list.total ? awPeople(list.total) : drT("No one"))) + '</b>'
+    + (withAll && list.total > list.rows.length
+      ? '<button type="button" class="hm-tbtn" data-hm="aw-all" data-w="' + w + '">' + esc(drT("See all {0}", [list.total])) + ' \u203a</button>' : "") + '</div>';
+}
+function awEarly(d) {
+  var p = isoParts(d.checked_up_to);
+  if (!p || d.b.total || d.b.error) return "";
+  var next = new Date(Date.UTC(p[0], p[1] - 1, p[2] + 1));
+  if (next.getUTCDate() > 7) return "";
+  var m = drT(AW_MONTHS[next.getUTCMonth()]);
+  return '<div class="aw-none">' + esc(drT("No one yet in {0}. This list starts again on 1 {0}, so it is short early in the month.", [m])) + '</div>';
+}
+function awColHtml(w, d) {
+  var l = d[w];
+  return '<div class="aw-col">' + awHead(w, l, true)
+    + (l.error ? "" : l.rows.map(function (r) { return awRowHtml(r, w); }).join("")
+      + (!l.total ? (w === "b" && awEarly(d) ? awEarly(d) : '<div class="aw-none">' + esc(drT("No one")) + '</div>') : "")) + '</div>';
+}
+function awPaint(d) {
+  var card = awCard();
+  if (!card) return;
+  var none = !d.a.total && !d.b.total && !d.a.error && !d.b.error;
+  var hr = !!(window._roles && window._roles.is_hr);
+  if (none && !hr) { card.innerHTML = ""; awShow(card, false); return; }
+  var head = '<div class="hm-head"><h2 class="hm-title" id="home-absent-h" tabindex="-1">' + esc(drT("Absent without leave")) + '</h2>'
+    + '<span class="hm-sp" style="flex:1"></span><button type="button" class="hm-tbtn" data-hm="aw-how">' + esc(drT("How counted")) + ' \u203a</button></div>';
+  if (none) {
+    card.innerHTML = head + '<p class="aw-meta">' + esc(drT("No one has been absent 7 or more working days without a leave application. Checked up to {0}.", [awDate(d.checked_up_to)])) + '</p>';
+  } else {
+    card.innerHTML = head + '<p class="aw-meta">' + awMeta(d) + '</p><div class="aw-lists">' + awColHtml("a", d) + awColHtml("b", d) + '</div>';
+  }
+  awShow(card, true);
+}
+function awLoading() {
+  var card = awCard();
+  if (!card) return;
+  card.innerHTML = '<div class="aw-load" role="status">' + esc(drT("Checking who is absent\u2026")) + '</div>';
+  awShow(card, true);
+}
+function awError() {
+  var card = awCard();
+  if (!card) return;
+  card.innerHTML = '<div class="hm-head"><h2 class="hm-title" id="home-absent-h">' + esc(drT("Absent without leave")) + '</h2></div>'
+    + '<div class="aw-err"><p>' + esc(drT("Could not check who is absent just now. This is not an all-clear.")) + '</p>'
+    + '<button type="button" class="btn btn-outline" data-hm="aw-retry">' + esc(drT("Try again")) + '</button></div>';
+  awShow(card, true);
+}
+/* "No one" is drawn only from an answer that holds the date and both lists. Anything less is an error. */
+function awComplete(d) {
+  function ok(l) { return l && typeof l.total === "number" && Array.isArray(l.rows) && typeof l.error === "boolean"; }
+  return !!(d && d.checked_up_to && ok(d.a) && ok(d.b));
+}
+function awLoad() {
+  if (!awEligible() || AW.busy) return;
+  AW.busy = true;
+  var gen = ++AW.gen;
+  if (!AW.d) awLoading();
+  clearTimeout(AW.timer);
+  AW.timer = setTimeout(function () {
+    if (gen !== AW.gen || !AW.busy) return;
+    AW.busy = false; AW.gen++; awError();
+  }, 10000);
+  gpFetch(AW_API, {}).then(function (d) {
+    if (gen !== AW.gen) return;
+    clearTimeout(AW.timer); AW.busy = false;
+    if (!awComplete(d)) { AW.d = null; awError(); return; }
+    AW.d = d; awPaint(d);
+    if (AW.after) { var f = AW.after; AW.after = null; f(); }
+  }, function (e) {
+    if (gen !== AW.gen) return;
+    clearTimeout(AW.timer); AW.busy = false; AW.d = null;
+    if (e && e.status === 403) { awClear(); return; }   /* refused: this person is not eligible; the server decided */
+    awError();
+  });
+}
+function awClear() {
+  AW.d = null; AW.sh = null; AW.gen++; AW.busy = false;
+  clearTimeout(AW.timer);
+  var card = awCard(), own = hmEl("home-absent-own");
+  if (card) { card.innerHTML = ""; card.style.display = "none"; }
+  if (own) { own.innerHTML = ""; own.style.display = "none"; }
+  if (hmEl("hm-ov") && AW.opened) hmCloseSheet(true);
+  AW.opened = false;
+  if (window.homeReflow) homeReflow();
+}
+window.addEventListener("pagehide", awClear);
+window.addEventListener("pageshow", function (e) { if (e.persisted) { awClear(); awLoad(); } });
+
+/* The sheets. */
+function awSheetHtml() {
+  var s = AW.sh, d = AW.d;
+  var hr = !!(window._roles && window._roles.is_hr);
+  return '<p class="aw-meta">' + awMeta(d) + '</p>' + ["a", "b"].map(function (w) {
+    var l = s[w];
+    return awHead(w, l, false) + (l.error ? "" : l.rows.map(function (r) { return awRowHtml(r, w, true); }).join("")
+      + (!l.total ? '<div class="aw-none">' + esc(drT("No one")) + '</div>' : "")
+      + (l.rows.length < l.total ? '<div class="hm-foot"><span class="hm-note">'
+        + esc(drT("Showing {0} of {1}", [l.rows.length, l.total])) + '</span><span class="hm-sp"></span>'
+        + '<button type="button" class="hm-tbtn" data-hm="aw-more" data-w="' + w + '"' + (s.busy ? " disabled" : "") + '>'
+        + esc(drT("Show 25 more ({0} left)", [l.total - l.rows.length])) + '</button></div>' : ""));
+  }).join("") + (hr ? "" : "");
+}
+function awSheetDraw() {
+  var b = document.querySelector("#hm-sheet .hm-sh-b");
+  if (!b || !AW.sh) return;
+  /* A redraw removes the button that had focus (See all, Show 25 more). Focus goes to the sheet's Close,
+     not to the page behind it. */
+  var had = b.contains(document.activeElement);
+  b.innerHTML = awSheetHtml();
+  if (had && !b.contains(document.activeElement)) { var c = document.querySelector("#hm-sheet .hm-sh-h button"); if (c) c.focus(); }
+}
+function awAll(w) {
+  if (!AW.d) return;
+  AW.sh = {a: {rows: AW.d.a.rows.slice(), total: AW.d.a.total, error: AW.d.a.error},
+           b: {rows: AW.d.b.rows.slice(), total: AW.d.b.total, error: AW.d.b.error}, busy: false};
+  hmOpenSheet(drT("Absent without leave"), awSheetHtml(),
+    '<button type="button" class="btn btn-primary" data-hm="close">' + esc(drT("Close")) + '</button>');
+  AW.opened = true;
+  awFetch(w, 0);
+}
+function awFetch(w, start) {
+  var s = AW.sh;
+  if (!s || s.busy) return;
+  s.busy = true; awSheetDraw();
+  gpFetch(AW_API, {which: w, start: start}).then(function (d) {
+    if (AW.sh !== s) return;
+    s.busy = false;
+    if (!d || !d[w] || !Array.isArray(d[w].rows) || d[w].error) { s[w].error = true; }
+    else { s[w] = {rows: start ? s[w].rows.concat(d[w].rows) : d[w].rows, total: d[w].total, error: false}; }
+    awSheetDraw();
+  }, function () { if (AW.sh !== s) return; s.busy = false; s[w].error = true; awSheetDraw(); });
+}
+function awHow() {
+  var lines = ["Only days marked Absent count.",
+    "A weekly off or holiday on the person's own list neither counts nor ends a run.",
+    "A leave application counts as applied even while it waits. A rejected or cancelled one does not.",
+    "Any check-in on a day takes that day out.",
+    "Held days and half days do not count.",
+    "Days before joining, days after leaving, and today do not count.",
+    "A day when almost a whole branch was marked absent with no check-ins is left out.",
+    "Each person is shown once. Nothing shown is a reason."];
+  hmOpenSheet(drT("How this is counted"),
+    '<div class="hm-sh-p">' + lines.map(function (l) { return '<p>' + esc(drT(l)) + '</p>'; }).join("") + '</div>',
+    '<button type="button" class="btn btn-primary" data-hm="close">' + esc(drT("Close")) + '</button>');
+}
+/* A tap on a name opens the person's month on the attendance record, the screen the approvals list opens too. */
+function awOpenPerson(id) {
+  hmCloseSheet(true);
+  acState.team = false; acState.employee = id; acState.open = null;
+  switchPanel("att-record", null);
+}
+function awClick(what, t) {
+  if (what === "aw-open") awOpenPerson(t.getAttribute("data-e"));
+  else if (what === "aw-all") awAll(t.getAttribute("data-w"));
+  else if (what === "aw-more") awFetch(t.getAttribute("data-w"), AW.sh ? AW.sh[t.getAttribute("data-w")].rows.length : 0);
+  else if (what === "aw-how") awHow();
+  else if (what === "aw-left") awLeft(t);
+  else if (what === "aw-mark") awMarkOpen(t);
+  else if (what === "aw-retry") awLoad();
+  else if (what === "aw-apply") openLeaveModal();
+  else if (what === "aw-mine") awOpenOwnMonth(t.getAttribute("data-m"));
+}
+/* ── Slice 197: "Left?" (a manager) and "Mark left" (HR who confirm leavers) ─────────────────────────────
+   "Left?" opens slice 089's report form (below, LV) and only ASKS HR. "Mark left" opens a small sheet and calls the
+   server, which decides everything (scope, the list, the date, the tick) and does the normal Employee save. The
+   sheet draws the server's sentence as text, never as markup. A lost answer never says "nothing was changed". */
+var AW_MARK_API = "alvoraa_portal.absent_without_leave.mark_left_from_absent_list";
+var AWM = null;
+function awUnsure() { return drT("It may already have been saved. Check the list before trying again."); }
+function awFind(id) {
+  var lists = [];
+  if (AW.sh) lists.push(AW.sh.a, AW.sh.b);
+  if (AW.d) lists.push(AW.d.a, AW.d.b);
+  for (var i = 0; i < lists.length; i++) {
+    var rows = (lists[i] && lists[i].rows) || [];
+    for (var k = 0; k < rows.length; k++) if (rows[k].employee === id) return rows[k];
+  }
+  return null;
+}
+function awLeft(t) {
+  var r = awFind(t.getAttribute("data-e"));
+  if (!r) return;
+  LV.emp = {id: r.employee, name: r.employee_name || ""};
+  LV.home = true; LV.from = t;
+  lvOpen();
+}
+/* After a manager's report: that row turns to the chip with no reload; the other rows are untouched. */
+function awReported(id) {
+  [AW.d && AW.d.a, AW.d && AW.d.b, AW.sh && AW.sh.a, AW.sh && AW.sh.b].forEach(function (l) {
+    ((l && l.rows) || []).forEach(function (r) { if (r.employee === id) r.reported = true; });
+  });
+  if (AW.d) awPaint(AW.d);
+  var sheet = AW.sh && hmEl("hm-ov");
+  if (sheet) awSheetDraw();
+  var f = sheet ? document.querySelector("#hm-sheet button") : hmEl("home-absent-h");
+  if (f && f.focus) f.focus();
+}
+function awDrop(id) {
+  if (!AW.sh) return;
+  ["a", "b"].forEach(function (w) {
+    var l = AW.sh[w], n = l.rows.length;
+    l.rows = l.rows.filter(function (r) { return r.employee !== id; });
+    if (l.rows.length < n) l.total = Math.max(l.total - 1, 0);
+  });
+  awSheetDraw();
+}
+function awMarkOpen(t) {
+  var r = awFind(t.getAttribute("data-e"));
+  if (!r || !awCanMark()) return;
+  AWM = {r: r, id: r.employee, name: r.employee_name || "", date: "", tick: false, err: "", focus: "date",
+         sending: false, done: null, gen: 0, from: t};
+  awMarkPaint();
+}
+function awMarkClose() {
+  var o = AWM && AWM.from;
+  AWM = null; lvHost("");
+  if (o && o.isConnected && o.focus) o.focus();
+}
+function awMarkSet(k, v) { if (AWM) AWM[k] = v; }
+function awMarkPaint() {
+  var m = AWM;
+  if (!m) { lvHost(""); return; }
+  var first = lvFirst(m.name), today = lvIso(new Date()), r = m.r;
+  var h = '<div class="pfx-scrim" onclick="if(event.target===this)awMarkClose()"><div id="lv-sheet" class="pfx-sheet aw-form"'
+    + ' role="dialog" aria-modal="true" aria-labelledby="awm-t" onkeydown="lvKeys(event,awMarkClose)">'
+    + '<h2 id="awm-t">' + esc(m.done ? drT("{0} is marked as left", [m.name]) : drT("Mark {0} as left?", [m.name])) + '</h2>';
+  if (m.done) {
+    h += '<p class="pfx-ctx"><b class="aw-ok">\u2713 ' + esc(drT("Done")) + '</b> '
+      + esc(drT("Last working day {0}. Final settlement is due within 2 working days.", [awDate(m.done.last)])) + '</p>'
+      + '<p class="pfx-ctx">' + esc(drT("Marked by you on {0}. "
+        + "Wrong person? In Desk, open {1}'s employee record, set Status to Active and clear the Relieving Date. "
+        + "Phone check-in may need to be set up again.", [fmtDate(m.done.on), m.name])) + '</p>'
+      + '<div class="pfx-acts"><button type="button" class="btn btn-primary" id="awm-first" onclick="awMarkDone()">'
+      + esc(drT("Done")) + '</button></div>';
+  } else {
+    h += (r.reported_by
+        ? '<p class="pfx-ctx">' + esc(drT("Reported left by {0} on {1}. The last working day {0} gave: {2}. It is a guide only.",
+            [r.reported_by, hmDay(r.reported_on), awDate(r.reported_day)])) + '</p>' : "")
+      + '<div class="pfx-field"><label class="pfx-fl" for="awm-date">' + esc(drT("Last working day")) + '</label>'
+      + '<input type="date" id="awm-date" value="' + esc(m.date) + '" max="' + esc(today) + '" oninput="awMarkSet(\'date\',this.value)"'
+      + ' aria-describedby="awm-hint">'
+      + '<p class="pfx-ctx" id="awm-hint">' + esc(drT("The last day {0} actually worked.", [first])) + '</p></div>'
+      + '<label class="aw-tick"><input type="checkbox" id="awm-tick"' + (m.tick ? " checked" : "")
+      + ' onchange="awMarkSet(\'tick\',this.checked)"><span>'
+      + esc(drT("I confirm the written notices were sent and the waiting time is over.")) + '</span></label>'
+      + '<p class="pfx-ctx">' + esc(drT("After you press Mark left, final settlement is due within 2 working days. "
+        + "{0} can no longer sign in, and phone check-in stops.", [first])) + '</p>'
+      + '<div class="pfx-err" id="awm-err" role="alert">' + esc(m.err || "") + '</div>'
+      + '<div class="pfx-acts"><button type="button" class="btn" onclick="awMarkClose()">' + esc(drT("Cancel")) + '</button>'
+      + '<button type="button" class="btn btn-primary" id="awm-send" onclick="awMarkSend()"' + (m.sending ? " disabled" : "") + '>'
+      + esc(m.sending ? drT("Marking left\u2026") : drT("Mark left")) + '</button></div>';
+  }
+  lvHost(h + '</div></div>');
+  var f = document.getElementById(m.done ? "awm-first" : m.focus === "tick" ? "awm-tick" : m.focus === "send" ? "awm-send" : "awm-date");
+  if (f) f.focus();
+}
+function awMarkSend() {
+  var m = AWM;
+  if (!m || m.sending) return;
+  var first = lvFirst(m.name), today = lvIso(new Date());
+  m.err = ""; m.focus = "send";
+  if (!m.date) { m.err = drT("Choose the last day {0} actually worked.", [first]); m.focus = "date"; }
+  else if (m.date > today) { m.err = drT("The last working day cannot be in the future."); m.focus = "date"; }
+  else if (!m.tick) { m.err = drT("Tick the box to confirm the written notices were sent and the waiting time is over."); m.focus = "tick"; }
+  if (m.err) { awMarkPaint(); return; }
+  m.sending = true;
+  var gen = ++m.gen;
+  awMarkPaint();
+  /* OPS-8: the browser gives up after 10 seconds and says so honestly. A late answer is ignored. */
+  var timer = setTimeout(function () {
+    if (AWM !== m || gen !== m.gen || !m.sending) return;
+    m.gen++; m.sending = false; m.err = awUnsure(); m.focus = "send"; awMarkPaint();
+  }, 10000);
+  gpFetch(AW_MARK_API, {employee: m.id, last_working_day: m.date, confirmed: 1}, {lostAnswerHandled: true}).then(function (r) {
+    if (AWM !== m || gen !== m.gen) return;
+    clearTimeout(timer); m.sending = false;
+    m.done = {last: (r && r.last_working_day) || m.date, on: (r && r.marked_on) || today};
+    awMarkPaint();
+  }, function (e) {
+    if (AWM !== m || gen !== m.gen) return;
+    clearTimeout(timer); m.sending = false;
+    /* Our own refusals say "Nothing was changed." where that is true. Any other server sentence, a crash
+       or a lost connection must not claim it (PRIV-4). */
+    m.err = e && e.server ? e.message + (e.exc_type === "PermissionError" ? "" : " " + awUnsure()) : awUnsure();
+    m.focus = "send"; awMarkPaint();
+  });
+}
+function awMarkDone() {
+  var m = AWM;
+  AWM = null; lvHost("");
+  if (!m) return;
+  awDrop(m.id);
+  if (hmEl("hm-ov")) { var c = document.querySelector("#hm-sheet .hm-sh-h button"); if (c) c.focus(); }
+  else AW.after = function () { var f = hmEl("home-absent-h"); if (f && f.focus) f.focus(); };
+  awLoad();
+}
+
+/* "A day wrong?" opens the person's own attendance month, where the day card already offers the fix request. */
+function awOpenOwnMonth(ym) {
+  var p = /^(\d{4})-(\d{2})/.exec(ym || "");
+  if (p) { acState.year = parseInt(p[1], 10); acState.month = parseInt(p[2], 10); }
+  acState.team = false; acState.employee = null; acState.open = null;
+  switchPanel("att-record", null);
+}
+
+/* The person's own line (from get_employee_dashboard's absent_line): the same fact their manager reads. */
+function awOwn(line) {
+  var el = hmEl("home-absent-own");
+  if (!el) return;
+  if (!line || !line.kind) { el.innerHTML = ""; el.style.display = "none"; if (window.homeReflow) homeReflow(); return; }
+  var what = line.kind === "a"
+    ? drT("You were marked absent {0} working days ({1}).", [line.days, awSpan(line.first, line.last)])
+    : drT("You were marked absent {0} working days this month.", [line.days]);
+  var rest = line.can_apply
+    ? drT("No leave application on record. If you were on leave, apply here.")
+    : drT("No leave application on record. You cannot apply for these days yourself. Ask HR.");
+  var counted = drT("The days shown as Absent in your attendance month are the ones counted, except days where there is a punch, an open fix request or a leave.");
+  var now = new Date();
+  var month = line.kind === "a" && line.first ? line.first
+    : now.getFullYear() + "-" + ("0" + (now.getMonth() + 1)).slice(-2);
+  el.innerHTML = '<p>' + esc(what + " " + rest + " " + counted) + '</p>'
+    + (line.can_apply ? '<button type="button" class="btn btn-outline" data-hm="aw-apply">' + esc(drT("Apply leave")) + '</button>' : "")
+    + '<button type="button" class="btn btn-outline" data-hm="aw-mine" data-m="' + esc(month.slice(0, 7)) + '">' + esc(drT("A day wrong? Check your attendance")) + '</button>';
+  el.style.display = "";
+  if (window.homeReflow) homeReflow();
+}
+
+/* The check-in hero on a phone: one line and the Check In button; Today opens the rest. */
+function ciToggleToday() {
+  var h = document.querySelector(".checkin-hero"), b = hmEl("ci-today-btn");
+  if (!h || !b) return;
+  var open = h.classList.toggle("ci-open");
+  b.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
 function loadHome() {
   const ciBtn = document.getElementById("ci-btn");
 
@@ -12915,6 +13351,7 @@ function loadHome() {
   homeNotices();
   homeBirthdays();
   homeDashboard();
+  awLoad();   /* slice 194: a no-op until the roles are known and unless this person may ask */
   hmWatchGrid();
 }
 
@@ -12924,6 +13361,7 @@ function homeDashboard() {
   api("get_employee_dashboard", {}, function(data) {
     if (data.no_employee) { renderHolidays([]); return; }
     loadHomeLeave(data.leave_balances);
+    awOwn(data.absent_line);
 
     renderHolidays(data.holidays || [], data.holiday_note);
   }, function(e) { failBox("holidays-list", e, homeDashboard); });
@@ -15586,6 +16024,8 @@ function loadPortalContext() {
     window._roles.is_hr      = !!ctx.is_hr;
     window._roles.leadership = (ctx.roles || []).indexOf("Leadership") !== -1;   /* slice 090 */
     window._roles.is_system_manager = !!ctx.is_system_manager;   /* slice 076: Pending shows a CXO counts */
+    window._roles.known = true;   /* slice 194: the Absent without leave card waits for this */
+    awLoad();
     if (HM.pend) hmPaintPending();
     window._roles.positions  = !!ctx.positions;
 
@@ -17469,7 +17909,7 @@ function lvHost(html) {
 
 /* Tab stays inside the open sheet or dialog; Escape closes it. */
 function lvKeys(e, close) {
-  if (e.key === "Escape") { close(); return; }
+  if (e.key === "Escape") { e.stopPropagation(); close(); return; }   /* a sheet under this one stays open */
   if (e.key !== "Tab") return;
   var box = e.currentTarget;
   var f = box.querySelectorAll("button:not([disabled]), input:not([disabled]), select, a[href]");
@@ -17484,6 +17924,7 @@ function lvKeys(e, close) {
 function lvHeader(d) {
   var emp = d.employee || {};
   LV.emp = {id: emp.name, name: emp.employee_name || ""};
+  LV.home = false;
   var old = document.getElementById("sc-left-btn");
   if (old) old.remove();
   if (!d.can_report) return;
@@ -17563,15 +18004,16 @@ function lvEmployeeLine(d) {
 
 function lvOpen() {
   if (!LV.emp) return;
-  LV.opener = document.getElementById("sc-left-btn");
-  LV.sheet = {date: lvIso(new Date()), err: "", sending: false, offline: false, done: null};
+  LV.opener = LV.home ? LV.from : document.getElementById("sc-left-btn");
+  /* Slice 197: the date starts empty. A date already filled in is the likely wrong answer. */
+  LV.sheet = {date: "", err: "", sending: false, offline: false, done: null};
   lvPaint();
 }
 
 function lvClose() {
   LV.sheet = null; lvHost("");
-  var o = document.getElementById("sc-left-btn") || LV.opener;
-  if (o && o.focus) o.focus();
+  var o = LV.home ? LV.from : (document.getElementById("sc-left-btn") || LV.opener);
+  if (o && o.isConnected && o.focus) o.focus();
 }
 
 function lvPaint() {
@@ -17590,11 +18032,11 @@ function lvPaint() {
   } else {
     h += '<h2 id="lv-t">' + esc(drT("{0} left?", [LV.emp.name])) + "</h2>"
       + '<div class="pfx-field"><label class="pfx-fl" for="lv-date">' + esc(drT("Last working day")) + "</label>"
-      + '<input type="date" id="lv-date" value="' + esc(s.date) + '" min="' + lvAdd(today, -31) + '" max="'
+      + '<input type="date" id="lv-date" value="' + esc(s.date) + '" max="'
       + lvAdd(today, 60) + '" oninput="lvDate(this.value)" aria-describedby="lv-hint lv-prev">'
       + '<p class="pfx-ctx" id="lv-hint">' + esc(drT("The last day {0} worked, or will work.", [first])) + "</p></div>"
       + '<p class="pfx-ctx" id="lv-prev" role="status">'
-      + esc(drT("You are reporting: {0} · last working day {1}.", [LV.emp.name, fmtDate(s.date)])) + "</p>"
+      + esc(lvReporting(s.date)) + "</p>"
       + '<p class="pfx-ctx">' + esc(drT(
           "This is sent for confirmation. Until it is confirmed, nothing changes for {0}: {0} stays on your team and is shown as working.",
           [first])) + "</p>"
@@ -17607,20 +18049,28 @@ function lvPaint() {
       + "</button></div>";
   }
   lvHost(h + "</div></div>");
-  var f = document.getElementById(s.done ? "lv-first" : (s.err || s.offline ? "lv-send" : "lv-date"));
+  var f = document.getElementById(s.done ? "lv-first" : (s.err || s.offline ? (s.date ? "lv-send" : "lv-date") : "lv-date"));
   if (f) f.focus();
+}
+
+/* With no date chosen yet (slice 197) the line names only the person. */
+function lvReporting(iso) {
+  return iso ? drT("You are reporting: {0} · last working day {1}.", [LV.emp.name, fmtDate(iso)])
+             : drT("You are reporting: {0}.", [LV.emp.name]);
 }
 
 function lvDate(v) {
   if (!LV.sheet) return;
   LV.sheet.date = v;
   var p = document.getElementById("lv-prev");
-  if (p) p.textContent = drT("You are reporting: {0} · last working day {1}.", [LV.emp.name, fmtDate(v)]);
+  if (p) p.textContent = lvReporting(v);
 }
 
 function lvSend() {
   var s = LV.sheet;
   if (!s || s.sending) return;
+  /* Slice 197: nothing is sent without a date; the server says the same sentence for a caller that skips this. */
+  if (!s.date) { s.err = drT("Give the last working day as a date."); s.offline = false; lvPaint(); return; }
   s.sending = true; s.err = ""; s.offline = false; lvPaint();
   gpFetch(LV.api + "send_leaver_report", {employee: LV.emp.id, last_working_day: s.date},
           {lostAnswerHandled: true}).then(function (r) {
@@ -17642,6 +18092,8 @@ function lvSend() {
 function lvDone() {
   var s = LV.sheet, r = s && s.done;
   LV.sheet = null; lvHost("");
+  /* Slice 197: opened from the Home tile, so there is no Scorecard to write into; the row turns to the chip. */
+  if (LV.home) { if (r) awReported(LV.emp.id); return; }
   var b = document.getElementById("sc-left-btn");
   if (b) b.remove();
   var body = document.getElementById("sc-body");
@@ -22753,6 +23205,8 @@ function deleteDrawerNote(noteId, empId) {
     gpFetch("alvoraa_portal.goals_api.get_goal_detail", {goal_id: goalId}).then(function(g) {
       var pct = Math.round(g.progress_pct || 0);
       var tColor = gpTrajColor(g.trajectory);
+      /* ALV-748 (L1): the numbers of someone outside your line or HR scope arrive blank. Say so; never draw 0%. */
+      var hid = !!g.numbers_hidden, notShown = "\u2013 Not shown", why = "Shown only to this person, their manager and HR";
 
       var el;
       el = document.getElementById("gp-dp-name");         if (el) el.textContent = g.goal_name;
@@ -22762,15 +23216,15 @@ function deleteDrawerNote(noteId, empId) {
       if (el) el.textContent = g.is_organisational
         ? "Organisational objective — not derived from anything above"
         : (g.cascade_name || g.goal_cascade || "");
-      el = document.getElementById("gp-dp-ring");         if (el) el.innerHTML = gpProgressRing(pct, tColor, 60);
-      el = document.getElementById("gp-dp-progress-line");if (el) el.textContent = (g.actual_progress || 0) + " / " + g.target_value + " " + (g.unit || "");
+      el = document.getElementById("gp-dp-ring");         if (el) el.innerHTML = hid ? "" : gpProgressRing(pct, tColor, 60);
+      el = document.getElementById("gp-dp-progress-line");if (el) el.textContent = hid ? notShown : (g.actual_progress || 0) + " / " + g.target_value + " " + (g.unit || "");
       /* R5: the owner and the line see that a review holds this objective. */
-      el = document.getElementById("gp-dp-trajectory");   if (el) el.innerHTML = gpTrajBadge(g.trajectory) + " " + riReviewBadge(g.review_badge);
-      el = document.getElementById("gp-dp-status");       if (el) el.innerHTML = gpStatusBadge(g.status);
+      el = document.getElementById("gp-dp-trajectory");   if (el) el.innerHTML = (hid ? "<div style=\"color:var(--text3);font-size:var(--fs-xs);font-weight:400;white-space:normal\">" + why + "</div>" : gpTrajBadge(g.trajectory) + " ") + riReviewBadge(g.review_badge);
+      el = document.getElementById("gp-dp-status");       if (el) el.innerHTML = hid ? "" : gpStatusBadge(g.status);
       el = document.getElementById("gp-dp-start");        if (el) el.textContent = gpFmtDate(g.start_date);
       el = document.getElementById("gp-dp-end");          if (el) el.textContent = gpFmtDate(g.end_date);
-      el = document.getElementById("gp-dp-target");       if (el) el.textContent = g.target_value + " " + (g.unit || "");
-      el = document.getElementById("gp-dp-actual");       if (el) el.textContent = (g.actual_progress || 0) + " " + (g.unit || "");
+      el = document.getElementById("gp-dp-target");       if (el) el.textContent = hid && g.target_value == null ? notShown : g.target_value + " " + (g.unit || "");
+      el = document.getElementById("gp-dp-actual");       if (el) el.textContent = hid ? notShown : (g.actual_progress || 0) + " " + (g.unit || "");
       el = document.getElementById("gp-dp-assignee");     if (el) el.textContent = g.employee_name || g.employee || "—";
       el = document.getElementById("gp-dp-owner");        if (el) el.textContent = g.created_by_name || g.owner || "—";
       el = document.getElementById("gp-dp-cv-row");       if (el) el.style.display = g.company_value ? "" : "none";
@@ -22833,9 +23287,10 @@ function deleteDrawerNote(noteId, empId) {
             return "<div class=\"gp-contrib\">" +
               "<div class=\"gp-contrib-hdr\">" +
                 "<span class=\"gp-contrib-name\">" + gpEsc(c.employee_name) + "</span>" +
-                "<span class=\"gp-contrib-avg\">" + pfNum(c.avg_attainment) + "% avg</span>" +
+                "<span class=\"gp-contrib-avg\">" + (c.avg_attainment === null ? notShown : pfNum(c.avg_attainment) + "% avg") + "</span>" +
               "</div>" +
               c.kpis.map(function(k) {
+                if (k.numbers_hidden) return "<div class=\"gp-contrib-kpi\"><span>" + gpEsc(k.kpi_name) + "</span><span style=\"color:var(--text3)\">" + notShown + "</span></div>";
                 var colour = pfAttColor(k.attainment_pct || 0);
                 return "<div class=\"gp-contrib-kpi\">" +
                   "<span>" + gpEsc(k.kpi_name) + "</span>" +
@@ -22851,7 +23306,9 @@ function deleteDrawerNote(noteId, empId) {
 
       var evEl = document.getElementById("gp-dp-evidence");
       if (evEl) {
-        if (!g.evidence || !g.evidence.length) {
+        if (hid) {   /* R3-3: a hidden goal's evidence is not shown, which is not the same as none */
+          evEl.innerHTML = "<div style=\"color:var(--text3);font-size:var(--fs-sm)\">" + notShown + "</div>";
+        } else if (!g.evidence || !g.evidence.length) {
           evEl.innerHTML = "<div style=\"color:var(--text3);font-size:var(--fs-sm)\">No evidence submitted yet.</div>";
         } else {
           evEl.innerHTML = "<div class=\"gp-evidence-list\">" + g.evidence.map(function(e) {
@@ -25753,6 +26210,12 @@ window.pfRatingLabel = function(value, scale) {
     }).catch(function(e) { btn.disabled = false; fail((e && e.message) || "The measure was not saved. Try again."); });
   };
 
+  /* ALV-748 (B3): a colleague's numbers outside your line or HR scope arrive blank. Say so; never draw 0%. */
+  var TV_WHY_HIDDEN = "Shown only to this person, their manager and HR";
+  function tvNotShown() {
+    return "<div class=\"tv-pct\" title=\"" + TV_WHY_HIDDEN + "\" style=\"font-size:var(--fs-xs);white-space:normal\">&ndash; Not shown</div>";
+  }
+
   function tvGoalRow(g, flat, hasKids, collapsed) {
     var kf = g.scored_by_kra ? kraFigureHtml(g) : null;
     if (kf) _kraMeasureGoals[g.name] = {name: g.name, goal_name: g.goal_name, appraisal_cycle: g.appraisal_cycle, employee: g.employee};
@@ -25786,13 +26249,16 @@ window.pfRatingLabel = function(value, scale) {
           (g.company_value ? "<span class=\"tv-badge\" style=\"background:var(--surface2);color:var(--text2)\" title=\"" + gpEsc(g.company_value) + "\">" + gpEsc(g.company_value) + "</span>" : "") +
           tvOverdueTag(g.is_overdue) + tvCycleTag(g.review_badge) + "</div>" +
         "<div class=\"tv-meta\">" + tvHighlight(g.employee_name || "") +
-          " · target " + (g.target_value || 0) + " " + gpEsc(g.unit || "") +
+          (g.numbers_hidden && g.target_value == null ? "" : " · target " + (g.target_value || 0) + " " + gpEsc(g.unit || "")) +
           " · " + gpFmtDate(g.start_date) + " – " + gpFmtDate(g.end_date) + "</div>" +
+        /* The reason as plain text, once per hidden objective, in the wide column: a phone has no hover. */
+        (g.numbers_hidden ? "<div class=\"tv-why\" style=\"font-size:var(--fs-xs);color:var(--text3);white-space:normal\">" + TV_WHY_HIDDEN + "</div>" : "") +
       "</div>" +
       "<div class=\"tv-right\">" +
+        (g.numbers_hidden ? tvNotShown() :
         "<div class=\"tv-bar\"><div class=\"tv-bar-fill\" style=\"width:" + pct + "%;background:" + colour + "\"></div></div>" +
         (kf ? "<div class=\"tv-pct\" style=\"font-size:var(--fs-xs);white-space:normal\">" + kf.line + "</div>"
-            : "<div class=\"tv-pct\">" + pct + "%</div>") +
+            : "<div class=\"tv-pct\">" + pct + "%</div>")) +
         "<div class=\"tv-acts\">" +
         (kf && mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();gpOpenMeasure('" + gpEsc(g.name) + "')\">+ Add a measure</button>" : "") +
         (mine ? "<button class=\"btn btn-outline btn-sm\" onclick=\"event.stopPropagation();ciOpenForm('" + gpEsc(g.name) + "')\">" + gpEsc(drT("Check in")) + "</button>" +
@@ -25830,13 +26296,14 @@ window.pfRatingLabel = function(value, scale) {
           tvOverdueTag(k.is_overdue) + tvCycleTag(k.review_badge) + "</div>" +
         "<div class=\"tv-meta\">" + tvHighlight(k.employee_name || "") +
           " · " + tvHighlight(k.category || "") +
-          " · target " + (k.target_value || 0) + " " + gpEsc(k.unit || "") +
-          (k.scored_by_kra ? "" : " · weight " + pfNum(k.weightage) + "%") +
+          (k.numbers_hidden ? "" : " · target " + (k.target_value || 0) + " " + gpEsc(k.unit || "") +
+            (k.scored_by_kra ? "" : " · weight " + pfNum(k.weightage) + "%")) +
           (flat && k.objective ? " · under \"" + gpEsc(k.objective) + "\"" : "") + "</div>" +
       "</div>" +
       "<div class=\"tv-right\">" +
+        (k.numbers_hidden ? tvNotShown() :
         "<div class=\"tv-bar\"><div class=\"tv-bar-fill\" style=\"width:" + pct + "%;background:" + colour + "\"></div></div>" +
-        "<div class=\"tv-pct\" style=\"color:" + colour + "\">" + pfNum(k.attainment_pct) + "%</div>" +
+        "<div class=\"tv-pct\" style=\"color:" + colour + "\">" + pfNum(k.attainment_pct) + "%</div>") +
         "<div class=\"tv-acts\">" +
           (mine ? "<button class=\"tv-icon\" title=\"Log progress\" aria-label=\"Log progress\"" +
                   " onclick=\"event.stopPropagation();pfOpenLog('" + gpEsc(k.name) + "')\">" + TV_ICON.log + "</button>" : "") +
@@ -26104,13 +26571,44 @@ window.pfRatingLabel = function(value, scale) {
 
   /* ── HR administration ────────────────────────────── */
 
+  /* Slice 199: words for the company lines. Frappe's `__` when it is on the page; {0} filled in one place. */
+  function pfCoT(text, args) {
+    var out = (typeof window.__ === "function") ? window.__(text) : text;
+    (args || []).forEach(function(a, i) { out = out.split("{" + i + "}").join(String(a)); });
+    return out;
+  }
+
+  /* "A", "A and B", "A, B and C". The server sends only the caller's own companies; none for a CXO. */
+  function pfCompanyNames(names) {
+    if (names.length < 2) return names.join("");
+    return pfCoT("{0} and {1}", [names.slice(0, -1).join(", "), names[names.length - 1]]);
+  }
+
+  /* The "Showing people of ..." line, and for HR with no company the setup line in place of the body with the
+     two buttons hidden. The server refuses them too; this only stops offering what would be refused. True when
+     the person has no company. */
+  function pfHrScope() {
+    var s = _pfSetup || {}, none = !!s.no_company, line = document.getElementById("pf-hr-scope");
+    if (line) line.textContent = (!none && (s.companies || []).length)
+      ? pfCoT("Showing people of {0}.", [pfCompanyNames(s.companies)]) : "";
+    ["pf-hr-new", "pf-hr-export", "pf-hr-cycle"].forEach(function(id) {
+      var b = document.getElementById(id);
+      if (b) b.style.display = none ? "none" : "";
+    });
+    if (none) {
+      pfSetHtml("pf-hr-body", "<div class=\"callout callout-warn\" role=\"status\">" + gpEsc(pfCoT(
+        "You are not set up to look after any company, so no people or reviews are listed. Ask an HR manager to add your company.")) + "</div>");
+    }
+    return none;
+  }
+
   window.pfLoadHr = function(force) {
-    if (_pfSetup && !force) { pfLoadHrCycle(); return; }
+    if (_pfSetup && !force) { if (!pfHrScope()) pfLoadHrCycle(); return; }
     pfSetHtml("pf-hr-body", pfEmpty("Loading setup…"));
     pf("hr_get_setup").then(function(s) {
       _pfSetup = s;
       pfFillHrSelects();
-      pfLoadHrCycle();
+      if (!pfHrScope()) pfLoadHrCycle();
     }).catch(function(e) {
       pfSetHtml("pf-hr-body", "<div class=\"callout callout-warn\">Failed to load HR setup: " + gpEsc(e.message) + "</div>");
     });
@@ -30288,7 +30786,8 @@ window.pfRatingLabel = function(value, scale) {
       var who = f.manager ? drT("{0} and HR can read this. When HR opens your notes, it is recorded.", [f.manager])
                           : drT("We have no manager on record for you. HR will be told, and only you and HR can read this until one is set.");
       var body = '<div class="hm-sh-p"><p class="ci-note">' + esc(who) + "</p><p class=\"ci-note\">"
-        + esc(drT("Your words are kept on this phone until you send them.")) + "</p>"
+        + esc(myHrApp ? drT("Your words are kept while My HR stays open. Send them before it locks.")
+                      : drT("Your words are kept on this phone until you send them.")) + "</p>"
         + (f.checked_in ? '<p class="ci-note">' + esc(drT("You have already checked in for {0}. You can add another note.", [f.label])) + "</p>" : "")
         + '<div class="ci-top" role="alert" style="display:none"></div>'
         + f.goals.map(function (g, i) { return ciGoalHtml(g, i, draft); }).join("") + "</div>";
@@ -31722,6 +32221,7 @@ window.pfRatingLabel = function(value, scale) {
   function apsHtmlSelectEmps() {
     return '<div class="aps-s-title">Select Employees</div>' +
       '<div class="aps-s-sub">Filter active employees and select who to include in this cycle. An appraisal will be created for each selected person.</div>' +
+      '<div class="aps-s-sub" id="aps-scope-line" role="status"></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">' +
         '<div><div class="gp-label" style="margin-bottom:4px">Department</div>' +
         '<select class="gp-input" id="aps-f-dept" style="height:34px;padding:6px 8px" onchange="apsEmpFetch()"><option value="">All Departments</option></select></div>' +
@@ -31852,6 +32352,9 @@ window.pfRatingLabel = function(value, scale) {
   }
 
   function apsPopulateEmpDropdowns(opts) {
+    var scopeLine = document.getElementById("aps-scope-line");
+    if (scopeLine) scopeLine.textContent = (opts.companies || []).length
+      ? pfCoT("Showing people of {0}.", [pfCompanyNames(opts.companies)]) : "";
     function fill(id, items, valFn, lblFn) {
       var sel = document.getElementById(id);
       if (!sel || sel.options.length > 1) return;
@@ -32056,6 +32559,12 @@ window.pfRatingLabel = function(value, scale) {
       if (btn) { btn.disabled = false; btn.textContent = "Launch Cycle"; }
       var msg = r.message || (launch ? "Cycle launched." : "Draft saved.");
       if (window.frappe && frappe.show_alert) frappe.show_alert({message: msg, indicator: "green"}, 5);
+      if (r.left_out) {
+        /* Slice 199: a number, no names. It stays on the HR tab until HR's next action (the toast is gone in 6 s). */
+        pfSetHtml("pf-hr-msg", "<div class=\"callout callout-warn\" role=\"status\" style=\"margin-bottom:8px\">" + gpEsc(r.left_out === 1
+          ? pfCoT("1 person is not in your companies and was left out.")
+          : pfCoT("{0} people are not in your companies and were left out.", [r.left_out])) + "</div>");
+      }
       if (launch) {
         switchPanel("goals");
         gpShowTab("hr");

@@ -527,28 +527,39 @@ class QaDeskBellMatch(CheckBase):
 		self.assertEqual(self.fake.calls, [])
 
 	def test_statements_for_an_office_login_with_fresh_rows_are_not_higher_than_before_the_change(self):
-		"""Measured, before (the round-1 rule, put back in memory) and after. Eight fresh Frappe-type rows."""
+		"""Measured, before (the round-1 rule, put back in memory) and after, for three mixes of eight fresh rows.
+		The two runs of each mix start from the same stored state and a warm cache (one throw-away run first)."""
 		def old_rule(person, office, fresh):
 			ours = [r for r in fresh if r.document_type in notices.NOTICE_DOCTYPES]
 			others = [r for r in fresh if r.document_type not in notices.NOTICE_DOCTYPES]
 			shown = notices.bell_rows(person, ours, [])[0] if ours else []
 			return shown or (others if office else [])
 
-		def measure(rule):
+		def measure(rule, doctypes):
 			frappe.db.delete("Notification Log", {"for_user": user("Ravi")})
 			frappe.db.set_value(SUB, {"user": user("Ravi")}, "last_pushed", day_at(10, 0), update_modified=False)
 			for n in range(8):
-				row = self.notice("Ravi", day_at(10, 1, n), doctype="ToDo" if n % 2 else notices.ANNOUNCEMENT, name="M%d" % n)
-				frappe.db.set_value("Notification Log", row, "type", "Assignment" if n % 2 else "Alert", update_modified=False)
+				dt = doctypes[n % len(doctypes)]
+				row = self.notice("Ravi", day_at(10, 1, n), doctype=dt, name="M%d" % n)
+				frappe.db.set_value("Notification Log", row, "type", "Alert" if dt == notices.ANNOUNCEMENT else "Assignment",
+				                    update_modified=False)
 			with patch.object(web_push, "_pushable", rule), SqlSpy() as spy:
 				self.run_at(10, 5)
 			return len(spy.all)
 
 		self.baseline("Ravi")
-		after = measure(web_push._pushable)
-		before = measure(old_rule)
-		print("\n[measure] office login, 8 fresh rows: statements before=%d after=%d" % (before, after))
-		self.assertLessEqual(after, before)
+		# ToDo and Attendance are notice document types (the leaver outcome line, the held-day line), so the old rule hid a
+		# Frappe assignment on them from an office login and sent NOTHING; the new rule pushes it. That run is longer by exactly the
+		# cost of one push (company "last good" write, the person's commit), so it is measured but not compared.
+		mixes = {"8 notices": [notices.ANNOUNCEMENT], "8 Employee rows": ["Employee"],
+		         "4 notices + 4 Employee": [notices.ANNOUNCEMENT, "Employee"], "8 ToDo rows": ["ToDo"]}
+		for label, doctypes in mixes.items():
+			measure(old_rule, doctypes)                       # warm up
+			before = measure(old_rule, doctypes)
+			after = measure(web_push._pushable, doctypes)
+			print("\n[measure] office login, %s: statements before=%d after=%d" % (label, before, after))
+			if label != "8 ToDo rows":
+				self.assertLessEqual(after, before, label)
 
 	def test_a_portal_only_login_still_follows_the_page_filter_for_a_frappe_assignment(self):
 		self.baseline("Rahul")

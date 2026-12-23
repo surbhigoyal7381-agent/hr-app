@@ -1,0 +1,35 @@
+flowchart TD
+  EX["EXAMPLE v2. Anita Verma packs orders at a made-up distributor. Last week she tapped Turn on for this phone. Anything that lands in her bell now also reaches the phone: a notice from HR, a mark waived, a loan step, a check-in due. Today HR sends: Holiday on Friday. Her phone is locked in her pocket."]
+  EX --> S1["Something new is written to Anita's bell as a notice. Same as today."]
+  S1 --> D0{"Is it one of the kinds the Notices page shows? OPEN Q1"}
+  D0 -- "No, it is a Desk-only row" --> B0["Bell on Desk only. No phone. Same as today."]
+  D0 -- "Yes" --> D1{"Is push switched on for Anita's company?"}
+  D1 -- "No" --> B1["Notice stays in the bell only. Nothing else happens. Same as today."]
+  D1 -- "Yes" --> D2{"Has Anita turned push on for this phone?"}
+  D2 -- "No" --> B1
+  D2 -- "Yes" --> D3{"Is the stop-all switch on?"}
+  D3 -- "Yes" --> B1
+  D3 -- "No" --> D4{"Is it night, 9 pm to 7 am?"}
+  D4 -- "Yes, and we skip it" --> B2["No push. Notice waits in the bell. No catch-up in the morning."]
+  D4 -- "No" --> D5{"Is Anita still active with a working login?"}
+  D5 -- "No, she has left" --> B3["No push. Her phone's push is removed."]
+  D5 -- "Yes" --> D9{"Has Anita already had her daily limit of pushes? OPEN Q5"}
+  D9 -- "Yes" --> B8["No push. The notice waits in the bell."]
+  D9 -- "No" --> S2["Her phone shows one fixed line from Alvora. No names, no pay, no reasons, and never the kind. A second push replaces the first on the lock screen. OPEN Q7: the words"]
+  S2 --> D6{"What does the phone's push service say?"}
+  D6 -- "Delivered" --> D7{"Does Anita tap it?"}
+  D6 -- "This phone is gone or Anita blocked it" --> B4["The push for that phone is deleted. The bell still holds the notice. Anita sees a plain line in her profile: push is off on this phone."]
+  D6 -- "No answer, service down" --> B5["Nothing reaches the phone. The send is written in a log, without the words. The bell still holds the notice."]
+  D7 -- "Yes" --> S3["The portal opens on Notices. If Anita is signed out she signs in first, then lands on Notices."]
+  D7 -- "No, she ignores it" --> B6["The notice stays unread in the bell. No second push for the same notice."]
+  S3 --> E1["Tapping the push does not mark anything read. The Notices page does that, as today."]
+  HD["HELD DAY. A day not paid yet is renewed every morning in the same bell row, not written new."] --> D10{"Push on the first day only, or every morning? OPEN Q3"}
+  D10 -- "First day only (recommended)" --> B9["One push when it first appears. The bell lights again each morning. The phone stays quiet."]
+  D10 -- "Every morning" --> S2
+  WO["WORK OWED. A manager has a leave request to approve. Nothing is written in the bell for this; it is counted live."] --> D11{"In this slice, or the next? OPEN Q2"}
+  D11 -- "Next slice (recommended)" --> B10["Not pushed in this slice. It still shows in the bell as today."]
+  D11 -- "This slice" --> S5["A check every few minutes finds a kind of work that grew, and sends one push. About 4 minutes late."]
+  S5 --> D3
+  SH["SHARED PHONE. Anita lends her phone to Ravi, who signs in as himself."] --> D8{"Did Anita sign out first?"}
+  D8 -- "Yes" --> S4["Anita's push for this phone is removed at sign-out. Ravi sees the ask card for himself. He decides."]
+  D8 -- "No, her sign-in stays" --> B7["Pushes for Anita keep arriving on that phone. One fixed line limits the harm. Accepted in the brief gate."]

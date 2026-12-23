@@ -337,7 +337,9 @@ drop a rise; overnight work is not caught up at 07:00. Not approval to push.
 She said "Yes, yes" to: "Do you approve items 1 and 2 as recommended, and do you want me to fix item 3 now or after the pilot?"
 
 1. Key change (D-25 / R4-1): **runbook line, no code.** Written at the end of `07-devops-inputs.md`.
-2. Employee's own Turn off (D-28 / R4-2): **built.** Commit `687af232`. "Could not turn off. Nothing changed." and the strip stays "On" only when both steps failed. Break-test run: with the rule disabled, the two new checks fail.
+2. Employee's own Turn off (D-28 / R4-2): **built.** The commit is titled "the employee's own Turn off says ..." on the slice branch (its id changes with each rebase). "Could not turn off. Nothing changed." and the strip stays "On" only when both steps failed. Break-test run: with the rule disabled, the two new checks fail.
 3. Error records (D-26 / R4-4): she did not pick "now" or "after". My reading (mine, not her words): after the pilot, as I had recommended. Logged as a ticket.
 
 F5 closed: a corrections table now sits at the top of `02-functional-spec-v2.md`, and a correction note at the top of `01b-ux-design.md`.
+
+After the change: full screen-test run, 81 files run, 0 failed (run by me, 24 Dec). Branch rebased onto origin/dev `d283f62a`; what came in was documents only (slices 194 and 197). ALV-786 logged for the error-records point. Not pushed.

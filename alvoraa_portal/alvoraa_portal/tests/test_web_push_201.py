@@ -1353,14 +1353,16 @@ class TestFixRound2(CheckBase):
 		self.subscribe("Rahul")
 		addr = address("Rahul-1")
 		old_request = getattr(frappe.local, "request", None)
+		frappe.cache.delete_keys("rl:None")          # with a request set the limiter counts; earlier runs must not use the allowance
+		self.addCleanup(frappe.cache.delete_keys, "rl:None")
 		for name, call in (("state", lambda: web_push.state(endpoint=addr)),
 		                   ("subscribe", lambda: web_push.subscribe(addr)),
 		                   ("unsubscribe", lambda: web_push.unsubscribe(endpoint=addr))):
 			since = frappe.utils.now()
 			frappe.local.request = frappe._dict(method="POST", path="/api/method/alvoraa_portal.web_push." + name, referrer="")
-			frappe.form_dict["endpoint"] = addr                # what Frappe keeps from the request
 			try:
 				with as_user("Rahul"), patch.object(web_push, "_name", side_effect=RuntimeError("db said no: " + addr)):
+					frappe.form_dict["endpoint"] = addr        # what Frappe keeps from the request (set_user wipes it, so set it here)
 					with self.assertRaises(frappe.PermissionError, msg=name):
 						call()
 			finally:
@@ -1456,6 +1458,8 @@ class TestFixRound2(CheckBase):
 
 	def test_d16_the_titles_the_stop_counts_are_the_ones_the_code_really_writes(self):
 		from alvoraa_portal import inbox_api
-		sources = {"web_push": open(web_push.__file__).read(), "inbox_api": open(inbox_api.__file__).read()}
+		mine, theirs = open(web_push.__file__).read(), open(inbox_api.__file__).read()
 		for title in web_push.ERROR_TITLES:
-			self.assertTrue(any('"%s"' % title in text for text in sources.values()), title)
+			quoted = '"%s"' % title
+			# in web_push.py the list itself holds the title once, so a real use is a second one
+			self.assertTrue(mine.count(quoted) >= 2 or quoted in theirs, title)

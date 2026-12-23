@@ -117,7 +117,7 @@ The HR user and the time are already on the comment row, so they are not typed a
 
 | Risk | Owner | Accepted |
 |---|---|---|
-| HR ticks without sending the notices. We record the claim, not the letters | Employer (counsel: HR confirms every case) | Not yet: Surbhi |
+| HR ticks without sending the notices. We record the claim, not the letters | Employer (counsel: HR confirms every case) | The company owns it, her decision 23 Dec 2026 |
 | One HR person can mark left alone | Surbhi | Yes, 21 Dec 2026 ("HR marks left directly") |
 | Desk has no tick or note | Surbhi | Not yet: Q3 |
 | Wrong person marked: login, phone and pay stop until HR fixes it in Desk | Surbhi | Yes, 21 Dec 2026 (no Undo button) |

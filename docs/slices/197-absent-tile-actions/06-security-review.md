@@ -111,7 +111,7 @@ Note: the reverse is also true at `employee.py:306`: saving the person back to A
 
 | Risk | Owner | Accepted |
 |---|---|---|
-| **HR ticks "notices were sent" without sending them.** We record the claim, not the letters | Employer, by counsel's rule; product decision Surbhi | **Not yet. Needs Surbhi's name and a date before dev** |
+| **HR ticks "notices were sent" without sending them.** We record the claim, not the letters | Employer, by counsel's rule; product decision Surbhi | **Owned by the company (the employer using the feature), her decision 23 Dec 2026** |
 | Rare: person is Left with the note, but the login is back on after a late hook failure (D2) | Surbhi; the read-only count after each release (OPS-10, OPS-11) is DevOps's | Yes, Surbhi, 22 Dec 2026 ("approve, go with your recommendations") |
 | Desk can set Left with no tick and no note (Q3) | Surbhi | Yes, Surbhi, 22 Dec 2026 |
 | One HR person can mark left alone | Surbhi | Yes, 21 Dec 2026 |

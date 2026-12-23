@@ -344,3 +344,9 @@ Her words: "yes, re-time it on dev after release".
 Her words: "keep the full name, run the browser pass".
 - The reporter line keeps the reporting manager's full name. The prototype's first name only ("Ritu") is not followed, on her word, because two managers on one team can share a first name.
 - The browser pass the review asked for (See all sheet, success sheet, dark theme, 200% text, screen reader, tile at 1440 px) is run before dev, not accepted as a gap.
+
+## Her decisions after the PM final review, 23 Dec 2026
+
+- "The company owns it": the risk that HR ticks "notices were sent" without sending them is owned by the company (the employer using the feature), as counsel's rule puts it on the employer.
+- "Yes": a separate ticket for Frappe's crash records holding names (security W1); and the two small prototype differences are accepted (the sheet is 560 px wide at every size; tile and rows a few px taller than drawn).
+- Still open: her yes on the approved-leave sentence.

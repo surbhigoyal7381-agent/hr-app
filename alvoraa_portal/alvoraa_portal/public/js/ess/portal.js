@@ -10434,12 +10434,17 @@ function wpTurnOn() {
   });
 }
 
+/* Turning off has two steps: the server forgets this phone's address, and the browser gives the address up. Either one
+   is enough to stop notices reaching this phone. Only when BOTH failed is the phone still on, and the person is told so. */
 function wpTurnOff() {
-  var sub = WP.sub, ep = sub ? sub.endpoint : null;
+  var sub = WP.sub, ep = sub ? sub.endpoint : null, failed = 0;
   WP.sheet = ""; WP.sub = null;
-  (ep ? gpFetch(WP_API + "unsubscribe", {endpoint: ep}).catch(function () {}) : Promise.resolve())
-    .then(function () { return sub ? sub.unsubscribe().catch(function () {}) : null; })
-    .then(function () { wpFlag(1); wpDraw("quiet"); wpFocus(".wp-quiet button"); wpToast("Notifications are off for this phone."); });
+  (ep ? gpFetch(WP_API + "unsubscribe", {endpoint: ep}).catch(function () { failed++; }) : Promise.resolve())
+    .then(function () { return sub ? sub.unsubscribe().then(function (ok) { if (ok === false) failed++; }, function () { failed++; }) : null; })
+    .then(function () {
+      if (sub && failed === 2) { WP.sub = sub; wpDraw("on"); wpFocus(".wp-st"); toast(drT("Could not turn off. Nothing changed."), "err"); return; }
+      wpFlag(1); wpDraw("quiet"); wpFocus(".wp-quiet button"); wpToast("Notifications are off for this phone.");
+    });
 }
 
 function wpAct(act) {

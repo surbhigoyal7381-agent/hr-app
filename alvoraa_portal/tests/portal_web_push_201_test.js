@@ -39,7 +39,7 @@ function boot(o) {
   const routes = Object.assign({get_checkin_status: {ok: {no_employee: 1}}, get_portal_context: {ok: {}},
     get_employee_dashboard: {ok: {no_employee: true}}, notices_feed: {ok: {unread: 0, capped: false, any: false,
     can_send: 0, items: []}}}, o.routes || {});
-  const sub = { endpoint: "https://push.example.test/send/abc", unsubscribe() { UNSUBS.push(1); current = null; return Promise.resolve(true); } };   /* a real browser has no subscription after this */
+  const sub = { endpoint: "https://push.example.test/send/abc", unsubscribe() { UNSUBS.push(1); if (o.unsubFails) return Promise.reject(new Error("AbortError")); current = null; return Promise.resolve(true); } };   /* a real browser has no subscription after this */
   let current = o.existing ? sub : null;
   const reg = { pushManager: {
     getSubscription: () => Promise.resolve(current),
@@ -338,16 +338,21 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   await settle(500); g.window.orgLoadPush(); await settle(150);
   yes(!/last good send|last sent|good send/i.test(g.$("org-push-card").textContent), "QA r4: no 'last good send' line on the HR card");
 
-  /* ── QA round 4: KNOWN DEFECT (left on purpose, the engineer's point 8). The employee's own Turn off swallows a failed
-        server call and draws "off". Today this check PASSES; when the defect is fixed it must be changed to want "Could not
-        turn off. Nothing changed." ── */
+  /* ── The employee's own Turn off (her yes, 24 Dec 2026). Two steps: the server forgets the address, the browser gives
+        it up. One step failing still leaves the phone off, and the strip says off. Both failing leaves it on, and the
+        person is told "Could not turn off. Nothing changed." ── */
   g = boot({routes: {state: {ok: {on: true, mine: true, name: "Anita", key: KEY}}, unsubscribe: "drop"}, existing: true});
   await g.open();
   g.press(g, "Turn off"); await settle(300);
-  yes(g.strip().startsWith("Notifications on this phone are off"),
-    "KNOWN DEFECT: the own Turn off draws 'off' although the server call failed (the row stays until its address dies)");
-  yes(/Notifications are off for this phone\./.test(g.$("toast-wrap").textContent),
-    "KNOWN DEFECT: and says so in a toast, with no failure sentence");
+  yes(g.strip().startsWith("Notifications on this phone are off"), "own Turn off: server call failed, browser gave the address up: reads off");
+  yes(/Notifications are off for this phone\./.test(g.$("toast-wrap").textContent), "own Turn off: and says off");
+  g = boot({routes: {state: {ok: {on: true, mine: true, name: "Anita", key: KEY}}, unsubscribe: "drop"}, existing: true, unsubFails: true});
+  await g.open();
+  g.press(g, "Turn off"); await settle(300);
+  yes(g.strip().startsWith("On for this phone, for Anita"), "own Turn off: both steps failed: the strip still reads On");
+  eq(g.$("toast-wrap").textContent.trim(), "Could not turn off. Nothing changed.", "own Turn off: both steps failed: the failure sentence, and no 'off' sentence");
+  g.press(g, "Turn off"); await settle(300);
+  eq(g.UNSUBS.length, 2, "own Turn off: after a failure the button still works (a second try reaches the browser)");
 
   console.log("\nweb push 201 DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

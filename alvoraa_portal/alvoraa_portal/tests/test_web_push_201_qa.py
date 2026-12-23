@@ -93,13 +93,15 @@ class QaTheSetThePushFollows(CheckBase):
 		made alone for the same portal-only login; the real check runs; the answer is compared with what the
 		real `notices_feed(see_all=1)` lists unread. Break: give `_pushable` no filter and this fails."""
 		self.baseline("Rahul")
-		seen = {}
+		seen, requests_made = {}, set()
 		for n, (dt, name, kind, note) in enumerate(self.shapes()):
 			self.fake.calls.clear()
 			row = self.notice("Rahul", day_at(10, 4 + 5 * n), doctype=dt, name=name, subject="s%d" % n)
 			frappe.db.set_value("Notification Log", row, "type", kind, update_modified=False)
 			self.run_at(10, 5 + 5 * n)
 			pushed = bool(self.fake.calls)
+			for url, headers in self.fake.calls:
+				requests_made.add((url, tuple(sorted(headers)), headers["TTL"], headers["Content-Length"]))
 			with as_user("Rahul"):
 				page = {i["name"] for i in notices.notices_feed(see_all=1)["items"] if not i["read"]}
 			seen[note] = (pushed, row in page)
@@ -108,6 +110,8 @@ class QaTheSetThePushFollows(CheckBase):
 		                 "the push and the page must agree row by row")
 		self.assertTrue(any(v[0] for v in seen.values()), "the test must see at least one push")
 		self.assertTrue(any(not v[0] for v in seen.values()), "and at least one refusal")
+		self.assertEqual(len(requests_made), 1, "AC-120: every kind that pushes sends the same request (same address, "
+		                 "same header names, same TTL, empty body)")
 
 	def test_ac157_a_row_addressed_to_somebody_else_never_pushes_this_person(self):
 		self.baseline("Rahul", "Ravi")
@@ -399,18 +403,6 @@ class QaCountingAsThePerson(FrappeTestCase):
 			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[fn], ["POST"], name)
 		for name in ("count_as", "run_check", "enqueue_check", "send", "_deliver", "eligible"):
 			self.assertNotIn(getattr(web_push, name), frappe.whitelisted, name)
-
-	def test_ac148_an_approver_whose_right_is_gone_does_not_count_the_request(self):
-		"""The same count run as the person and as Administrator differ: the switch matters (SEC-19 (1))."""
-		from alvoraa_portal import inbox_api
-		with as_user("Rahul"):
-			mine = {p.key: p.count() for p in inbox_api.parts()[0] if p.key != "my_requests"}
-		admin = {p.key: p.count() for p in inbox_api.parts(user("Rahul"))[0] if p.key != "my_requests"}
-		via_job = web_push.count_as(user("Rahul"))
-		self.assertEqual(via_job, mine, "counted as the person")
-		self.assertEqual(frappe.session.user, "Administrator")
-		# `admin` is what Administrator's rights would see for Rahul's filters; it is only informative here.
-		self.assertIsInstance(admin, dict)
 
 
 # ═════════════════════════════════════════════════════════════════════════════

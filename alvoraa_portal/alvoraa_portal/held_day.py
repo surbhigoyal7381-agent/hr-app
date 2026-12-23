@@ -467,8 +467,8 @@ def extra_when(shift, date, when, first_time=None):
 	if not isinstance(when, datetime):
 		when = datetime.combine(getdate(date), when)
 	if shift.get("start_time") and shift.get("end_time") and shift.start_time > shift.end_time:
-		# With no punch yet (a day with none), a time earlier than the shift's start is after midnight (ALV-770).
-		if (when < get_datetime(first_time)) if first_time else (when.time() < _as_time(shift.start_time)):
+		# With no punch yet (a day with none), a time earlier than the shift's start is after midnight (ALV-770). Only a time still on the day: the approval reads it a second time, already moved.
+		if (when < get_datetime(first_time)) if first_time else (when.date() == getdate(date) and when.time() < _as_time(shift.start_time)):
 			when += timedelta(days=1)
 	return when
 

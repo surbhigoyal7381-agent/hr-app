@@ -6,6 +6,7 @@ auto-marking leaves it. Every refusal has a control beside it showing the same a
 """
 
 import json
+from unittest import mock
 
 import frappe
 
@@ -53,7 +54,11 @@ class NoPunchDay(base.PunchFixCase):
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day,
 			                      "to_date": self.day, "reason": reason, "explanation": explanation,
 			                      "alvoraa_review_status": "Waiting"})
-			doc.insert(ignore_permissions=True)
+			real = punch_fix.refuse_no_time_on_no_punch_day
+			# It was filed before the filing check existed, so only the filing refusal is switched off.
+			with mock.patch.object(punch_fix, "refuse_no_time_on_no_punch_day",
+			                       lambda d, at: None if at == "filing" else real(d, at)):
+				doc.insert(ignore_permissions=True)
 			return doc.name
 		finally:
 			frappe.set_user("Administrator")
@@ -168,6 +173,24 @@ class NoPunchDay(base.PunchFixCase):
 			name = self.old_request(reason=reason, explanation="HR filed this on the Desk")
 			self.assertIn(APPROVAL, self.refused(lambda: self.decide(name)), reason)
 			frappe.db.delete(REQUEST, {"name": name})
+
+	def test_round4_hr_the_desk_and_administrator_cannot_file_a_no_time_missed_punch_on_a_no_scan_day(self):
+		"""D6: the filing refusal holds for every filer, not only the employee. The sentence is not the employee's
+		("press Add missing time"), because HR has no such button on this day."""
+		self.absent_day()
+		sm = self.h._login("alv770sm", ("System Manager",))
+		for who in (self.hr, sm, "Administrator"):
+			for reason in ("Other", "Missed Punch Both Ways"):
+				frappe.set_user(who)
+				try:
+					text = self.refused(lambda: frappe.get_doc({
+						"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+						"reason": reason, "explanation": "Desk entry", "alvoraa_review_status": "Waiting"}
+					).insert(ignore_permissions=True), "no punches")
+				finally:
+					frappe.set_user("Administrator")
+				self.assertIn("Add the times the person came in and left", text, (who, reason))
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}))
 
 	def test_a_half_day_request_is_not_refused(self):
 		"""Control: only a whole-day no-time request is held to the rule."""

@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, flt, formatdate, get_datetime, get_first_day, get_last_day, getdate, now_datetime, nowdate
+from frappe.utils import add_days, cint, date_diff, flt, formatdate, get_datetime, get_first_day, get_last_day, getdate, now_datetime, nowdate
 
 import alvoraa_portal.attendance_levels as attendance_levels
 import alvoraa_portal.held_day as held_day
@@ -521,7 +521,7 @@ def validate(doc, method=None):
 	_own_the_confirm_fields(doc, before)
 	if not doc.docstatus and doc.get(SECOND) not in (None, "") and not held_day._has_time(doc):
 		frappe.throw(_("A second time needs a first time. Add the first time too."))
-	if doc.is_new() and not doc.docstatus and frappe.session.user == frappe.db.get_value("Employee", doc.employee, "user_id"):
+	if doc.is_new() and not doc.docstatus:
 		refuse_no_time_on_no_punch_day(doc, "filing")
 	if doc.docstatus or not is_punch_fix(doc):
 		return
@@ -610,6 +610,9 @@ def _keep_to_what_can_be_added(doc, row, types, aside):
 	# ALV-770: a day with no punch at all takes two times, when you came in and when you left.
 	empty = not logs and can_be_short(row)
 	if empty and len(types) == 1:
+		if aside:
+			frappe.throw(_("Replacing those times leaves the day with no scan, so it needs two times: when you came "
+			               "in and when you left. Send both, or tell HR what is not right."))
 		frappe.throw(_("This day has no punches, so it needs two times: when you came in and when you left."))
 	if (len(logs) + len(types)) % 2:
 		frappe.throw(_("That would leave a scan missing on this day. A day with one scan missing takes one "
@@ -1159,39 +1162,50 @@ AWAY_REASONS = ("Work From Home", "On Duty", "Field Work", "Training")
 
 
 def _no_time_on_no_punch_day(doc):
-	"""True for a one-day, whole-day request with no time, no set-aside and a reason that is not work away,
-	on a day marked Absent that has no counted punch."""
-	if is_punch_fix(doc) or cint(doc.get("half_day")) or doc.reason in AWAY_REASONS \
-			or str(doc.from_date) != str(doc.to_date):
+	"""True for a whole-day request with no time and no set-aside, with a reason that is not work away, when
+	any day it covers has no counted punch and is marked Absent or not marked at all."""
+	if is_punch_fix(doc) or cint(doc.get("half_day")) or doc.reason in AWAY_REASONS:
 		return False
-	row = day_row(doc.employee, doc.from_date)
-	return bool(row and row.status == "Absent" and not counted(doc.employee, doc.from_date))
+	for n in range(date_diff(doc.to_date, doc.from_date) + 1):
+		day = add_days(getdate(doc.from_date), n)
+		row = day_row(doc.employee, day)
+		if (not row or row.status == "Absent") and not counted(doc.employee, day):
+			return True
+	return False
 
 
 def refuse_no_time_on_no_punch_day(doc, at):
-	"""`at` is "filing" (said to the employee) or "approval" (said to HR). Slice 096's manager status fix, a
-	request filed for somebody else with one of its six reasons, is left exactly as it was."""
+	"""`at` is "filing" or "approval". Slice 096's manager status fix, a request filed for somebody else with
+	one of its six reasons, is left exactly as it was."""
 	import alvoraa_portal.attendance_correction as ac
 
 	# ALV-770 (owner, 23 Dec): only a request the portal's own manager door stamped (`raise_for_report` sets
-	# `alvoraa_raised_by_manager`, and nothing else can) keeps slice 096's no-time status fix. HR, the Desk,
-	# REST and Data Import get the same refusal as the employee's own.
-	if at == "approval" and doc.reason in held_day.RANGE_REASONS and doc.get(ac.ACTING_BY):
+	# `alvoraa_raised_by_manager`, and nothing else can) keeps slice 096's no-time status fix. Everyone else,
+	# the employee, HR, the Desk, REST and Data Import, gets the same refusal.
+	if doc.reason in held_day.RANGE_REASONS and doc.get(ac.ACTING_BY):
 		return
 	if not _no_time_on_no_punch_day(doc):
 		return
-	if at == "filing" and day_state(doc.employee, doc.from_date):
+	if at == "approval":
+		frappe.throw(_("This request has no times and the day has no punches, so approving it would leave the day "
+		               "held with no hours. Decline it and ask the employee to open the day, press Add missing time "
+		               "and enter when they came in and left. Then approve that request."))
+	if str(doc.from_date) != str(doc.to_date):
+		frappe.throw(_("This request has no times and a day in it has no punches, so it would leave that day held "
+		               "with no hours. Send each such day on its own with the times, or choose On Duty, Work From "
+		               "Home, Field Work or Training for work away from the office."))
+	if frappe.session.user != frappe.db.get_value("Employee", doc.employee, "user_id"):
+		frappe.throw(_("This day has no punches, so a request with no time would leave it held with no hours. Add "
+		               "the times the person came in and left, or choose On Duty, Work From Home, Field Work or "
+		               "Training for work away from the office."))
+	if day_state(doc.employee, doc.from_date):
 		# The day sheet is locked (HR marked it by hand, say), so there is no Add missing time button to point at.
 		frappe.throw(_("This day has no punches and cannot be fixed from the day sheet, so HR needs to look at it. "
 		               "Ask HR. For work away from the office, choose On Duty, Work From Home, Field Work or "
 		               "Training."))
-	if at == "filing":
-		frappe.throw(_("This day has no punches, so HR needs the times. Open the day, press Add missing time and "
-		               "enter when you came in and when you left. For work away from the office, choose On Duty, "
-		               "Work From Home, Field Work or Training."))
-	frappe.throw(_("This request has no times and the day has no punches, so approving it would leave the day "
-	               "held with no hours. Decline it and ask the employee to open the day, press Add missing time "
-	               "and enter when they came in and left. Then approve that request."))
+	frappe.throw(_("This day has no punches, so HR needs the times. Open the day, press Add missing time and "
+	               "enter when you came in and when you left. For work away from the office, choose On Duty, "
+	               "Work From Home, Field Work or Training."))
 
 
 def before_submit(doc, method=None):

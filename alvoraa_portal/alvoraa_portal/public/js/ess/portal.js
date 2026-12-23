@@ -6941,7 +6941,8 @@ function pfxPicked(d, st) {
   var out = [], scans = pfxScans(d), night = d.shift && pfMin(d.shift.start) > pfMin(d.shift.end);
   for (var i = 0; i < pfxNeeds(d); i++) {
     var t = ptChosen(i ? "2" : "", st);
-    if (t !== null && night && scans.length && t < pfM(scans[0])) t += 1440;
+    /* ALV-770: on a day with no scan, an overnight shift's time earlier than the shift start is after midnight too. */
+    if (t !== null && night && (scans.length ? t < pfM(scans[0]) : t < pfMin(d.shift.start))) t += 1440;
     out.push(t);
   }
   return out;

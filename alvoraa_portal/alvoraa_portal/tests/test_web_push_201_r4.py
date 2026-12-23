@@ -33,6 +33,9 @@ class TestTheFiguresLiveInTheCacheOnly(CheckBase):
 		self.baseline("Ravi")
 		self.assertEqual(self.kept("Ravi")["counts"], self.counts)
 		self.assertNotIn("work_counts", frappe.db.get_table_columns(SUB), "no column in the table")
+		with open(frappe.get_app_path("alvoraa_portal", "alvoraa_portal", "doctype", "alvoraa_push_subscription",
+		                              "alvoraa_push_subscription.json")) as f:
+			self.assertNotIn("work_counts", f.read(), "and none in the DocType file, so a migrate cannot bring it back")
 		whole = str(frappe.db.sql("select * from `tabAlvoraa Push Subscription`", as_dict=True))
 		self.assertNotIn(str(self.FIGURE), whole, "no figure in any row")
 		self.assertNotIn("leave_approvals", whole)

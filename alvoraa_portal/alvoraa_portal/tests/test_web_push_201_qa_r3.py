@@ -308,3 +308,27 @@ class QaEachLeaverHookOnItsOwn(Base):
 		doc.enabled = 0                                        # in memory only
 		web_push.drop_for_disabled_user(doc)
 		self.assertEqual(self.gone(), (True, True))
+
+
+class QaTheNoticesCeilingColdAndWarm(CheckBase):
+	"""The ceiling of 14 on `notices_feed` (test_notices_076, "one call to warm, then measure") is a WARM figure. This
+	measures both, so the report can say which is which. Cold = this person's cache just cleared, which is what
+	`clean()` does at every set-up (it calls `frappe.defaults.clear_user_default`, and that clears the user's cache)."""
+
+	def count(self, call):
+		from alvoraa_portal.tests.test_web_push_201_qa import SqlSpy
+		with as_user("Rahul"), SqlSpy() as spy:
+			call()
+		return len(spy.all)
+
+	def test_cold_and_warm_statement_counts_of_the_notices_page(self):
+		from alvoraa_portal import notices
+		feed = lambda: notices.notices_feed(see_all=1)   # noqa: E731
+		frappe.clear_cache(user=user("Rahul"))
+		cold = self.count(feed)
+		warm = self.count(feed)
+		frappe.clear_cache(user=user("Rahul"))
+		cold_again = self.count(feed)
+		print("\n[measure] notices_feed: cold %d, warm %d, cold again %d" % (cold, warm, cold_again))
+		self.assertLessEqual(warm, 14, "the warm figure is the one the existing ceiling means")
+		self.assertGreater(cold, warm, "control: the cache clear really does make the first call dearer")

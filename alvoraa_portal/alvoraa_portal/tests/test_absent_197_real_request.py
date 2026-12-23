@@ -141,3 +141,41 @@ class RealRequest197(Base197):
 		s = self.status(p)
 		self.assertEqual((s.status, str(s.relieving_date)), ("Left", LAST_WORKED), "Left was kept by that commit")
 		self.assertEqual(len(self.notes(p)), 1, "SEC-6 (c): the note was kept with it, never Left without a note")
+
+	# SEC-7: two HR people press at the same moment. The sequential repeat above is stopped by the list check
+	# (a Left person is off the list), so it cannot prove the row lock; only a true race reaches "already marked".
+	def test_sec7_two_hr_people_at_once_one_left_one_note(self):
+		import threading
+		from frappe.app import application
+
+		p, login = self.make_people()
+		second_user, _second = self.hr("second")
+		frappe.get_doc("User", second_user).add_roles("S197 Confirmer")
+		update_password(second_user, PWD)
+		frappe.db.set_value("User", second_user, "last_password_reset_date", frappe.utils.today())
+		frappe.db.commit()
+		hr1, csrf1 = self.sign_in(self.conf_user)
+		hr2, csrf2 = self.sign_in(second_user)
+		self.sign_in(login)
+
+		go, out = threading.Barrier(2), {}
+
+		def press(key, client, csrf):
+			go.wait(timeout=30)
+			r = client.post(CALL, data={"employee": p, "last_working_day": LAST_WORKED, "confirmed": 1},
+			                headers={"X-Frappe-Site-Name": self.site, "X-Frappe-CSRF-Token": csrf})
+			out[key] = (r.status_code, r.get_data(as_text=True))
+
+		with pin_today():
+			threads = [threading.Thread(target=press, args=a) for a in (("a", hr1, csrf1), ("b", hr2, csrf2))]
+			for t in threads:
+				t.start()
+			for t in threads:
+				t.join(timeout=120)
+		self.back_in_process()
+
+		codes = sorted(c for c, _ in out.values())
+		self.assertEqual(codes, [200, 403], out)
+		self.assertTrue(any("already marked as left" in b for c, b in out.values() if c == 403), out)
+		self.assertEqual(len(self.notes(p)), 1, "SEC-7: one Left, one note")
+		self.assertEqual(self.status(p).status, "Left")

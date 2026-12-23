@@ -314,6 +314,41 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   g.window.eval("NC = {reach: {push_on: 1, site_hour: 22}, when: 'later', time: '23:00'}");
   g.window.eval("NC.reach.push_on = 0; NC.time = '23:00'"); eq(g.window.eval("wpNightHint()"), "", "AC-95: no company has push on, no hint");
 
+  /* ── QA round 4 (tester): the HR card's failed save says what was being done; a server refusal keeps its own words ── */
+  const REFUSED = "That company is outside the companies you look after.";
+  const refuse = (g2, status, sentence) => {
+    const orig = g2.window.fetch;
+    g2.window.fetch = (url, opts) => /hr_save/.test(url)
+      ? Promise.resolve({ok: false, status, json: () => Promise.resolve(sentence
+          ? {exc_type: "PermissionError", _server_messages: JSON.stringify([JSON.stringify({message: sentence})])} : {})})
+      : orig(url, opts);
+  };
+  for (const [was, want, words] of [[0, 1, "Could not turn on. Nothing changed."], [1, 0, "Could not turn off. Nothing changed."]]) {
+    for (const [how, status, sentence, shown] of [["a server fault (500)", 500, null, words], ["a refusal", 403, REFUSED, REFUSED]]) {
+      g = boot({routes: {hr_card: card([{company: "Co", on: was, can_edit: 1, count: 12}])}});
+      await settle(500); g.window.orgLoadPush(); await settle(150);
+      refuse(g, status, sentence);
+      g.$("org-push-on").checked = !!want; g.window.orgPushSave(); await settle(200);
+      eq(g.$("toast-wrap").textContent.trim(), shown, "QA r4: " + (want ? "turn on" : "turn off") + " after " + how + " reads: " + shown);
+      yes(g.$("org-push-save").disabled === false, "QA r4: and the Save button works again");
+    }
+  }
+  /* The HR card must not mention a "last good send" any more (dropped 23 Dec). */
+  g = boot({routes: {hr_card: card([{company: "Co", on: 1, can_edit: 1, count: 12}])}});
+  await settle(500); g.window.orgLoadPush(); await settle(150);
+  yes(!/last good send|last sent|good send/i.test(g.$("org-push-card").textContent), "QA r4: no 'last good send' line on the HR card");
+
+  /* ── QA round 4: KNOWN DEFECT (left on purpose, the engineer's point 8). The employee's own Turn off swallows a failed
+        server call and draws "off". Today this check PASSES; when the defect is fixed it must be changed to want "Could not
+        turn off. Nothing changed." ── */
+  g = boot({routes: {state: {ok: {on: true, mine: true, name: "Anita", key: KEY}}, unsubscribe: "drop"}, existing: true});
+  await g.open();
+  g.press(g, "Turn off"); await settle(300);
+  yes(g.strip().startsWith("Notifications on this phone are off"),
+    "KNOWN DEFECT: the own Turn off draws 'off' although the server call failed (the row stays until its address dies)");
+  yes(/Notifications are off for this phone\./.test(g.$("toast-wrap").textContent),
+    "KNOWN DEFECT: and says so in a toast, with no failure sentence");
+
   console.log("\nweb push 201 DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("  FAIL  the test itself stopped: " + (e && e.stack || e)); process.exit(1); });

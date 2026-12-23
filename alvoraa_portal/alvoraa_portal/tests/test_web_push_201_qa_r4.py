@@ -27,7 +27,11 @@ class QaFigures(CheckBase):
 		self.counts = {"leave_approvals": 4242, "shift_requests": 0}
 		self.baseline("Ravi")
 		self.assertIsNone(frappe.get_meta(SUB).get_field("work_counts"), "no field in the DocType as the site loaded it")
-		self.assertNotIn("work_counts", frappe.db.get_table_columns(SUB), "no column")
+		# straight from the database, not from Frappe's cached column list (a cached list hid a real column in my break-test)
+		live = frappe.db.sql("select column_name from information_schema.columns where table_schema = database() "
+		                     "and table_name = %s", ("tab" + SUB,), pluck=True)
+		self.assertIn("last_pushed", live, "control: the query sees this table")
+		self.assertNotIn("work_counts", live, "no column")
 		rows = frappe.db.sql("select * from `tabAlvoraa Push Subscription`", as_dict=True)
 		self.assertTrue(rows, "control: there is a row to look at")
 		self.assertNotIn("4242", str(rows))

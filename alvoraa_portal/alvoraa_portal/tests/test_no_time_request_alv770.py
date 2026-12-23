@@ -192,6 +192,34 @@ class NoPunchDay(base.PunchFixCase):
 				self.assertIn("Add the times the person came in and left", text, (who, reason))
 		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}))
 
+	def test_round4_a_range_is_refused_when_any_day_in_it_has_no_punches_and_not_when_each_day_has_some(self):
+		"""D3: day one has scans, day two is Absent with none. Looking at the first day only would let it through."""
+		from frappe.utils import add_days
+		self.day_of([("09:00", "IN"), ("17:30", "OUT")], status="Present")
+		second = add_days(self.day, 1)
+		frappe.db.delete("Attendance", {"employee": self.emp, "attendance_date": second})
+		doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": second,
+		                      "reason": "Other", "explanation": "two days", "alvoraa_review_status": "Waiting"})
+		self.assertTrue(punch_fix._no_time_on_no_punch_day(doc), "day two has no row and no scan")
+		text = self.refused(lambda: self.as_user_insert(doc), "Send each such day on its own")
+		self.assertNotIn("Open the day", text)
+		doc.to_date = self.day
+		self.assertFalse(punch_fix._no_time_on_no_punch_day(doc), "control: day one alone has scans")
+
+	def as_user_insert(self, doc):
+		frappe.set_user(self.emp_user)
+		try:
+			doc.insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_round4_the_notice_clock_pads_the_hour_so_both_times_read_alike(self):
+		from datetime import timedelta
+		from alvoraa_portal import register_notice
+		for given in (timedelta(hours=9, minutes=5), "9:05:00", "09:05:00"):
+			self.assertEqual(register_notice._clock(given), "09:05", repr(given))
+		self.assertEqual(register_notice._clock("18:00:00"), "18:00")
+
 	def test_a_half_day_request_is_not_refused(self):
 		"""Control: only a whole-day no-time request is held to the rule."""
 		self.absent_day()

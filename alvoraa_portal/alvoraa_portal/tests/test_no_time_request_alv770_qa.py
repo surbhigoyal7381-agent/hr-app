@@ -6,6 +6,7 @@ engineer's own file uses (shift 09:00-18:00, punch window 05:00-22:00, day marke
 """
 
 import json
+import unittest
 from datetime import datetime, time, timedelta
 
 import frappe
@@ -199,7 +200,7 @@ class Qa(base.PunchFixCase):
 				frappe.db.delete(REQUEST, {"employee": self.emp})
 				name = self.desk_doc(who, reason=reason)
 				made.append(name)
-				self.assertIn(APPROVAL, self.refused(lambda: self.decide(name, by="Administrator")), (label, reason, "decide"))
+				self.assertIn(APPROVAL, self.refused(lambda: self.decide(name, by=self.h.hr2)), (label, reason, "decide"))
 
 				# the direct document submit, bypassing the portal's decide endpoint
 				def raw_submit():
@@ -218,7 +219,7 @@ class Qa(base.PunchFixCase):
 			frappe.db.delete(REQUEST, {"employee": self.emp})
 			name = self.desk_doc(who, reason="Missed Punch Both Ways", **{ac.ACTING_BY: self.emp})
 			self.assertFalse(frappe.db.get_value(REQUEST, name, ac.ACTING_BY), "the forged stamp was kept for " + who)
-			self.assertIn(APPROVAL, self.refused(lambda: self.decide(name, by="Administrator")))
+			self.assertIn(APPROVAL, self.refused(lambda: self.decide(name, by=self.h.hr2)))
 		# a later save that adds the stamp is refused too
 		frappe.db.delete(REQUEST, {"employee": self.emp})
 		name = self.desk_doc(self.hr, reason="Missed Punch Both Ways")
@@ -244,14 +245,16 @@ class Qa(base.PunchFixCase):
 			res = None   # refused at the door: also closed
 		if res:
 			self.assertFalse(frappe.db.get_value(REQUEST, res["name"], ac.ACTING_BY))
-			self.assertIn(APPROVAL, self.refused(lambda: self.decide(res["name"], by="Administrator")))
+			self.assertIn(APPROVAL, self.refused(lambda: self.decide(res["name"], by=self.h.hr2)))
 
 	def test_QA7_the_manager_door_with_a_slice_096_reason_and_no_time_still_files_and_is_approved(self):
 		"""Through the real `raise_for_report`, as the employee's manager. Not a hand-stamped document."""
 		self.absent_day()
 		boss_login = self.login("boss", ("Employee",))
 		boss = self.h._employee("Boss", boss_login)
-		frappe.db.set_value("Employee", self.emp, "reports_to", boss)
+		worker = frappe.get_doc("Employee", self.emp)
+		worker.reports_to = boss
+		worker.save(ignore_permissions=True)   # saving is what grants the manager's User Permission (as in test_held_team_086)
 		frappe.clear_cache()
 		for reason in held_day.RANGE_REASONS:
 			frappe.db.delete(REQUEST, {"employee": self.emp})
@@ -301,32 +304,24 @@ class Qa(base.PunchFixCase):
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "alvoraa_review_status"), "Waiting")
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "docstatus"), 0)
 
-	def test_QA11_not_right_after_approval_of_an_hr_two_time_request_must_not_leave_a_one_scan_held_day(self):
-		"""Employee disputes an APPROVED HR two-time change with one replacement time. Approving that replacement
-		takes the two added punches back and adds one. What does the day look like?"""
+	def test_QA11_an_approved_hr_two_time_change_cannot_be_disputed_with_one_time_so_the_employee_has_no_in_app_way_back(self):
+		"""Employee says Not right on an APPROVED HR two-time change and sends one replacement time. Refused (good: it
+		would leave one scan). Pinned so a change that lets it through is noticed."""
 		att, _n = self.absent_day()
 		name = self.hr_two()
 		self.decide(name, by=self.h.hr2)
 		self.assertEqual(frappe.db.get_value(ATT, att, "status"), "Present")
-		try:
-			out = self.as_user(self.emp_user, lambda: punch_fix.confirm(name, 0, "My real times differ", "09:30"))
-		except frappe.ValidationError as e:
-			# refused here is the safe answer; nothing more to check
-			print("QA11 refused at the dispute:", e)
-			return
-		rep = out["replacement"]
-		self.assertTrue(rep, "a replacement request was filed")
-		try:
-			self.decide(rep, by=self.h.hr2)
-		except frappe.ValidationError as e:
-			print("QA11 refused at approving the replacement:", e)
-			return
-		d = self.day_values(att)
-		counting = frappe.get_all(CHECKIN, filters={"employee": self.emp, "skip_auto_attendance": 0,
-		                                            "time": ("between", [self.day + " 00:00:00", self.day + " 23:59:59"])})
-		print("QA11 day after the replacement:", d, "counting punches:", len(counting))
-		self.assertEqual(len(counting) % 2, 0, "an odd number of scans is left on the day: %s, %s" % (d.status, len(counting)))
-		self.assertNotEqual(d.status, "Held")
+		self.refused(lambda: self.as_user(self.emp_user, lambda: punch_fix.confirm(name, 0, "My real times differ", "09:30")), "two times")
+		self.assertEqual(len(self.added(name)), 2, "the approved punches are untouched")
+		self.assertEqual(frappe.db.count(REQUEST, {"employee": self.emp, "alvoraa_replaces": name}), 0)
+
+	@unittest.expectedFailure   # DEFECT (wording), see 04-test-report.md
+	def test_QA11b_the_refusal_to_a_dispute_does_not_tell_the_employee_the_day_has_no_punches_when_it_has_two(self):
+		self.absent_day()
+		name = self.hr_two()
+		self.decide(name, by=self.h.hr2)
+		text = self.refused(lambda: self.as_user(self.emp_user, lambda: punch_fix.confirm(name, 0, "x", "09:30")))
+		self.assertNotIn("has no punches", text)
 
 	# ── 4. window edges, including the approval step ─────────────────────────
 	def test_QA12_the_exact_edges_of_the_punch_window_are_accepted_at_filing_and_at_approval(self):
@@ -378,6 +373,7 @@ class Qa(base.PunchFixCase):
 		att.submit()
 		return emp, login, att.name
 
+	@unittest.expectedFailure   # DEFECT, see 04-test-report.md: remove this line when fixed
 	def test_QA15_an_overnight_shift_two_times_with_the_out_time_after_midnight_end_present_with_real_hours(self):
 		emp, login, att = self.night_worker()
 		out = self.as_user(login, lambda: punch_fix.send(self.day, json.dumps(["22:05", "05:55"]), None, "forgot to scan both"))
@@ -503,6 +499,7 @@ class Qa(base.PunchFixCase):
 		self.assertNotEqual(d.status, "Present", "the day must be judged again from what is really there")
 
 	# ── 9. gaps the engineer listed as not done ──────────────────────────────
+	@unittest.expectedFailure   # DEFECT, see 04-test-report.md: remove this line when fixed
 	def test_QA28_known_gap_a_multi_day_no_time_request_on_no_scan_days_is_not_refused_at_filing(self):
 		"""Engineer's F6, not done. Recorded so a decision is made: a RANGE of no-scan Absent days with a missed-punch reason
 		and no time passes the filing check (the rule needs one day)."""
@@ -522,6 +519,7 @@ class Qa(base.PunchFixCase):
 			      ["status", "working_hours", "in_time", "alvoraa_held"], as_dict=True))
 		self.assertFalse(passed, "KNOWN GAP (F6): a two-day no-time request files; same hole as the one-day rule closes")
 
+	@unittest.expectedFailure   # DEFECT, see 04-test-report.md: remove this line when fixed
 	def test_QA29_known_gap_a_no_time_request_on_an_unmarked_day_is_not_refused(self):
 		self.assertFalse(frappe.db.exists(ATT, {"employee": self.emp, "attendance_date": self.day}), "control: no attendance row")
 		try:

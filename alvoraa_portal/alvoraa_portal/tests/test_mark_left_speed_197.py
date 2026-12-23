@@ -92,6 +92,11 @@ class WhenTheCacheClearFires197(Base197):
 		frappe.db.sql("insert into tabSessions (user, sid, sessiondata, lastupdate, status) "
 		              "values (%s, %s, '{}', now(6), 'Active')", (self.login, "s197" + self.kit.tag))
 		frappe.db.commit()
+		# In-process there is no web login manager, so Frappe would skip the sign-out. This stands in for it with
+		# the same call the real one makes (frappe.sessions.clear_sessions -> delete_session, which commits).
+		from frappe.sessions import clear_sessions
+		frappe.local.login_manager = mock.Mock(logout=lambda user=None: clear_sessions(user=user, force=True))
+		self.addCleanup(lambda: setattr(frappe.local, "login_manager", None))
 		doc = frappe.get_doc("Employee", self.p)    # warm the doc before spying
 		doc.status, doc.relieving_date = "Left", today()
 		self.doc = doc
@@ -136,15 +141,28 @@ class WhenTheCacheClearFires197(Base197):
 			frappe.db.commit()
 			self.assertEqual(len(whole_site(spy)), 1)
 
-	def test_a_live_session_press_costs_about_what_a_press_without_a_login_costs(self):
-		"""No clock: statements. Before the fix the live-session save rebuilt every meta (about 1.6x the work)."""
-		n = self.count_statements(self.doc)
-		plain = self.listed("Yan", login=False)
-		doc = frappe.get_doc("Employee", plain)
-		doc.status, doc.relieving_date = "Left", today()
-		base = self.count_statements(doc)
-		print("\n  statements: live-session save %d, no-login save %d" % (n, base))
-		self.assertLess(n, base * BOUND, "a live-session press costs far more than one without a login")
+	def test_a_live_session_press_costs_about_what_the_same_press_without_a_session_costs(self):
+		"""No clock: statements. Both people have a login; only one is signed in. Before the fix the sign-out's
+		commit emptied the cache and the rest of the save rebuilt it (about 3x the statements)."""
+		def leaver(first):
+			doc = frappe.get_doc("Employee", self.listed(first))     # has a login, no session row
+			doc.status, doc.relieving_date = "Left", today()
+			return doc
+
+		warm, quiet = leaver("Wim"), leaver("Yan")
+		self.count_statements(warm)       # warms what a save needs; its queued clear is thrown away below
+		self.settle()
+		quiet_n = self.count_statements(quiet)
+		self.settle()
+		live = self.count_statements(self.doc)
+		quiet = quiet_n
+		print("\n  statements: live-session save %d, same save with no session %d" % (live, quiet))
+		self.assertLess(live, quiet * BOUND, "signing a person out made the save rebuild the cache")
+
+	def settle(self):
+		"""Drop the clear a measured save queued, so the next measured save starts with a warm cache."""
+		frappe.db.after_commit.reset()
+		ov._forget_it_was_queued()
 
 	def count_statements(self, doc):
 		real, n = frappe.db.sql, [0]
@@ -161,4 +179,4 @@ class WhenTheCacheClearFires197(Base197):
 		return n[0]
 
 
-BOUND = 99   # replaced after measuring
+BOUND = 1.4   # measured 1.11 with the fix on a Mac; without it about 3x. Statements, so no clock.

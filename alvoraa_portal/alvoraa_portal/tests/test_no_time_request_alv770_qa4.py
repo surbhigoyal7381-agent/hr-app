@@ -94,7 +94,7 @@ class Round4(base.PunchFixCase):
 
 	def test_R3_a_day_with_no_attendance_row_is_refused_for_the_employees_own_no_time_request(self):
 		self.assertFalse(frappe.db.exists(ATT, {"employee": self.emp, "attendance_date": self.day}))
-		self.refused(lambda: self.ask(self.day, self.day), FILING)
+		self.refused(lambda: self.ask(self.day, self.day), "cannot be fixed from the day sheet", "Ask HR")
 
 	# ── item 4: false-refusal hunt (each prints the exact sentence) ──────────
 	def test_R4_a_range_over_a_weekly_off_with_no_row_between_two_worked_days(self):
@@ -118,14 +118,30 @@ class Round4(base.PunchFixCase):
 		except frappe.ValidationError as e:
 			print("R5 future day: REFUSED:", str(e))
 
-	def test_R6_today_before_the_hourly_job_has_marked_it(self):
-		today = frappe.utils.nowdate()
-		self.assertFalse(frappe.db.exists(ATT, {"employee": self.emp, "attendance_date": today}))
+	def test_R6_a_recent_day_not_yet_marked_and_today_before_the_hourly_job(self):
+		yesterday = add_days(frappe.utils.nowdate(), -1)
+		self.assertFalse(frappe.db.exists(ATT, {"employee": self.emp, "attendance_date": yesterday}))
 		try:
-			self.ask(today, today)
-			print("R6 today, no row yet: FILED")
+			self.ask(yesterday, yesterday)
+			print("R6 yesterday, no row yet: FILED")
 		except frappe.ValidationError as e:
-			print("R6 today, no row yet: REFUSED:", str(e))
+			print("R6 yesterday, no row yet: REFUSED:", str(e))
+		# today: the fixture's today is a listed holiday, so the stock holiday check speaks first; ask the rule itself
+		doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": frappe.utils.nowdate(),
+		                      "to_date": frappe.utils.nowdate(), "reason": "Other"})
+		print("R6 today, no row yet: the rule says refuse =", punch_fix._no_time_on_no_punch_day(doc))
+
+	def test_R6b_a_future_day_typed_in_by_hr_on_the_desk(self):
+		future = add_days(frappe.utils.nowdate(), 3)
+
+		def go():
+			frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": future, "to_date": future, "reason": "Other",
+			                "explanation": "planned", "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
+		try:
+			self.as_user(self.hr, go)
+			print("R6b future day by HR: FILED")
+		except frappe.ValidationError as e:
+			print("R6b future day by HR: REFUSED:", str(e))
 
 	def test_R7_a_day_on_approved_leave_is_not_refused(self):
 		"""An On Leave row (what an approved leave leaves), no scans. A no-time request on it is not refused by this rule."""
@@ -216,7 +232,7 @@ class Round4(base.PunchFixCase):
 		self.assertEqual({c for a, b, c in self.counting()}, {rep})
 		aside = frappe.get_all(CHECKIN, filters={punch_fix.ADDED: hr}, fields=["skip_auto_attendance", punch_fix.ASIDE])
 		self.assertEqual(len(aside), 2)
-		self.assertTrue(all(a.skip_auto_attendance and a[punch_fix.ASIDE] == rep for a in aside), aside)
+		self.assertTrue(all(a.skip_auto_attendance and a[punch_fix.ASIDE] == hr for a in aside), aside)   # the aside link names the request that was taken back (the undo record)
 		d = self.dayrow(att)
 		self.assertEqual((d.status, d.alvoraa_held, d.attendance_request), ("Present", 0, rep))
 		self.assertAlmostEqual(float(d.working_hours), 8.0, places=2)
@@ -263,3 +279,14 @@ class Round4(base.PunchFixCase):
 		first = self.send(["09:05", "18:00"])
 		self.decide(first["name"], by=self.h.hr2)
 		self.refused(lambda: self.send(["09:10", "17:50"]))
+
+	# ── D6: HR / System Manager / Administrator at filing ────────────────────
+	def test_R16_hr_system_manager_and_administrator_are_refused_at_filing_with_the_person_sentence(self):
+		self.absent_day()
+		sm = self.h._login("smr4", ("System Manager",))
+		for who in (self.hr, sm, "Administrator"):
+			def go():
+				frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+				                "reason": "Other", "explanation": "Desk", "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
+			self.refused(lambda: self.as_user(who, go), "Add the times the person came in and left")
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp}))

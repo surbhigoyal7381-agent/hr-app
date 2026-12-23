@@ -600,8 +600,15 @@ class TestTheCheck(CheckBase):
 		self.assertEqual(set(headers), {"Authorization", "TTL", "Content-Length"})
 		self.assertEqual(headers["TTL"], "7200")
 		self.assertEqual(result["sent"], 1)
+		# The signed header ends in random base64, so a short word such as "N1" can appear in it by chance. Look at what
+		# can carry meaning: the address, the TTL, and the decoded header and claims of the signed token (never its
+		# signature).
+		token = headers["Authorization"].split("vapid t=", 1)[1].split(", k=", 1)[0]
+		head, body, _signature = token.split(".")
+		meaningful = json.dumps([url, headers["TTL"], headers["Content-Length"],
+		                         json.loads(web_push._b64d(head)), json.loads(web_push._b64d(body))])
 		for text in ("Salary", "50000", "Anita", "Announcement", "N1", user("Rahul")):
-			self.assertNotIn(text, json.dumps([url, headers]))
+			self.assertNotIn(text, meaningful)
 		self.run_at(10, 10)
 		self.assertEqual(len(self.fake.calls), 1, "the same row is never pushed twice")
 

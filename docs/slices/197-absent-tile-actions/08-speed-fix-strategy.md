@@ -52,8 +52,8 @@ is absent, so it stays green and must still pass.
 | 1 live session | 4.8 / 4.4 s; 19.2 / 6.8 s | 3.3 / 2.9 s; 4.7 / 3.5 s |
 | 8 live sessions | 5.5 / 3.5 s; 7.3 / 6.4 s | 2.9 / 2.7 s; 3.4 / 4.0 s |
 
-The two pairs disagree by 2x because the load changed, but after is lower in all 12 pairs, by 0.1-0.8 s (no login) and
-1.5-2.3 s (sessions). **Expected on dev (inferred, not proven): no login about 1.0-2.0 s; live session about 2.0-2.5 s.
+The two pairs disagree by 2x because the load changed, but after is lower in all 12 pairs, by 0.3-3.5 s (no login) and
+1.1-14.5 s (sessions; the 14.5 s is one cold outlier). **Expected on dev (inferred, not proven): no login about 1.0-2.0 s; live session about 2.0-2.5 s.
 This is close to the 2.5 s line for the live-session case.** The real answer is a measurement on dev after you say
 "push to dev". If the live-session press is still over, the next candidate is item 4 (the empty cache after the press),
 below.

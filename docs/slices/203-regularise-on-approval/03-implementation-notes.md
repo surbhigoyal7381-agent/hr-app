@@ -105,3 +105,48 @@ Existing tests I changed because they pinned the shift-only range (times just ou
 Neighbour runs on my own stack (throttle_user_limit 1000 as a number): alv770 21 OK; simplify 40 OK, qa 20 OK, r2 4 OK (after the three edits above); 087 134 OK; 087_proof 11 OK; 096 44 OK, edges 16 OK (1 expected failure), qa 21 OK; held_team_086 34 OK; test_attendance_correction 151 OK (the 13 team-page errors of rounds 1-2 are gone with the throttle setting, so they were the rate limit, inferred); JS punchfix simplify 70, simplify_qa 41, release2 60, release2_qa 9, correction 93, mine 10: all pass. test_held_day_085: 52 ran, the same 6 failures; they read `scripts/alv392_held_backfill_grace.py` from the repo `scripts/` folder (`test_held_day_085.py:36`), which my stack does not mount (inferred cause; not re-run on unchanged code, because the failing path does not touch punch_fix). `scripts/check_app_integrity.py`: "app integrity: 1363 checks, OK" (the bench-based shadowing check was skipped: no bench path).
 
 Not done / chosen not to: HR portal form for two times (not asked); window widened for managers (no change for them); the overlap-message fix and F6 (unchanged from round 2).
+
+## Round 4 (23 Dec 2026): the tester's FAIL, defects D1 to D7
+
+Built on the branch `slice/alv-770-no-time-request`, rebased first on origin/dev. What came in: ALV-768, the false-break fix (99cfc7eb and about 18 commits: `payroll_rules.py`, `payroll_rules_apply.py`, `day_marks.py`, the Daily Attendance Workings report, the rule set DocType, `test_longest_break_alv768*.py`). None of those files is one I edit. The rebase was clean (14 of my commits replayed).
+
+| Defect | Fix | Where |
+|---|---|---|
+| D1 night shift refused at approval | `held_day.extra_when` moves a time past midnight only when it is still on the shift's start day (`when.date() == getdate(date)`). The approval reads the time a second time, already moved, and moved it again. | `held_day.py` |
+| D5 overnight screen back to front | on a no-scan day an overnight shift's time earlier than the shift start counts as after midnight | `portal.js` `pfxPicked` |
+| D6 desk filing by HR | the filing refusal runs for every new draft, whoever files. The stamped manager door (`alvoraa_raised_by_manager`, set only by `raise_for_report`) is exempt at filing and approval. Non-employee filers get their own sentence ("Add the times the person came in and left...") | `punch_fix.py` `validate`, `refuse_no_time_on_no_punch_day` |
+| D3 range and unmarked day | `_no_time_on_no_punch_day` looks at each day of the request. A day with no counted punch that is Absent or has no Attendance row refuses it. A range gets its own sentence ("Send each such day on its own") | `punch_fix.py`, about 12 lines of logic |
+| D7 notice wording | `_clock` pads the hour, so "9:05:" is now "09:05". "Out time 18:30 added" is unchanged | `register_notice.py` |
+| D4 (changed by the owner, 23 Dec: "yes let the employee give both corrected times") | see the section below. My first wording-only fix was taken out again. | `punch_fix.py` `confirm`, `_replacement`; `portal.js` |
+
+Tests: the tester's four `expectedFailure` marks (QA11b, QA15, QA28, QA29) are removed, so they must pass. The tester's `desk_doc` got a `predate=True` switch (default off) that skips only the filing refusal, to stand for a request filed before this change and still waiting; QA5, QA6 and the like use it. Same switch in my `old_request`. New tests: HR, System Manager and Administrator refused at filing; a range with scans on day one and none on day two; the notice clock. The JS "KNOWN DEFECT" line is now a real order check.
+
+Break tests (commit first, break, watch the exact test fail, restore): D1 (QA15 errors), D6 (round-4 desk test fails), D3 unmarked day (QA29 fails; my range test fails), D4 (QA11b fails), D7 (my clock test fails: '9:05:' != '09:05'), D5 (JS QA test 9 passed, 1 failed). **Two findings:** QA28 still passes with the day loop cut to one day, because day one is itself a no-scan day; my own range test is the one that pins the loop. QA30 only prints the notice row, so it cannot fail for D7; my clock test is the pin.
+
+Note for anyone running tests on the Mac bench: after a host-side edit the container showed an old copy of one test file (17,893 bytes against 19,421). `docker restart a770-bench` fixed it. Check file sizes in the container if a new test is not collected.
+
+### D4 as decided: the employee gives both corrected times
+
+HR entered two times for a no-scan day. The employee presses Not right. Before this, one time was the only box, and one time was refused, so there was no way to correct it. Now:
+
+- `punch_fix.confirm(name, ok, reason, time, time2)` takes a second time. When the filed request has two times (`alvoraa_missing_time_2` set), both corrected times are required. Neither: "Enter the time first." One: "HR sent two times, so your own change needs two times: when you came in and when you left. Enter both."
+- `_replacement(filed, me, reason, given, sent)` builds the employee's own request with both times. It goes through the same `validate` as filing: the punch window, the repeat-within-2-minutes rule, the future-time rule. The same two times as were sent are refused ("Those are the times that were sent...").
+- The raiser cannot approve it (the employee owns the replacement) and a different approver decides it. Tested.
+- Before approval: HR's request is Declined, the replacement waits. After approval: the approved day stays as it is until HR decides the replacement (the existing rule for a one-time dispute).
+- One line in `validate` changed: the "two times were already sent for this day" rule no longer counts the request being replaced (`alvoraa_replaces`). Without that, replacing an approved two-time request was refused. This is the only part of the "after approval" case I built; it was one line.
+- `portal.js`: Not right on a request with two times draws two boxes ("When did you come in?", "When did you leave?"), refuses on the screen when one is empty or both equal what HR sent, and sends `time` and `time2`. A one-time request draws and sends exactly what it did.
+- Not built: a way to dispute an approved two-time request WITHOUT giving times (a plain "this is wrong" message). The existing no-time dispute path in `confirm` only runs when the filed request has no time; for a two-time request the employee must give both times. If the owner wants a no-times dispute for two-time requests, the size is about 10 lines in `confirm` plus one test, but it is a decision about whether a bare complaint should be possible, so I did not build it.
+
+QA tests I changed, and why: QA10, QA11 and QA11b assertions are NOT changed (one corrected time is still refused, and the sentence no longer says "no punches"). Only the QA11 docstring changed, because "no in-app way back" is no longer true. QA11b now passes because `confirm` refuses first with a sentence that is true, so my earlier wording branch in `_keep_to_what_can_be_added` was removed again.
+
+New tests (`test_no_time_request_alv770.py`): both times accepted before approval and the day ends Present with the employee's two punches, HR's never added, raiser refused; the same after approval; one time, no time, times outside 05:00 to 22:00 and the same times as sent are all refused and nothing changes. JS: two boxes drawn, one time refused on the screen with nothing sent, the payload is exactly `name, ok, reason, time, time2`.
+
+Break tests: second time dropped from the replacement (both acceptance tests fail with "needs two times"); the "needs both" check removed (the refusal test fails); the `alvoraa_replaces` exemption removed (the after-approval test fails with "A day is fixed once"); `time2` removed from the JS payload (JS test fails: 12 passed, 1 failed).
+
+### Older tests changed because filing is now refused for every filer
+
+`test_bulk_fix_096.py` got a `predated()` helper (same idea as the tester's `predate=True`): tests that are about something else (the Confirm mark, the monthly figure, "who may ask") file their request as one that predates the rule. One test that asserted "one day with Other from the single-day form is accepted exactly as today" now asserts the new refusal. `test_punch_fix_simplify_qa.py` and `test_held_day_085.py` use "On Duty" for the request that only has to count toward the monthly limit (the limit does not look at the reason; the tests pass).
+
+### Round 4 test results (my a770 stack, `test_site`; ALV-768's migrate NOT run)
+
+alv770 27 OK; alv770_qa 31 OK; 087 134 OK; 087_proof 11 OK; simplify 40 OK; simplify_qa 20 OK (after the helper change); simplify_r2 4 OK; 096 44 ran with 1 error, then the one test re-run alone after its fix: OK (the whole module not re-run), edges 16 OK (1 expected failure), qa 21 OK; held_team_086 34 OK; 086_proof 11 OK; 191 37 OK; test_attendance_correction 151 OK; held_day_085 52 OK (after the helper change). `test_register_notice_088`: 80 of 82 OK, 2 errors ("That photo was already used", `test_a_photo_cannot_be_used_twice` and the one-photo-per-page test): cause inferred as leftover photo records on my test site; not shown to be unrelated to my change. **The three ALV-768 test files (`test_longest_break_alv768*`) fail with "Unknown column 'longest_break_minutes'": the field came in with origin/dev and my test site has not been migrated. I did not run `bench migrate` (needs approval), so those tests did not run against my change.** DOM tests: 80 run, 0 failed. `check_app_integrity.py`: 1363 checks OK.

@@ -1,0 +1,278 @@
+"""Slice 201 (ALV-764), round 3, tester's file. Made-up people only (the grooming-066 world).
+
+A: Mark left through the REAL Employee save, on the code rebased onto slice 197's change to the same save.
+   Slice 197 moved `update_user_status` into try/finally. `update_user_status` switches the login off, and when a
+   person is signed in Frappe signs them out and COMMITS in the middle of the save. These tests stand in for
+   that sign-out the way slice 197's own tests do (a Sessions row and a login manager that calls
+   `clear_sessions`). They COMMIT, so `Base.tearDown` (clean + commit) puts back what they changed.
+"""
+
+from datetime import date
+from unittest import mock
+
+import frappe
+from erpnext.setup.doctype.employee.employee import Employee
+
+from alvoraa_portal import web_push
+from alvoraa_portal.tests.test_grooming_066 import P, setUpModule, tearDownModule, user  # noqa: F401 (the world)
+from alvoraa_portal.tests.test_web_push_201 import Base, as_user
+
+
+class QaMarkLeftKeepsNoPushState(Base):
+	def setUp(self):
+		super().setUp()
+		self.on()
+		self.addCleanup(self.undo)
+		self.address = self.subscribe("Rahul")
+		with as_user("Rahul"):
+			web_push.state(quiet=1)                     # a "Not now" is present
+		self.login = user("Rahul")
+		self.assertTrue(self.rows("Rahul"), "control: a subscription is present")
+		self.assertTrue(frappe.defaults.get_user_default(web_push.QUIET, self.login), "control: Not now is present")
+		frappe.db.commit()                              # so a rollback inside a test goes back to "subscribed"
+
+	def undo(self):
+		frappe.set_user("Administrator")
+		frappe.local.login_manager = None
+		frappe.db.sql("delete from tabSessions where user=%s", self.login)
+		frappe.db.commit()
+
+	def sign_in_the_stand_in_way(self):
+		"""A live session row, and the same sign-out call Frappe's login manager makes (it commits)."""
+		frappe.db.sql("insert into tabSessions (user, sid, sessiondata, lastupdate, status) "
+		              "values (%s, %s, '{}', now(6), 'Active')", (self.login, "s201r3"))
+		frappe.db.commit()
+		from frappe.sessions import clear_sessions
+		frappe.local.login_manager = mock.Mock(logout=lambda user=None: clear_sessions(user=user, force=True))
+
+	def sessions(self):
+		return frappe.db.sql("select count(*) from tabSessions where user=%s", self.login)[0][0]
+
+	def leaving(self):
+		doc = frappe.get_doc("Employee", P["Rahul"])
+		doc.status, doc.relieving_date = "Left", date.today()
+		return doc
+
+	def quiet(self):
+		return frappe.defaults.get_user_default(web_push.QUIET, self.login)
+
+	# -- the whole save works, and both pieces of push state are gone -------------------------------------
+	def test_marking_left_with_no_session_removes_the_subscription_and_the_not_now_and_the_save_succeeds(self):
+		self.leaving().save(ignore_permissions=True)                       # must not raise
+		self.assertEqual(frappe.db.get_value("Employee", P["Rahul"], "status"), "Left")
+		self.assertEqual(self.rows("Rahul"), [])
+		self.assertFalse(self.quiet())
+
+	def test_marking_left_with_a_live_session_the_mid_save_commit_does_not_stop_the_removal(self):
+		self.sign_in_the_stand_in_way()
+		self.assertEqual(self.sessions(), 1, "control")
+		self.leaving().save(ignore_permissions=True)
+		self.assertEqual(self.sessions(), 0, "control: the sign-out ran, so Frappe committed mid-save")
+		self.assertEqual(frappe.db.get_value("Employee", P["Rahul"], "status"), "Left")
+		self.assertEqual(frappe.db.get_value("User", self.login, "enabled"), 0, "control: ERPNext switched the login off")
+		frappe.db.commit()                                                 # what a successful web request does at its end
+		self.assertEqual(self.rows("Rahul"), [], "the subscription is gone")
+		self.assertFalse(self.quiet(), "the Not now is gone")
+
+	# -- a save that fails part-way ------------------------------------------------------------------------
+	def test_a_save_that_fails_after_the_sign_out_commit_leaves_left_and_a_stale_row_but_never_a_push(self):
+		"""What is left: Frappe's sign-out committed Left and the login-off; the later step raised, so our Employee
+		hook never ran and the row (and Not now) are still there. The row is harmless: it is not eligible, and the
+		next check deletes it."""
+		self.sign_in_the_stand_in_way()
+		with mock.patch.object(Employee, "reset_employee_emails_cache", side_effect=RuntimeError("late")):
+			with self.assertRaises(RuntimeError):
+				self.leaving().save(ignore_permissions=True)
+		frappe.db.rollback()                                               # what the web request does on an error
+		self.assertEqual(frappe.db.get_value("Employee", P["Rahul"], "status"), "Left", "durable: committed mid-save")
+		self.assertEqual(len(self.rows("Rahul")), 1, "STALE ROW REMAINS (the hook never ran)")
+		self.assertEqual(web_push.eligible([self.login]), {}, "but nobody can push to it")
+		web_push._drop_unqualified([self.login])                          # what the next check does for this chunk
+		self.assertEqual(self.rows("Rahul"), [], "the next check removes it")
+
+	def test_a_save_that_fails_with_no_session_rolls_back_everything_and_keeps_the_subscription(self):
+		with mock.patch.object(Employee, "reset_employee_emails_cache", side_effect=RuntimeError("late")):
+			with self.assertRaises(RuntimeError):
+				self.leaving().save(ignore_permissions=True)
+		frappe.db.rollback()
+		self.assertEqual(frappe.db.get_value("Employee", P["Rahul"], "status"), "Active")
+		self.assertEqual(len(self.rows("Rahul")), 1, "still Active, still subscribed: one consistent state")
+		self.assertTrue(self.quiet())
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Probes the engineer did not write (round 3). Same shapes as the real thing: real notices, real rows.
+# ═════════════════════════════════════════════════════════════════════════════
+
+from unittest.mock import patch  # noqa: E402
+
+from alvoraa_portal.tests.test_grooming_066 import OFF  # noqa: E402
+from alvoraa_portal.tests.test_web_push_201 import SUB, CheckBase, address, day_at  # noqa: E402
+
+PEOPLE = ("Rahul", "Ravi", "Sunil")      # sorted by login: rahul, ravi, sunil
+
+
+class QaRound3Probes(CheckBase):
+	def _news(self, people=PEOPLE):
+		for first in people:
+			self.notice(first, day_at(10, 1), name="R3-" + first)
+
+	def pushed(self):
+		return {frappe.db.get_value(SUB, web_push._name(u), "user") for u, _h in self.fake.calls}
+
+	def errors_since(self, since):
+		return frappe.get_all("Error Log", filters={"creation": [">=", since]}, fields=["method", "error", "metadata"])
+
+	# -- the resume key ---------------------------------------------------------------------------------
+	def test_a_resume_key_naming_nobody_in_the_list_still_covers_everybody_and_is_cleared(self):
+		self.baseline(*PEOPLE)
+		self._news()
+		for stale in ("aaa-nobody@g066.test", "zzz-nobody@g066.test"):     # sorts before all, and after all
+			frappe.cache.set_value(web_push.RESUME, stale, expires_in_sec=600)
+			self.fake.calls.clear()
+			for first in PEOPLE:                                              # put each person back to "has news"
+				frappe.db.set_value(SUB, {"user": user(first)}, "last_pushed", day_at(10, 0), update_modified=False)
+			self.run_at(10, 5)
+			self.assertEqual(self.pushed(), {user(f) for f in PEOPLE}, stale)
+			self.assertIsNone(frappe.cache.get_value(web_push.RESUME), stale)
+
+	def test_a_cache_flush_in_the_middle_of_a_run_loses_nothing_and_the_run_ends_clean(self):
+		self.baseline(*PEOPLE)
+		self._news()
+		real, n = web_push._chunk, {"n": 0}
+
+		def flush_after_first(*a, **k):
+			n["n"] += 1
+			out = real(*a, **k)
+			if n["n"] == 1:
+				frappe.cache.delete_value(web_push.RESUME)
+				frappe.cache.delete_value(web_push.LAST_CHECK)
+			return out
+
+		since = frappe.utils.now()
+		with patch.object(web_push, "CHUNK", 1), patch.object(web_push, "_chunk", flush_after_first):
+			result = self.run_at(10, 5)
+		self.assertEqual((result["halt"], self.pushed()), ("", {user(f) for f in PEOPLE}))
+		self.assertEqual(self.errors_since(since), [])
+
+	def test_a_flush_between_a_stopped_run_and_the_next_means_start_at_the_top_and_still_covers_everybody(self):
+		self.baseline(*PEOPLE)
+		self._news()
+		real = web_push._halted
+		looks = {"n": 0}
+
+		def halted(started, total):
+			looks["n"] += 1
+			if looks["n"] >= 3:
+				total["halt"] = "out_of_time"
+				return True
+			return real(started, total)
+
+		with patch.object(web_push, "BATCH", 1), patch.object(web_push, "_halted", halted):
+			self.run_at(10, 5)
+		self.assertIsNotNone(frappe.cache.get_value(web_push.RESUME), "control: a place was stored")
+		frappe.cache.delete_value(web_push.RESUME)                         # Redis flushed
+		self.run_at(10, 6)
+		self.assertEqual(self.pushed(), {user(f) for f in PEOPLE}, "nobody is lost; at worst one is re-tried")
+
+	# -- two runs overlapping -----------------------------------------------------------------------------
+	def test_a_second_run_that_starts_while_the_first_is_still_sending_pushes_the_same_person_twice(self):
+		"""CHARACTERISATION, not a promise. There is no lock in `run_check`. The only thing that stops two runs is
+		Frappe's own one-job-per-event rule for scheduled jobs (read in the stack's Frappe, not run here). So a
+		hand-started second run, or a scheduler that lost its job id, repeats a push."""
+		self.baseline("Rahul")
+		self._news(("Rahul",))
+		inner = {"done": False}
+		real = web_push._deliver
+
+		def deliver_then_second_run(rows, total):
+			out = real(rows, total)
+			if not inner["done"]:
+				inner["done"] = True
+				with patch.object(web_push, "now_datetime", return_value=day_at(10, 5)):
+					web_push.run_check()                                   # a second run, before the first has saved
+			return out
+
+		with patch.object(web_push, "_deliver", deliver_then_second_run):
+			self.run_at(10, 5)
+		self.assertEqual(len(self.fake.calls), 2, "the same news went out twice (nothing stops overlapping runs)")
+
+	# -- a person deleted between runs ----------------------------------------------------------------------
+	def test_a_row_whose_person_was_deleted_between_runs_is_removed_and_the_others_are_still_pushed(self):
+		self.baseline("Rahul", "Sunil")
+		ghost = "ghost-r3@g066.test"
+		frappe.db.sql("insert into `tabAlvoraa Push Subscription` (name, user, endpoint, key_id, creation, modified, owner, "
+		              "modified_by, docstatus, idx) select %s, %s, %s, key_id, creation, modified, owner, modified_by, 0, 0 "
+		              "from `tabAlvoraa Push Subscription` where user=%s limit 1",
+		              (web_push._name(address("ghost")), ghost, address("ghost"), user("Rahul")))
+		frappe.cache.set_value(web_push.RESUME, ghost, expires_in_sec=600)     # and a resume key that names them
+		self.assertTrue(frappe.db.exists(SUB, {"user": ghost}), "control: the ghost row is there")
+		self._news(("Rahul", "Sunil"))
+		since = frappe.utils.now()
+		self.run_at(10, 5)
+		self.assertFalse(frappe.db.exists(SUB, {"user": ghost}))
+		self.assertEqual(self.pushed(), {user("Rahul"), user("Sunil")})
+		self.assertEqual(self.errors_since(since), [])
+
+	# -- the clean-up delete must not fire on a transient error ----------------------------------------------
+	def test_a_failing_read_during_the_clean_up_deletes_nothing(self):
+		self.baseline(*PEOPLE)
+		self._news()
+		frappe.db.set_value("User", user("Rahul"), "enabled", 0)                  # one person really is to be cleaned up
+		real = frappe.get_all
+
+		def flaky(doctype, *a, **k):
+			if doctype == "User" and k.get("pluck") == "name":                          # the clean-up's own read
+				raise frappe.QueryTimeoutError("lost connection")
+			return real(doctype, *a, **k)
+
+		since = frappe.utils.now()
+		with patch("frappe.get_all", flaky):
+			result = self.run_at(10, 5)
+		self.assertEqual(result["halt"], "error")
+		self.assertEqual(len(self.rows()), 3, "no row was deleted on a failed read")
+		self.assertEqual([r.method for r in self.errors_since(since)], ["web_push: a check failed"])
+
+	def test_everyone_switched_off_keeps_every_row(self):
+		self.baseline(*PEOPLE)
+		self._news()
+		for c in frappe.get_all("Company", filters={web_push.SWITCH: 1}, pluck="name"):
+			frappe.db.set_value("Company", c, web_push.SWITCH, 0)
+		frappe.cache.delete_value("alvoraa_web_push_any")
+		self.run_at(10, 5)
+		self.assertEqual((len(self.rows()), self.fake.calls), (3, []))
+
+	def test_a_person_active_in_two_companies_one_of_them_off_is_not_pushed_but_keeps_the_row(self):
+		self.baseline("Rahul")
+		self.notice("Rahul", day_at(10, 1), name="R3-two")
+		other = frappe.get_doc(frappe.copy_doc(frappe.get_doc("Employee", P["Rahul"])).as_dict())
+		other.update({"company": OFF, "employee_name": "Rahul Second", "first_name": "RahulSecond", "naming_series": None,
+		              "name": None, "user_id": user("Rahul"), "status": "Active"})
+		other.flags.ignore_validate = True
+		other.insert(ignore_permissions=True, ignore_mandatory=True)
+		self.addCleanup(lambda: (frappe.db.delete("Employee", {"name": other.name}), frappe.db.commit()))
+		self.run_at(10, 5)
+		self.assertEqual((self.fake.calls, len(self.rows("Rahul"))), ([], 1))
+
+	# -- the per-person catch covers `_decide` only ------------------------------------------------------------
+	def test_one_person_whose_send_step_throws_stops_the_people_after_them_on_every_run(self):
+		"""FINDING (P3). The catch added in round 2 wraps `_decide` only. A raise in `_deliver` or `_save` for one
+		person still ends the run at that person, and no resume place is stored on an error, so the next run starts at
+		the top and stops at the same person again."""
+		self.baseline(*PEOPLE)
+		self._news()
+		real = web_push._deliver
+
+		def picky(rows, total):
+			if rows and rows[0].user == user("Ravi"):
+				raise ValueError("this person's row breaks the send")
+			return real(rows, total)
+
+		with patch.object(web_push, "_deliver", picky):
+			self.run_at(10, 5)
+			first = self.pushed()
+			self.fake.calls.clear()
+			self.run_at(10, 10)
+			second = self.pushed()
+		self.assertEqual(first, {user("Rahul")}, "Sunil, after Ravi, was not reached")
+		self.assertEqual(second, set(), "the next run stops at Ravi again, and Sunil is never reached (stuck)")

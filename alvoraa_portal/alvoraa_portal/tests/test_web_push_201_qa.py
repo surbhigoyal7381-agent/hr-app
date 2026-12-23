@@ -143,17 +143,26 @@ class QaTheSetThePushFollows(CheckBase):
 		self.run_at(10, 15)
 		self.assertEqual(len(self.fake.calls), 1, "an empty type is treated as the office does")
 
-	@unittest.expectedFailure
-	def test_ac152_an_office_login_is_pushed_for_a_frappe_assignment_row(self):
-		"""DEFECT D-3 (P3, needs a decision): AC-152 lists "a Frappe assignment, share, mention" among the Desk
-		rows an office login is pushed for. `_pushable` splits rows by `NOTICE_DOCTYPES`, so an assignment on an
-		Attendance, ToDo or Employee Advance is judged by the portal page's filter, hidden, and never pushed to an
-		office login, although the Desk bell shows it."""
-		self.baseline("Ravi")
-		row = self.notice("Ravi", day_at(10, 1), doctype="Attendance", name="ATT-ASSIGN", subject="Assigned to you")
+	def _assignment_on_a_notice_doctype(self, first):
+		"""A Frappe assignment row on a notice doctype. The portal filter hides it (a waive-off row that is not an
+		Alert is not shown); the Desk bell lists it, because it is the person's own Notification Log row."""
+		row = self.notice(first, day_at(10, 1), doctype=notices.WAIVER, name="WV-ASSIGN", subject="Assigned to you")
 		frappe.db.set_value("Notification Log", row, "type", "Assignment", update_modified=False)
+
+	def test_ac152_an_office_login_is_pushed_for_a_frappe_assignment_row(self):
+		"""D-3 (decided by the user): every row the Desk bell shows counts for an office login, including a Frappe
+		assignment, share or mention row that sits on one of the eight notice doctypes."""
+		self.baseline("Ravi")
+		self._assignment_on_a_notice_doctype("Ravi")
 		self.run_at(10, 5)
 		self.assertEqual(len(self.fake.calls), 1)
+
+	def test_ac152_a_portal_only_login_is_still_not_pushed_for_that_row(self):
+		"""D-3 limit: a Website User has only the portal page, so only what its filter shows."""
+		self.baseline("Rahul")
+		self._assignment_on_a_notice_doctype("Rahul")
+		self.run_at(10, 5)
+		self.assertEqual(self.fake.calls, [])
 
 	def test_ac162_the_eight_kinds_are_named(self):
 		"""A ninth kind added to the portal bell must be a decision, not an accident."""

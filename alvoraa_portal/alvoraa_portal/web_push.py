@@ -618,14 +618,16 @@ def _decide(person, office, rows, recent, now, total):
 
 
 def _pushable(person, office, fresh):
-	"""The rows this person's bell would show (the page's own filter), plus, for a login that can open the
-	office screens, every other row of theirs (SEC-18)."""
+	"""The rows that count for a push. A login that can open the office screens has the Desk bell, which lists
+	every row made for it (a Notification Log is readable by its own `for_user` and nobody else), so every fresh row
+	counts, notice kinds and Frappe assignment, share and mention rows alike (AC-152, SEC-18). A portal-only login
+	has only the portal page, so only the rows its own filter shows."""
+	if office:
+		return fresh
 	from alvoraa_portal import notices
 
 	ours = [r for r in fresh if r.document_type in notices.NOTICE_DOCTYPES]
-	others = [r for r in fresh if r.document_type not in notices.NOTICE_DOCTYPES]
-	shown = notices.bell_rows(person, ours, [])[0] if ours else []
-	return shown or (others if office else [])
+	return notices.bell_rows(person, ours, [])[0] if ours else []
 
 
 def _try_counts(person):

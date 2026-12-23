@@ -288,3 +288,29 @@ The REHEARSAL.md match to the current stack. The previous production tag and its
 ## Subtract pass
 
 Removed from this draft: a second rehearsal for 197 alone, an alert rule or scheduled job for the OPS-11 count (a look once a day for a week instead), a 3G throttle as a required step (kept as optional), a separate rollback runbook. **Kept** the 4-person timing: fewer than two live-session presses would not test the slow path.
+
+---
+
+## 7. Results, 23 Dec 2026 (run by the session, not the DevOps agent)
+
+**Post-deploy checks on dev (read-only, dev image `dev-99cfc7e`, which holds 194 and 197).** Proven by a query on each dev tenant:
+
+| Check | dev.alvoraa.co | ppj.dev | amata.dev |
+|---|---|---|---|
+| OPS-12 Company help text ends with "HR must confirm every case and tick that the written notices were sent." | yes | yes | yes |
+| Tick on (should be 0) | 0 of 1 | 0 of 2 | 0 of 1 |
+| OPS-5 / OPS-10 Error Log rows from absent_without_leave | 0 | 0 | 0 |
+| OPS-11 baseline: Left employees with an enabled login | 0 | 0 | 0 |
+
+OPS-13: the dev CI log for ba9ba4ad says "DOM tests: 78 run, 0 not run, 0 failed" (proven).
+
+**Migrate rehearsal, main to dev (OPS-14), on a copy.** My own Mac stack `a194-bench`, site `rehmig.localhost`, from the DTC backup of 21 Dec 2026 07:38 (the one already approved for 194's Step 0). Emails muted and scheduler paused on the copy.
+1. Restore needed the known dump fix: drop the `NOTE_VERBOSITY` lines (a newer dump tool than the database). Exit 0, 81 s.
+2. Migrate with **main** code (55aff4c2), to stand where production stands: exit 0, 74 s.
+3. Migrate with **dev** code (99cfc7eb, 125 commits ahead of main): **exit 0, 51 s, no traceback, no orphaned DocType of ours.**
+4. Read back after step 3: Employee 654, Attendance 62,567, Employee Checkin 82,597, User 560, Company 1, rule set 1 — all unchanged. Employee Document Type 9 → 12 (the joiner types). Custom Field 367 → 369. The Company tick `alvoraa_absence_follow_up_on` exists, ends with the new sentence, and is 0. Rule set child rows intact (12 slabs, 4 rates, 3 leave classes, 4 categories, 3 overtime bands).
+**Not covered:** this is a 21 Dec copy, so changes made on live DTC after that are not in it (for example ALV-775's new category row). The other five production sites were not rehearsed.
+
+**OPS-15 rollback tag.** Production runs `prod-55aff4c`. The image is on the server's disk (`docker image ls`, proven), so a rollback can use it without a pull. The package itself was not checked: the gh token lacks `read:packages`.
+
+**194 re-time of HR's list on DTC-size data** (rehmig, dev code, tick switched on for the copy only, then off; an HR Manager login; machine load about 9): Home view median 1,204 ms, first call 2,779 ms; list A median 1,190 ms; list B median 813 ms. **Still over the 500 ms budget.** 20 queries, 839 ms in the database. The two biggest: the machine-down day check reused from Data review (462 ms) and the attendance read (352 ms). No code changed.

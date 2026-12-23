@@ -22,6 +22,7 @@ Pin tests (a merge that drops the feature fails one of these):
 """
 
 import json
+from datetime import datetime
 import threading
 from contextlib import contextmanager
 from unittest.mock import patch
@@ -522,8 +523,14 @@ class TestLimits(Case):
 		names = {f["name"] for f in found}
 		self.assertFalse({"Leah N076", "Dora N076", "Nolo N076", "Yash N076", "Hrx N076"} & names)
 		self.assertEqual(set(reach), {"everyone", "targets", "email_active", "sent_today", "per_day",
-		                              "confirm_above", "max_chars", "push_on"})
+		                              "confirm_above", "max_chars", "push_on", "site_hour"})
 		self.assertNotIn("@", json.dumps(reach))
+
+	def test_reach_carries_the_site_hour_for_the_night_hint(self):
+		"""Slice 201 D-9 (AC-93): the hint reads the site's clock, not the browser's."""
+		for hour in (6, 22):
+			with patch.object(ann, "now_datetime", return_value=datetime(2026, 12, 1, hour, 30)), as_user("Hrx"):
+				self.assertEqual(ann.notice_reach()["site_hour"], hour)
 
 
 # ── US-4, US-5, US-6 · the send ──────────────────────────────────────────────

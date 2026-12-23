@@ -10000,9 +10000,8 @@ function ntOpenOne(n) {
    Nothing about a notice on this page is written to localStorage, sessionStorage, IndexedDB
    or the Cache API. 441 DTC staff logins share factory handsets and this page
    holds 30 days of one named person's HR messages, so what it knows lives in
-   one variable that dies with the page. The ONE exception (slice 201) is the "Not now"
-   flag of the phone-notification strip: a flag under a one-way hash of the login, with no
-   name, text or notice in it (see the wp block below).
+   one variable that dies with the page. The "Not now" flag of the phone-notification
+   strip (slice 201) is kept on the server, not here (see the wp block below).
 
    No timer, and never one. See ntBellBoot for the arithmetic.
 */
@@ -10280,8 +10279,8 @@ window.ntWorkOwed = ntWorkOwed;
    The push carries nothing, so nothing here ever asks the server what a push said. The server decides
    whether this person may turn it on (`state`); the page only draws.
 
-   One thing is stored in this browser: the "Not now" flag, under a one-way hash of the login, so the
-   login itself is never in storage (PRIV-8). Nothing else on this page is stored. */
+   Nothing on this page is stored in the browser (PRIV-8). The "Not now" flag lives on the server, under the
+   person's own login, and comes back in the answer to `state`. */
 var WP_API = "alvoraa_portal.web_push.";
 var WP = {st: "", name: "", key: "", sub: null, sheet: "", busy: 0, again: 0};
 
@@ -10291,26 +10290,9 @@ function wpSupported() {
 function wpIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone; }
 function wpUser() { return (window.frappe && frappe.session && frappe.session.user) || ""; }
 
-/* "Not now": a flag under sha256("alvora-push:" + login), first 16 hex characters. */
-function wpFlagKey() {
-  var u = wpUser();
-  if (!u || !(window.crypto && crypto.subtle && window.TextEncoder)) return Promise.resolve("");
-  return crypto.subtle.digest("SHA-256", new TextEncoder().encode("alvora-push:" + u)).then(function (b) {
-    return "wp-" + Array.prototype.map.call(new Uint8Array(b).slice(0, 8), function (x) {
-      return ("0" + x.toString(16)).slice(-2);
-    }).join("");
-  }, function () { return ""; });
-}
+/* "Not now": kept on the server under the person's own login (state, quiet). Nothing is stored in this browser. */
 function wpFlag(set) {
-  return wpFlagKey().then(function (k) {
-    if (!k) return false;
-    try {
-      if (set === 1) localStorage.setItem(k, "1");
-      else if (set === 0) localStorage.removeItem(k);
-      else return localStorage.getItem(k) === "1";
-    } catch (e) { return false; }
-    return set === 1;
-  });
+  return gpFetch(WP_API + "state", {quiet: set}).catch(function () {});
 }
 
 function wpB64(text) {
@@ -10352,7 +10334,7 @@ window.wpOpen = function () {
     return drop.then(function () {
       WP.sub = null;
       if (Notification.permission === "denied") return wpDraw("blocked");
-      return wpFlag().then(function (nn) { wpDraw(nn ? "quiet" : "ask"); });
+      return wpDraw(s.quiet ? "quiet" : "ask");
     });
   }).catch(function () { box.innerHTML = ""; });
 };
@@ -12977,7 +12959,7 @@ function wpNightHint() {
   var r = NC && NC.reach;
   if (!r || !r.push_on) return "";
   var later = NC.when === "later";
-  var hr = later ? parseInt(String(NC.time || "12").slice(0, 2), 10) : new Date().getHours();
+  var hr = later ? parseInt(String(NC.time || "12").slice(0, 2), 10) : r.site_hour;   /* the site's hour from the server, never the phone's clock (AC-93) */
   if (isNaN(hr) || (hr >= 7 && hr < 21)) return "";
   return esc(later
     ? drT("Quiet hours (9 pm to 7 am): phones will not show a notification. People will see this in the bell. Pick a time after 7 am to show one.")

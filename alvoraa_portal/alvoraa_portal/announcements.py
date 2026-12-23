@@ -216,6 +216,8 @@ def notice_reach():
 		# Slice 201: is phone push on for a company this sender reaches? Only so the form can say a notice sent at
 		# night will not show on phones. A yes or no: no company name, no person.
 		"push_on": bool({p.company for p in people} & web_push.switched_on_companies()),
+		# The site's hour now, so the night hint reads the same clock the push check does (AC-93), not the phone's.
+		"site_hour": now_datetime().hour,
 	}
 
 

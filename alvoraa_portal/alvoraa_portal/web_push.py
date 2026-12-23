@@ -160,6 +160,7 @@ SUB = "Alvoraa Push Subscription"
 COMPANY = "Company"
 SWITCH = "alvoraa_web_push_on"
 MAX_BROWSERS = 5
+QUIET = "alvoraa_web_push_quiet"    # a per-login default: set when the person pressed Not now or turned it off
 
 
 def _signed_in():
@@ -229,13 +230,18 @@ def _delete_rows(filters):
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=120)
-def state(endpoint=None):
+def state(endpoint=None, quiet=None):
 	"""What the strip needs to draw itself. Everything is about the caller; the body never names a person.
+
+	`quiet` is the caller's "Not now" (1 sets it, 0 clears it). It is kept on the server, under the caller's own
+	login, so nothing about it is written in the browser (the Notifications page writes nothing to client storage).
 
 	`mine` is true only for an address the caller holds. An address held by somebody else is removed here
 	(a second person signed in on a browser that still holds the first person's, AC-80) and the answer is the
 	same as for an address nobody holds. The public key goes only to a person who may turn this on."""
 	user = _signed_in()
+	if quiet is not None:
+		frappe.defaults.set_user_default(QUIET, "1" if str(quiet) in ("1", "true") else None, user)
 	ok = bool(eligible([user])) and signing_key() is not None
 	mine = False
 	if isinstance(endpoint, str) and endpoint:
@@ -250,6 +256,7 @@ def state(endpoint=None):
 		"mine": mine,
 		"name": (frappe.db.get_value("User", user, "first_name") or "") if mine else None,
 		"key": public_key() if ok else None,
+		"quiet": bool(frappe.defaults.get_user_default(QUIET, user)),
 	}
 
 

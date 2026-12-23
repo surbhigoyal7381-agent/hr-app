@@ -1188,3 +1188,15 @@ class TestFixRound1(CheckBase):
 		rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, fields=["method", "error"])
 		self.assertTrue(rows)
 		self.assertNotIn(user("Rahul"), " ".join("%s %s" % (r.method, r.error) for r in rows))
+
+	def test_not_now_is_kept_on_the_server_for_that_login_only(self):
+		"""D-4: the page no longer writes "Not now" to the browser; the server keeps it, per login."""
+		self.on()
+		with as_user("Rahul"):
+			self.assertFalse(web_push.state()["quiet"])
+			self.assertTrue(web_push.state(quiet=1)["quiet"])
+			self.assertTrue(web_push.state()["quiet"], "it stays")
+		with as_user("Ravi"):
+			self.assertFalse(web_push.state()["quiet"], "another login is not affected")
+		with as_user("Rahul"):
+			self.assertFalse(web_push.state(quiet=0)["quiet"], "turning it on again clears it")

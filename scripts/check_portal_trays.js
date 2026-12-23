@@ -128,6 +128,12 @@ const INVENTORY = {
   // script above it. Escape, the Close button or a tap on the scrim closes it and writes nothing.
   "#pt-sheet-scrim":      { page: "portal", kind: "dialog", open: "script" },
   "#pt-sheet":            { page: "portal", kind: "popover", open: "script" },
+  // Slice 201: the phone-notification sheets on the Notifications page (explain, blocked, details). Drawn by
+  // script into #wp-strip when a button is pressed, as a bottom sheet (left and right at 0, bottom at 0) over a
+  // scrim that covers the window. A tap on the scrim, Escape or a button closes it, focus moves to its heading, and
+  // it writes nothing. No panel ancestor sets a transform, so it opens against the window.
+  ".wp-scrim":            { page: "portal", kind: "dialog", open: "script" },
+  ".wp-sheet":            { page: "portal", kind: "popover", open: "script" },
   // The -next page (a separate document; left rail and bottom sheet only)
   ".nf-rail":             { page: "next", kind: "shell" },
   ".nf-scrim":            { page: "next", kind: "scrim" },

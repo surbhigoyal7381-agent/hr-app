@@ -6,7 +6,7 @@
    Pin tests (a bad merge that drops the feature fails by name):
      - Chrome's box is never opened before Continue
      - subscribe sends the browser address and nothing else (no login, no name)
-     - "Not now" is stored under a hash, with no login or name in key or value
+     - "Not now" is kept on the server, and nothing at all is written to browser storage
      - a name that is HTML is shown as text
      - sign-out still happens within about two seconds when the network hangs
 
@@ -130,23 +130,20 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   eq(g.calls("subscribe").length, 1, "AC-76: three quick taps on Continue make one subscribe call");
   eq(g.PERM_ASKS.length, 1, "and one Chrome box");
 
-  /* ── 4. Not now: remembered under a hash with no name in it (AC-65, AC-81) ── */
-  g = boot({routes: {state: {ok: ON}}});
+  /* ── 4. Not now: kept on the server under the person's login, nothing in the browser (AC-65, AC-81) ── */
+  let quiet = false;
+  g = boot({routes: {state: {ok: a => { if (a.quiet !== undefined) quiet = !!a.quiet; return Object.assign({}, ON, {quiet}); }}}});
   await g.open();
   g.press(g, "Not now"); await settle(100);
-  const keys = [], vals = [];
-  for (let i = 0; i < g.window.localStorage.length; i++) { const k = g.window.localStorage.key(i); keys.push(k); vals.push(g.window.localStorage.getItem(k)); }
-  const mine = keys.filter(k => /^wp-[0-9a-f]{16}$/.test(k));
-  eq(mine.length, 1, "Not now stores one key shaped wp- and 16 hex characters");
-  yes(!JSON.stringify([keys, vals]).toLowerCase().includes("anita"), "AC-81: no key or value holds the login or the name");
+  eq(g.calls("state").filter(c => c.args && c.args.quiet === 1).length, 1, "Not now tells the server, once");
+  eq([g.window.localStorage.length, g.window.sessionStorage.length], [0, 0], "AC-81: nothing at all is written to browser storage");
   yes(g.strip().startsWith("Notifications on this phone are off") && g.btns().length === 1, "the quiet line shows, with one Turn on");
   yes(g.calls("subscribe").length === 0 && g.PERM_ASKS.length === 0, "Not now sends nothing and opens nothing");
-  /* the same browser, the same person, reopened: the quiet line stays */
-  const stored = {k: mine[0]};
-  g.window.localStorage.setItem(stored.k, "1");
+  /* the same person, reopened: the server says quiet, so the quiet line stays */
   g.window.nfOpen(); await settle(300);
   yes(g.strip().startsWith("Notifications on this phone are off"), "AC-65: after a reload-style reopen the quiet line stays");
   /* a different person on this browser sees the full ask */
+  quiet = false;                      /* the server keeps one flag per login: Ravi has none */
   g.window.frappe.session.user = "ravi-login";
   g.window.nfOpen(); await settle(300);
   eq(g.btns(), ["Not now", "Turn on"], "AC-65: another person on the same browser sees the full strip");
@@ -267,6 +264,11 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   g.window.eval("NC.time = '06:59'"); yes(/Quiet hours/.test(g.window.eval("wpNightHint()")), "06:59 shows it");
   g.window.eval("NC.time = '07:00'"); eq(g.window.eval("wpNightHint()"), "", "07:00 does not");
   g.window.eval("NC.time = '20:59'"); eq(g.window.eval("wpNightHint()"), "", "20:59 does not");
+  /* AC-93: "Send now" reads the SITE's hour from the server, not the phone's clock (D-9) */
+  g.window.eval("NC = {reach: {push_on: 1, site_hour: 22}, when: 'now'}");
+  yes(/It is night/.test(g.window.eval("wpNightHint()")), "AC-93: site hour 22 shows the night hint whatever the phone says");
+  g.window.eval("NC.reach.site_hour = 12"); eq(g.window.eval("wpNightHint()"), "", "AC-93: site hour 12 shows none");
+  g.window.eval("NC = {reach: {push_on: 1, site_hour: 22}, when: 'later', time: '23:00'}");
   g.window.eval("NC.reach.push_on = 0; NC.time = '23:00'"); eq(g.window.eval("wpNightHint()"), "", "AC-95: no company has push on, no hint");
 
   console.log("\nweb push 201 DOM test: " + pass + " passed, " + fail + " failed");

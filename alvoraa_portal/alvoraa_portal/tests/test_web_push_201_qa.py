@@ -811,3 +811,27 @@ class QaNoRawKeyInTheSource(FrappeTestCase):
 		for app in ("alvoraa_portal", "alvoraa_goals"):
 			root = frappe.get_app_path(app, "..")
 			self.assertEqual(raw_key_hits(root), [], app)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# D-12 (AC-69): web_push is not in the registry's typed list; its endpoints are DISCOVERED, as slice 045 does
+# ═════════════════════════════════════════════════════════════════════════════
+
+class QaEveryEndpointIsDiscovered(FrappeTestCase):
+	"""web_push.py stays out of `MODULES` in test_frame_endpoint_registry_034: that list is typed rows, and its own
+	AC-70 rule bans the module-level dict `FIELDS`. Slice 045 gave team_api and growth_api the same guard by
+	discovery, so a sixth endpoint added here without its guards fails this test."""
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def test_the_endpoints_are_the_five_known_ones_and_each_refuses_a_guest(self):
+		from alvoraa_portal.tests.test_endpoint_guards_045 import placeholder_args, whitelisted_in
+		found = dict(whitelisted_in(web_push))
+		self.assertEqual(set(found), {"state", "subscribe", "unsubscribe", "hr_card", "hr_save"},
+		                 "a new endpoint needs its Guest, wrong-persona and scope tests, and a line here")
+		frappe.set_user("Guest")
+		for name, fn in found.items():
+			self.assertNotIn(fn, frappe.guest_methods, name)
+			with self.assertRaises(frappe.PermissionError, msg=name):
+				fn(**placeholder_args(fn))

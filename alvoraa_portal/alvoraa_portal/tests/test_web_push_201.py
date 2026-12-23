@@ -221,7 +221,6 @@ def clean():
 	frappe.db.delete("Version", {"ref_doctype": SUB})
 	frappe.db.set_value("Company", COMPANY, web_push.SWITCH, 0)
 	frappe.db.set_value("Company", OTHER, web_push.SWITCH, 0)
-	frappe.db.set_value("Company", COMPANY, web_push.LAST_GOOD, None)
 	frappe.cache.delete_value("alvoraa_web_push_any")
 	frappe.cache.delete_value(web_push.RESUME)
 	# a "Not now" left by an earlier run (or a failed test) must not leak into the next test
@@ -422,7 +421,7 @@ def hashlib_sha256(text):
 
 
 class TestTheCompanySwitch(Base):
-	"""US-2 (AC-7 to AC-11) and the HR card (AC-84 to AC-91), and "last good send" (decision d)."""
+	"""US-2 (AC-7 to AC-11) and the HR card (AC-84 to AC-91), ."""
 
 	def test_the_switch_is_off_by_default_on_every_company(self):
 		"""AC-7."""
@@ -440,7 +439,7 @@ class TestTheCompanySwitch(Base):
 		self.assertEqual(frappe.db.count("Custom Field", {"dt": "Company", "fieldname": ["like", "alvoraa_web_push%"]}),
 		                 before)
 		self.assertEqual(frappe.db.count("Custom DocPerm", {"parent": "Company", "permlevel": 1}), perms)
-		self.assertEqual(before, 3, "section, switch, last good send")
+		self.assertEqual(before, 2, "section and switch; no \"last good send\" (dropped 23 Dec)")
 
 	def test_only_an_hr_manager_of_that_company_or_a_system_manager_changes_the_switch(self):
 		"""AC-8 (PRIV-1)."""
@@ -475,27 +474,20 @@ class TestTheCompanySwitch(Base):
 		self.on()
 		self.assertEqual(list(web_push.eligible([user("Rahul")])), [user("Rahul")])
 
-	def test_last_good_send_is_not_readable_by_hr_and_is_by_a_system_manager(self):
-		"""Decision (d), DevOps P2: at permlevel 1, with level-1 read for System Manager only."""
-		frappe.db.set_value("Company", COMPANY, web_push.LAST_GOOD, "2026-12-23 10:00:00")
-		field = frappe.get_meta("Company").get_field(web_push.LAST_GOOD)
-		self.assertEqual(field.permlevel, web_push.LAST_GOOD_LEVEL)
-		with as_user("Ritika"):                                  # an HR Manager of this company
-			got = frappe.client.get("Company", COMPANY)
-			self.assertFalse(got.get(web_push.LAST_GOOD), "HR must not read the value through a normal read")
-			try:
-				rows = frappe.get_list("Company", filters={"name": COMPANY}, fields=["name", web_push.LAST_GOOD])
-				self.assertFalse(rows[0].get(web_push.LAST_GOOD), "HR must not read the value through a list")
-			except frappe.PermissionError:
-				pass                                                # a refusal is as good as an empty column
-		with as_user("Om"):                                      # a System Manager
-			got = frappe.client.get("Company", COMPANY)
-			self.assertTrue(got.get(web_push.LAST_GOOD))
+	def test_there_is_no_last_good_send_field_and_no_company_permission_row_for_it(self):
+		"""Dropped by her on 23 Dec: the code makes no such field, makes no level-1 permission row on Company, and
+		writes nothing to Company on a check."""
+		self.assertEqual([f["fieldname"] for f in web_push.FIELDS["Company"]],
+		                 ["alvoraa_web_push_section", web_push.SWITCH])
+		perms = frappe.db.count("Custom DocPerm", {"parent": "Company"})
+		web_push.after_migrate()
+		self.assertEqual(frappe.db.count("Custom DocPerm", {"parent": "Company"}), perms,
+		                 "after_migrate must not touch the permission rows of Company")
+		self.assertFalse(frappe.db.exists("Custom Field", {"dt": "Company", "fieldname": "alvoraa_web_push_last_good"}))
 
 	def test_the_card_for_each_role(self):
 		"""AC-84, AC-89, AC-91: who is shown what; the keys are pinned."""
 		self.on()
-		frappe.db.set_value("Company", COMPANY, web_push.LAST_GOOD, "2026-12-23 10:00:00")
 		with as_user("Rahul"):
 			self.assertEqual(web_push.hr_card(), {"stopped": False, "companies": []})
 		with as_user("Hari"):                                    # an HR User: may not change the switch
@@ -504,14 +496,13 @@ class TestTheCompanySwitch(Base):
 			card = web_push.hr_card()
 			self.assertEqual([c["company"] for c in card["companies"]], [COMPANY])
 			self.assertEqual(set(card["companies"][0]), {"company", "on", "can_edit", "count"},
-			                 "no time for HR, no person, no list")
+			                 "no time, no person, no list")
 			self.assertEqual(set(card), {"stopped", "companies"})
 		with as_user("Om"):
 			card = web_push.hr_card()
 			self.assertIn(COMPANY, [c["company"] for c in card["companies"]])
 			mine = [c for c in card["companies"] if c["company"] == COMPANY][0]
-			self.assertEqual(set(mine), {"company", "on", "can_edit", "count", "last_good"})
-			self.assertTrue(mine["last_good"])
+			self.assertEqual(set(mine), {"company", "on", "can_edit", "count"}, "the same four keys for a System Manager")
 
 	def test_the_count_is_hidden_under_five_people_and_counts_people_not_browsers(self):
 		"""AC-87, AC-88."""
@@ -1139,6 +1130,8 @@ class TestFixRound1(CheckBase):
 	D-13 (an off-list row is dropped; an empty list is not a mass delete)."""
 
 	def test_ops69_a_broken_part_writes_a_few_error_rows_then_the_run_stops_counting(self):
+		"""The count of error rows starts at zero in every run, so the next run writes the same few rows again:
+		there is no memory between runs (the review asked for this to stay written down)."""
 		people = ("Rahul", "Ravi", "Sunil")
 		self.baseline(*people)
 		with patch.object(web_push, "count_as", side_effect=RuntimeError("part broke")), \
@@ -1248,6 +1241,28 @@ class TestFixRound2(CheckBase):
 		for secret in (user("Ravi"), address("Ravi-1"), "odd data"):
 			self.assertNotIn(secret, text)
 
+	def test_n1_slow_sends_stop_the_run_before_the_next_push_not_fifty_sends_later(self):
+		"""The clock is read before every push, with no query. Each send here "takes" 130 seconds, so after two the
+		240 second stop is passed: the third person is not pushed, the place is saved, and the next run starts
+		there. (The stop used to be looked at only every 50 sends, and the job is killed at 300 seconds.)"""
+		people = ("Rahul", "Ravi", "Sunil")
+		self.baseline(*people)
+		self._news(people)
+		clock = {"t": 1000.0}
+		real = web_push._deliver
+
+		def slow(rows, total):
+			clock["t"] += 130
+			return real(rows, total)
+
+		with patch.object(web_push.time, "monotonic", lambda: clock["t"]), patch.object(web_push, "_deliver", slow):
+			first = self.run_at(10, 5)
+		self.assertEqual((first["halt"], first["pushed"]), ("out_of_time", 2))
+		self.assertEqual(frappe.cache.get_value(web_push.RESUME), user("Sunil"), "the place is the third person")
+		self.fake.calls.clear()
+		self.run_at(10, 6)
+		self.assertEqual([u for u, _h in self.fake.calls], [address("Sunil-1")], "the next run reaches the one who was not pushed")
+
 	def test_m2_a_run_that_stops_early_is_picked_up_by_the_next_run_where_it_stopped(self):
 		people = ("Rahul", "Ravi", "Sunil")
 		self.baseline(*people)
@@ -1355,6 +1370,8 @@ class TestFixRound2(CheckBase):
 		old_request = getattr(frappe.local, "request", None)
 		frappe.cache.delete_keys("rl:None")          # with a request set the limiter counts; earlier runs must not use the allowance
 		self.addCleanup(frappe.cache.delete_keys, "rl:None")
+		from frappe import deferred_insert
+		deferred_insert.save_to_db()                  # anything queued by an earlier test goes first
 		for name, call in (("state", lambda: web_push.state(endpoint=addr)),
 		                   ("subscribe", lambda: web_push.subscribe(addr)),
 		                   ("unsubscribe", lambda: web_push.unsubscribe(endpoint=addr))):
@@ -1368,9 +1385,14 @@ class TestFixRound2(CheckBase):
 			finally:
 				frappe.local.request = old_request
 				frappe.form_dict.pop("endpoint", None)
+			# Frappe rolls the request back when it fails, and a normal insert would go with it (security n1), so
+			# the row is queued, not inserted: none in the table yet, one after the queue is written out.
+			self.assertEqual(frappe.get_all("Error Log", filters={"creation": [">=", since]}, pluck="name"), [], name)
+			deferred_insert.save_to_db()
 			rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, fields=["method", "error", "metadata"])
 			self.assertEqual([r.method for r in rows], ["web_push: an endpoint failed"], name)
 			self.assertNotIn(addr, "%s %s" % (rows[0].error, rows[0].metadata), name)
+			self.assertNotIn('"endpoint"', rows[0].metadata, "no request form data of ours is kept")
 			self.assertNotIn("db said no", rows[0].error, name)
 
 	def test_sec_m1_frappes_own_refusals_still_pass_through_unchanged(self):
@@ -1417,26 +1439,39 @@ class TestFixRound2(CheckBase):
 
 	# ── security m6: "Not now" is cleared when the person leaves ──
 
-	def test_sec_m6_a_leaver_and_a_disabled_login_lose_their_not_now(self):
+	def test_sec_m6_a_disabled_login_loses_its_not_now(self):
+		"""A real save of a User. (The Employee-left half was dropped from here: ERPNext switches a leaver's login off
+		in the same save, so the User hook cleared it and the Employee hook was never seen to matter. Each hook is
+		called on its own in `test_web_push_201_qa_r3.QaEachLeaverHookOnItsOwn`.)"""
 		self.on()
-		for first in ("Rahul", "Ravi"):
-			self.subscribe(first)
-			with as_user(first):
-				web_push.state(quiet=1)
+		self.subscribe("Ravi")
+		with as_user("Ravi"):
+			web_push.state(quiet=1)
+		self.assertTrue(frappe.defaults.get_user_default(web_push.QUIET, user("Ravi")))
 		doc = frappe.get_doc("User", user("Ravi"))
 		doc.enabled = 0
 		doc.save()
-		emp = frappe.get_doc("Employee", P["Rahul"])      # Ravi has people reporting to him, so he cannot be the leaver
-		emp.status = "Left"
-		emp.relieving_date = date.today()
-		emp.save()
 		try:
-			for first in ("Rahul", "Ravi"):
-				self.assertFalse(frappe.defaults.get_user_default(web_push.QUIET, user(first)), first)
+			self.assertFalse(frappe.defaults.get_user_default(web_push.QUIET, user("Ravi")))
 		finally:
 			doc.enabled = 1
 			doc.save()
-			frappe.db.set_value("Employee", emp.name, "status", "Active")
+
+	def test_n3_the_not_now_is_cleared_only_when_there_is_one(self):
+		"""Clearing a default empties the person's defaults cache; the hooks run on every save of a disabled login or
+		a person who is not Active, so they must leave the cache alone when there is nothing to clear."""
+		login = "nobody.n3@g066.test"        # no User and no Employee behind it: only the two hooks are looked at
+		off = frappe._dict(name=login, enabled=0)
+		gone = frappe._dict(name="no-such-employee", user_id=login, status="Left")
+		for hook, doc in ((web_push.drop_for_disabled_user, off), (web_push.drop_for_leaver, gone)):
+			with patch.object(frappe.defaults, "clear_user_default") as clear:
+				hook(doc)
+				clear.assert_not_called()
+			frappe.defaults.set_user_default(web_push.QUIET, "1", login)
+			with patch.object(frappe.defaults, "clear_user_default") as clear:
+				hook(doc)
+				clear.assert_called_once_with(web_push.QUIET, login)
+			frappe.defaults.clear_user_default(web_push.QUIET, login)
 
 	# ── D-16: the stop counts only this check's own rows ──
 

@@ -44,8 +44,8 @@ function boot(o) {
   const reg = { pushManager: {
     getSubscription: () => Promise.resolve(current),
     subscribe: (opts) => { SUBSCRIBES.push(opts); if (o.subscribeFails) return Promise.reject(new Error("push service down")); current = sub; return Promise.resolve(sub); } } };
-  const vc = new VirtualConsole();
-  vc.on("jsdomError", e => { if (/navigation/i.test(String(e.message))) NAV.push(Date.now()); });
+  const vc = new VirtualConsole(), ERRS = [], LISTENERS = [];
+  vc.on("jsdomError", e => { if (/navigation/i.test(String(e.message))) NAV.push(Date.now()); else ERRS.push(String(e.message)); });
   const dom = new JSDOM(html, {
     runScripts: "dangerously", pretendToBeVisual: true, virtualConsole: vc,
     url: "http://grace.localhost/hrms-employee",
@@ -74,13 +74,16 @@ function boot(o) {
       w.PushManager = function PushManager() {};
       w.Notification = { permission: o.perm || "default",
         requestPermission() { PERM_ASKS.push(1); return Promise.resolve(o.answer || "granted"); } };
+      const addL = w.addEventListener.bind(w);
+      w.addEventListener = (type, ...rest) => { LISTENERS.push(type); return addL(type, ...rest); };
       Object.defineProperty(w.navigator, "serviceWorker", { configurable: true, value: {
-        getRegistration: () => Promise.resolve(reg), ready: Promise.resolve(reg) } });
+        getRegistration: () => { if (o.swThrows) throw new Error("the browser refused the call at once"); return Promise.resolve(reg); },
+        ready: Promise.resolve(reg) } });
     },
   });
   const {window} = dom, doc = window.document;
   window.alert = () => {};
-  return {window, doc, CALLS, SUBSCRIBES, UNSUBS, PERM_ASKS, NAV, reg,
+  return {window, doc, CALLS, SUBSCRIBES, UNSUBS, PERM_ASKS, NAV, reg, ERRS, LISTENERS,
     $: id => doc.getElementById(id),
     click: el => el.dispatchEvent(new window.MouseEvent("click", {bubbles: true, cancelable: true})),
     btns: () => [...doc.querySelectorAll("#wp-strip button")].map(b => b.textContent.trim()),
@@ -100,6 +103,15 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   await g.open();
   eq(g.strip(), "", "switch off or not eligible: nothing is drawn");
   yes(g.PERM_ASKS.length === 0, "and Chrome's box is not opened");
+
+  /* ── 1b. N5: a browser that throws at once on the service-worker call cannot break the portal's start ── */
+  const hashListeners = x => x.LISTENERS.filter(t => t === "hashchange").length;
+  g = boot({routes: {state: {ok: ON}}}); await settle(500);
+  const normal = hashListeners(g);
+  g = boot({swThrows: 1, routes: {state: {ok: ON}}});
+  await settle(500);
+  yes(normal > 1 && hashListeners(g) === normal, "N5: Back and Forward still work: the same hashchange listeners are added as in a normal start");
+  eq(g.ERRS.filter(e => /refused the call/.test(e)), [], "and the refusal did not escape the portal's start");
 
   /* ── 2. the ask strip and the sheet; Chrome's box only after Continue (AC-58, AC-61) ── */
   g = boot({routes: {state: {ok: ON}}});
@@ -253,10 +265,10 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   await settle(500);
   g.window.orgLoadPush(); await settle(150);
   yes(g.$("org-push-card").style.display === "", "the card is drawn when the server returns a company");
+  yes(!g.$("org-push-last") && !/reached a phone/.test(g.$("org-push-card").textContent), "no \"last good send\" line is drawn (dropped 23 Dec)");
   eq([...g.$("org-push-company").options].map(o => o.textContent), ["Test Co A", "Test <b>Co</b> B"], "the picker lists the companies as text");
   yes(!g.$("org-push-card").querySelector("b"), "a company name that is HTML is not turned into markup");
   yes(/Not shown: fewer than 5 people/.test(g.$("org-push-count").textContent), "AC-87: under 5 people, no number, only the sentence");
-  eq(g.$("org-push-last").style.display, "none", "AC-89: an HR Manager's response has no last_good, so no line is drawn");
   g.$("org-push-company").value = "Test <b>Co</b> B"; g.window.orgPushPick();
   eq(g.$("org-push-count").textContent, "41 people have turned this on", "5 or more: the number");
   yes(g.$("org-push-count").querySelector("b") && g.$("org-push-count").style.display === "", "bold, and shown while the switch is on");
@@ -270,15 +282,11 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   g.$("org-push-company").value = "Test Co A"; g.window.orgPushPick();
   eq(g.$("org-push-count").style.display, "none", "off for Co A: no count line either");
 
-  g = boot({routes: {hr_card: card([{company: "Co", on: 1, can_edit: 1, count: 12, last_good: "2026-12-23 10:05:00"}], true)}});
+  g = boot({routes: {hr_card: card([{company: "Co", on: 1, can_edit: 1, count: 12}], true)}});
   await settle(500); g.window.orgLoadPush(); await settle(150);
-  yes(/Last notification that reached a phone: 2026-12-23 10:05:00/.test(g.$("org-push-last").textContent), "AC-89: a System Manager's response draws W-37");
   yes(/paused by Alvora/.test(g.$("org-push-stop").textContent) && g.$("org-push-stop").style.display !== "none", "AC-90: stop-all line shows");
   yes(g.$("org-push-stop").querySelector(".wp-warn[aria-hidden=true]") && g.$("org-push-stop").classList.contains("wp-hl"), "in the warning box with its mark, which a screen reader skips");
   yes(!g.$("org-push-on").disabled, "and the checkbox stays usable");
-  g = boot({routes: {hr_card: card([{company: "Co", on: 1, can_edit: 1, count: 12, last_good: null}])}});
-  await settle(500); g.window.orgLoadPush(); await settle(150);
-  yes(/No notification has reached a phone yet\./.test(g.$("org-push-last").textContent), "W-38 when none yet");
   g = boot({routes: {hr_card: card([])}});
   await settle(500); g.window.orgLoadPush(); await settle(150);
   eq(g.$("org-push-card").style.display, "none", "AC-84: no company in the answer, no card");

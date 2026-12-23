@@ -10315,12 +10315,14 @@ function wpSub() {
    getSubscription is local. Draws nothing and says nothing. */
 window.wpStart = function () {
   if (myHrApp || !wpSupported()) return;
-  wpSub().then(function (sub) {
-    if (!sub) return null;
-    return gpFetch(WP_API + "state", {endpoint: sub.endpoint}).then(function (s) {
-      return s && !s.mine ? sub.unsubscribe().catch(function () {}) : null;
-    });
-  }).catch(function () {});
+  try {   /* a browser that throws at once on the service-worker call must not break the portal's start */
+    wpSub().then(function (sub) {
+      if (!sub) return null;
+      return gpFetch(WP_API + "state", {endpoint: sub.endpoint}).then(function (s) {
+        return s && !s.mine ? sub.unsubscribe().catch(function () {}) : null;
+      });
+    }).catch(function () {});
+  } catch (e) {}
 };
 
 /* Called when the Notifications page opens. Draws nothing until the server says this person may turn it on. */
@@ -10516,13 +10518,6 @@ window.orgPushPick = function () {
   cnt.innerHTML = r.count === null || r.count === undefined
     ? esc(drT("Not shown: fewer than 5 people have turned this on, which is too few for a fair picture. We never show who."))
     : "<b>" + esc(drT("{0} people have turned this on", [r.count])) + "</b>";
-  /* The time of the last good send is for Alvora's System Manager only: the server sends it to nobody else. */
-  var last = hmEl("org-push-last");
-  if (r.on && r.hasOwnProperty("last_good")) {
-    last.style.display = "";
-    last.textContent = r.last_good ? drT("Last notification that reached a phone: {0}", [r.last_good])
-      : drT("No notification has reached a phone yet.");
-  } else { last.style.display = "none"; }
 };
 window.orgPushSave = function () {
   var r = wpHrRow();
@@ -33062,8 +33057,8 @@ document.addEventListener("DOMContentLoaded", function() {
   loadPortalContext();
   loadHome();
   loadAvailableFeatures();
-  wpStart();   /* slice 201: the earlier person's phone push goes on this person's first load */
   /* ALV-288: Back and Forward. The startup read is not here - it waits for the
      two calls above to answer, in routeWhenReady. */
   window.addEventListener("hashchange", routeFromAddress);
+  wpStart();   /* slice 201: the earlier person's phone push goes on this person's first load; after the line above, so nothing it does can stop Back and Forward from working */
 });

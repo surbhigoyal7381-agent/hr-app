@@ -227,9 +227,9 @@ class QaHardErrorProbes(CheckBase):
 		boom = RuntimeError("bad %s for %s" % (self.MARK, user("Rahul")))
 		with patch("jwt.encode", side_effect=boom):
 			result = self.run_at(10, 5)
-		self.assertEqual(result["halt"], "error")
+		self.assertEqual(result["skipped"], 2, "both people are skipped, each with one withheld row")
 		rows, text = self._everything_stored()
-		self.assertEqual(len(rows), 1)
+		self.assertEqual(len(rows), 2)
 		self.assertIn("RuntimeError", text)
 		self._assert_clean(text)
 
@@ -255,7 +255,7 @@ class QaHardErrorProbes(CheckBase):
 
 		with patch.object(frappe.db, "commit", failing_commit):
 			result = self.run_at(10, 5)
-		self.assertEqual(result["halt"], "error")
+		self.assertEqual(result["skipped"], 1, "the person whose commit failed is skipped; the next person goes on")
 		rows, text = self._everything_stored()
 		self.assertTrue(rows)
 		self._assert_clean(text)
@@ -537,7 +537,7 @@ class QaDeskBellMatch(CheckBase):
 		self.baseline("Ravi")
 		# ToDo and Attendance are notice document types (the leaver outcome line, the held-day line), so the old rule hid a
 		# Frappe assignment on them from an office login and sent NOTHING; the new rule pushes it. That run is longer by exactly the
-		# cost of one push (company "last good" write, the person's commit), so it is measured but not compared.
+		# cost of one push (the person's commit), so it is measured but not compared.
 		mixes = {"8 notices": [notices.ANNOUNCEMENT], "8 Employee rows": ["Employee"],
 		         "4 notices + 4 Employee": [notices.ANNOUNCEMENT, "Employee"], "8 ToDo rows": ["ToDo"]}
 		for label, doctypes in mixes.items():

@@ -248,7 +248,7 @@ def _no_trace(fn):
 			# Frappe's error row also keeps the request's form data (the address is called "endpoint", which its own
 			# hide-list for words like "token" and "key" does not cover), so take it out before the row is made.
 			frappe.form_dict.pop("endpoint", None)
-			_withhold("web_push: an endpoint failed", e)
+			_withhold("web_push: an endpoint failed", e, keep=True)
 			_refuse_subscribe()
 	return wrapper
 
@@ -336,10 +336,7 @@ def unsubscribe(endpoint=None):
 	return {"ok": 1}
 
 
-# ── the Company switch and "last good send" ──────────────────────────────────
-
-LAST_GOOD = "alvoraa_web_push_last_good"
-LAST_GOOD_LEVEL = 1    # permlevel: only a role given level-1 read on Company sees it (System Manager)
+# ── the Company switch ───────────────────────────────────────────────────────
 
 FIELDS = {
 	COMPANY: [
@@ -348,29 +345,18 @@ FIELDS = {
 		{"fieldname": SWITCH, "fieldtype": "Check", "default": "0", "label": "Phone Notifications On",
 		 "insert_after": "alvoraa_web_push_section",
 		 "description": "Lets people in this company choose to get a notification on their phone."},
-		# Written by the server only, with a direct update (no save, no guard). At permlevel 1 so HR's reads of
-		# the company do not carry it (decision d): the same method as the held-day proof fields (slice 185).
-		{"fieldname": LAST_GOOD, "fieldtype": "Datetime", "label": "Last Good Phone Notification", "read_only": 1,
-		 "no_copy": 1, "permlevel": LAST_GOOD_LEVEL, "insert_after": SWITCH},
 	],
 }
 
 
 def after_migrate():
-	"""The two Company fields, and level-1 read on them for System Manager. Wired to after_migrate AND
-	after_install: a site built with `install-app` never runs a migrate (the same reason
-	`goal_checkins.after_migrate` is listed twice). Safe to run twice."""
+	"""The Company section and switch. Wired to after_migrate AND after_install: a site built with `install-app`
+	never runs a migrate (the same reason `goal_checkins.after_migrate` is listed twice). Safe to run twice."""
 	if not frappe.db.exists("DocType", COMPANY):
 		return False
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-	from frappe.permissions import add_permission
 
 	create_custom_fields(FIELDS)
-	# `add_permission` copies the standard rows into Custom DocPerm first when none exist; a bare insert of one
-	# row would make it the only row and lock everybody else out.
-	if not frappe.db.exists("Custom DocPerm", {"parent": COMPANY, "role": "System Manager",
-	                                           "permlevel": LAST_GOOD_LEVEL, "if_owner": 0}):
-		add_permission(COMPANY, "System Manager", LAST_GOOD_LEVEL)
 	return True
 
 
@@ -390,10 +376,6 @@ def guard_company_settings(doc, method=None):
 		access.refuse(_("Only an HR Manager of this company or a System Manager can change phone notifications."),
 		              "SEC-6", "Company save", COMPANY, doc.name)
 	forget_flag()
-
-
-def _is_system_manager():
-	return frappe.session.user == "Administrator" or "System Manager" in frappe.get_roles()
 
 
 def _people_count(company):
@@ -421,15 +403,11 @@ def hr_card():
 	if not companies:
 		return {"stopped": False, "companies": []}
 	rows = {r.name: r for r in frappe.get_all(COMPANY, filters={"name": ["in", companies]},
-	                                          fields=["name", SWITCH, LAST_GOOD], order_by="name asc")}
-	see_time = _is_system_manager()
+	                                          fields=["name", SWITCH], order_by="name asc")}
 	out = []
 	for name in sorted(rows):
-		row = {"company": name, "on": 1 if rows[name].get(SWITCH) else 0, "can_edit": 1,
-		       "count": _people_count(name)}
-		if see_time:
-			row["last_good"] = str(rows[name].get(LAST_GOOD)) if rows[name].get(LAST_GOOD) else None
-		out.append(row)
+		out.append({"company": name, "on": 1 if rows[name].get(SWITCH) else 0, "can_edit": 1,
+		            "count": _people_count(name)})
 	return {"stopped": stopped(), "companies": out}
 
 
@@ -479,10 +457,10 @@ STORED_CAP = 30                  # rows read per person per check
 CHUNK = 200                      # people per chunk; state is saved after each chunk
 BATCH = 50                       # sends between two looks at the stop-all key and the clock
 RUN_SECONDS = 240                # the job's own hard stop (its timeout is 300)
+SKIP_STOP = 3                    # people skipped for an error in one run; one more ends the run (the same fault would repeat for each)
 MAX_TTL = 2 * 60 * 60
 RETRY_WAIT = 2                   # seconds before the one retry of a timeout or a 5xx
 BREAKER = 10                     # this many attempts with no success ends the run
-LAST_GOOD_EVERY = 30             # minutes between two writes of a company's "last good send"
 GAP_MINUTES = 15                 # no check for this long (a night, a stop, a flushed cache): start the work figures again
 ERROR_STOP = 20                  # Error Log rows made since the run began; above this the run stops counting work
 ERROR_LOOK = 20                  # look for those rows after every this many people
@@ -524,7 +502,7 @@ def run_check():
 	variables (push address, login, signed header, notice subjects) to the Error Log (SEC-14, AC-50)."""
 	started = time.monotonic()
 	total = {"people": 0, "pushed": 0, "sent": 0, "gone": 0, "failed": 0, "rejected": 0, "skipped_key": 0,
-			"attempts": 0, "halt": "", "error_rows_from": frappe.utils.now()}
+			"attempts": 0, "skipped": 0, "halt": "", "error_rows_from": frappe.utils.now()}
 	try:
 		_run(started, total)
 	except Exception as e:
@@ -542,11 +520,12 @@ def run_check():
 	return total
 
 
-def _withhold(title, error):
+def _withhold(title, error, keep=False):
 	"""One Error Log row that names the kind of error and nothing else. The default row holds the traceback with
-	every local variable, and in this file those are push addresses and logins."""
+	every local variable, and in this file those are push addresses and logins. `keep` is for a web request: the
+	request is rolled back when it fails, and the row would go with it, so it is queued and written later."""
 	frappe.log_error(title=title, message="%s. Details withheld: they would hold personal data. "
-	                 "Find the cause with the error name and the time." % type(error).__name__)
+	                 "Find the cause with the error name and the time." % type(error).__name__, defer_insert=keep)
 
 
 def _halted(started, total):
@@ -623,7 +602,6 @@ def _chunk(chunk, companies, started, total):
 									"document_name", "type", "description"],
 							order_by="creation asc", limit_page_length=len(kind_of) * STORED_CAP):
 		recent.setdefault(r.for_user, []).append(r)
-	reached = []
 	since_look = 0       # browsers sent to since the last look at stop-all and the clock
 	for place, person in enumerate(chunk):    # in the chunk's own order, so a resumed run keeps its place
 		if person not in kind_of:
@@ -643,30 +621,36 @@ def _chunk(chunk, companies, started, total):
 		try:
 			decision = _decide(person, kind_of[person] != "Website User", rows, recent.get(person, []), now,
 								total)
-		except Exception as e:
-			# One person's own data must not stop the run for everybody after them (OPS-25). The error kind only:
-			# no login, address or subject goes into the record.
-			_withhold("web_push: one person skipped", e)
-			continue
-		ok = False
-		if decision["push"]:
-			if since_look >= BATCH:
-				since_look = 0
-				if _halted(started, total):
+			ok = False
+			if decision["push"]:
+				# The clock is read before every push (no query), so slow sends cannot carry the run past the job's
+				# own limit before it has saved its place. The stop-all key and the night are looked at every BATCH.
+				if time.monotonic() - started > RUN_SECONDS:
+					total["halt"] = "out_of_time"
 					return
-			total["pushed"] += 1
-			ok = _deliver(rows, total)
-			since_look += len(rows)
-			if ok:
-				reached.append(person)
-		if total["halt"] and not ok:
-			break    # nothing reached this person: their state stays as it was, so the next check tries again
-		_save(person, rows, decision)    # saved BEFORE the stop, so a person with two browsers is not pushed twice
-		if decision["push"]:
-			frappe.db.commit()    # a push just left: its state is saved now, so a kill repeats at most this one person
-		if total["halt"]:
-			break
-	_note_last_good(reached, now)
+				if since_look >= BATCH:
+					since_look = 0
+					if _halted(started, total):
+						return
+				total["pushed"] += 1
+				ok = _deliver(rows, total)
+				since_look += len(rows)
+			if total["halt"] and not ok:
+				break    # nothing reached this person: their state stays as it was, so the next check tries again
+			_save(person, rows, decision)    # saved BEFORE the stop, so a person with two browsers is not pushed twice
+			if decision["push"]:
+				frappe.db.commit()    # a push just left: its state is saved now, so a kill repeats at most this one person
+			if total["halt"]:
+				break
+		except Exception as e:
+			# One person's own data, or their send, must not stop the run for everybody after them (OPS-25). The
+			# error kind only: no login, address or subject goes into the record.
+			_withhold("web_push: one person skipped", e)
+			total["skipped"] += 1
+			if total["skipped"] > SKIP_STOP:
+				total["halt"] = "error"    # a fault that hits everybody is not about one person: end the run, keep the place
+				break
+			continue
 
 
 def _drop_unqualified(people):
@@ -818,26 +802,21 @@ def _attempt(endpoint, total):
 	return status
 
 
-def _note_last_good(people, now):
-	"""The company's "last good send", at most once per 30 minutes per company, by a direct update (no save,
-	no hook, and the Desk's "last modified" does not move)."""
-	if not people:
-		return
-	for company in set(frappe.get_all("Employee", filters={"user_id": ["in", people], "status": "Active"},
-									pluck="company")):
-		last = frappe.db.get_value(COMPANY, company, LAST_GOOD)
-		if not last or (now - get_datetime(last)).total_seconds() >= LAST_GOOD_EVERY * 60:
-			frappe.db.set_value(COMPANY, company, LAST_GOOD, now, update_modified=False)
-
-
 # ── a leaver or a disabled login loses its rows ──────────────────────────────
+
+def _forget_not_now(user):
+	"""Clear the person's "Not now" only when there is one: clearing it empties the person's defaults cache, and
+	these hooks run on every save of a disabled login or a person who is not Active."""
+	if frappe.db.exists("DefaultValue", {"parent": user, "defkey": QUIET}):
+		frappe.defaults.clear_user_default(QUIET, user)
+
 
 def drop_for_disabled_user(doc, method=None):
 	"""User on_update: a login that is switched off keeps no push address. A failing delete never stops the save."""
 	try:
 		if not doc.enabled:
 			_delete_rows({"user": doc.name})
-			frappe.defaults.clear_user_default(QUIET, doc.name)
+			_forget_not_now(doc.name)
 	except Exception:
 		_log().warning("web_push could not remove the rows of a disabled login")
 
@@ -849,6 +828,6 @@ def drop_for_leaver(doc, method=None):
 		if doc.user_id and doc.status != "Active" and not frappe.db.exists(
 				"Employee", {"user_id": doc.user_id, "status": "Active", "name": ["!=", doc.name]}):
 			_delete_rows({"user": doc.user_id})
-			frappe.defaults.clear_user_default(QUIET, doc.user_id)
+			_forget_not_now(doc.user_id)
 	except Exception:
 		_log().warning("web_push could not remove the rows of a leaver")

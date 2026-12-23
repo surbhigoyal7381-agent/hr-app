@@ -444,19 +444,17 @@ class QaPermissions(Base):
 		self.assertEqual(frappe.db.get_value("Company", COMPANY, web_push.SWITCH), 1)
 
 	def test_the_hr_card_answer_is_pinned_per_role(self):
-		"""AC-84, AC-91, AC-160: no names, no list, no time for HR; the time only for a System Manager."""
+		"""AC-84, AC-91, AC-160: no names, no list, no time for anybody."""
 		self.on()
 		self.subscribe("Rahul")
-		for first, expect_rows, expect_time in (("Rahul", False, False), ("Olga", False, False),
-		                                        ("Hari", False, False), ("Lalit", False, False),
-		                                        ("Ritika", True, False), ("Om", True, True)):
+		for first, expect_rows in (("Rahul", False), ("Olga", False), ("Hari", False), ("Lalit", False),
+		                           ("Ritika", True), ("Om", True)):
 			with as_user(first):
 				card = web_push.hr_card()
 			self.assertEqual(set(card), {"stopped", "companies"}, first)
 			self.assertEqual(bool(card["companies"]), expect_rows, first)
 			for row in card["companies"]:
-				self.assertEqual(set(row) - {"last_good"}, {"company", "on", "can_edit", "count"}, first)
-				self.assertEqual("last_good" in row, expect_time, first)
+				self.assertEqual(set(row), {"company", "on", "can_edit", "count"}, first)
 				self.assertIsNone(row["count"], "under 5 people: no number at all")
 			if first == "Ritika":
 				self.assertEqual({r["company"] for r in card["companies"]} - {COMPANY}, set(),
@@ -486,16 +484,6 @@ class QaPermissions(Base):
 					from frappe.desk import reportview
 					reportview.get()
 		frappe.local.form_dict = frappe._dict()
-
-	def test_last_good_send_is_unreadable_to_hr_through_the_doc_and_the_list_doors(self):
-		frappe.db.set_value("Company", COMPANY, web_push.LAST_GOOD, datetime.now(), update_modified=False)
-		with as_user("Ritika"):
-			doc = frappe.client.get("Company", COMPANY)
-			self.assertFalse(doc.get(web_push.LAST_GOOD))
-			rows = frappe.get_list("Company", fields=["name", web_push.LAST_GOOD], filters={"name": COMPANY})
-			self.assertFalse(rows and rows[0].get(web_push.LAST_GOOD))
-		with as_user("Om"):
-			self.assertTrue(frappe.client.get("Company", COMPANY).get(web_push.LAST_GOOD))
 
 	def test_unsubscribe_cannot_delete_somebody_elses_row_and_state_is_not_a_probe(self):
 		self.on()
@@ -647,7 +635,7 @@ class QaNothingPersonalInTheLogs(CheckBase):
 		since = frappe.utils.now()
 		with patch.object(*target, boom):
 			result = self.run_at(10, 5)                       # must come back, not raise
-		self.assertEqual(result["halt"], "error")
+		self.assertEqual(result["skipped"], 1, "the one person is skipped with one withheld row; the check comes back")
 		rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, fields=["method", "error"])
 		self.assertTrue(rows, "the failure is still recorded, with its kind")
 		return " ".join(["%s %s" % (r.method, r.error) for r in rows] + [str(c) for c in self.logger.mock_calls])
@@ -778,10 +766,6 @@ class QaShippedWords(FrappeTestCase):
 		self.assertIn("'Alvora'", sw)
 		self.assertNotIn("e.data", sw)
 		self.assertNotIn("caches", sw)
-
-	def test_the_last_good_send_line_is_drawn_only_when_the_server_sent_it(self):
-		block = self._js()
-		self.assertIn('r.hasOwnProperty("last_good")', block)
 
 
 # ═════════════════════════════════════════════════════════════════════════════

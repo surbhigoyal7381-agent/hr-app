@@ -254,11 +254,11 @@ class QaRound3Probes(CheckBase):
 		self.run_at(10, 5)
 		self.assertEqual((self.fake.calls, len(self.rows("Rahul"))), ([], 1))
 
-	# -- the per-person catch covers `_decide` only ------------------------------------------------------------
-	def test_one_person_whose_send_step_throws_stops_the_people_after_them_on_every_run(self):
-		"""FINDING (P3). The catch added in round 2 wraps `_decide` only. A raise in `_deliver` or `_save` for one
-		person still ends the run at that person, and no resume place is stored on an error, so the next run starts at
-		the top and stops at the same person again."""
+	# -- the per-person catch covers the send and the save too -------------------------------------------------
+	def test_one_person_whose_send_step_throws_does_not_stop_the_people_after_them(self):
+		"""Was D-20 (P3): the per-person catch wrapped `_decide` only, so a raise in `_deliver` or `_save` ended the run
+		at that person on every run. Now the send and the save are inside the same catch: one withheld row (the
+		error kind only), and the people after them are pushed."""
 		self.baseline(*PEOPLE)
 		self._news()
 		real = web_push._deliver
@@ -269,13 +269,55 @@ class QaRound3Probes(CheckBase):
 			return real(rows, total)
 
 		with patch.object(web_push, "_deliver", picky):
+			since = frappe.utils.now()
 			self.run_at(10, 5)
 			first = self.pushed()
+			errors = self.errors_since(since)
 			self.fake.calls.clear()
 			self.run_at(10, 10)
 			second = self.pushed()
-		self.assertEqual(first, {user("Rahul")}, "Sunil, after Ravi, was not reached")
-		self.assertEqual(second, set(), "the next run stops at Ravi again, and Sunil is never reached (stuck)")
+		self.assertEqual(first, {user("Rahul"), user("Sunil")}, "Sunil, after Ravi, was reached")
+		self.assertEqual([e.method for e in errors], ["web_push: one person skipped"])
+		text = "%s %s" % (errors[0].error, errors[0].metadata)
+		self.assertIn("ValueError", text)
+		for secret in (user("Ravi"), "breaks the send", "https://"):
+			self.assertNotIn(secret, text)
+		self.assertEqual(second, set(), "Rahul and Sunil are saved; Ravi fails again and is skipped again")
+
+
+	def test_one_person_whose_save_throws_does_not_stop_the_people_after_them(self):
+		"""The same catch covers `_save` (the other half of the step D-20 named)."""
+		self.baseline(*PEOPLE)
+		self._news()
+		real = web_push._save
+
+		def picky(person, rows, decision):
+			if person == user("Ravi"):
+				raise ValueError("this person's row breaks the save")
+			return real(person, rows, decision)
+
+		with patch.object(web_push, "_save", picky):
+			since = frappe.utils.now()
+			self.run_at(10, 5)
+		self.assertEqual(self.pushed(), {user(f) for f in PEOPLE}, "Ravi was sent to; Sunil, after him, was too")
+		self.assertEqual([e.method for e in self.errors_since(since)], ["web_push: one person skipped"])
+
+
+	def test_a_fault_that_hits_everybody_ends_the_run_after_a_few_skips_and_keeps_the_place(self):
+		"""The catch must not turn one systemic fault (a lock, a broken library) into one Error Log row and one repeat
+		push for every person on every run: past `SKIP_STOP` skipped people the run ends, at the place it reached."""
+		self.baseline(*PEOPLE)
+		self._news()
+
+		def boom(rows, total):
+			raise ValueError("every send breaks")
+
+		with patch.object(web_push, "_deliver", boom), patch.object(web_push, "SKIP_STOP", 1):
+			since = frappe.utils.now()
+			result = self.run_at(10, 5)
+		self.assertEqual((result["halt"], result["skipped"]), ("error", 2))
+		self.assertEqual(len(self.errors_since(since)), 2, "two withheld rows, not one per person in the list")
+		self.assertEqual(frappe.cache.get_value(web_push.RESUME), user("Ravi"), "the next run starts where this one ended")
 
 
 class QaEachLeaverHookOnItsOwn(Base):

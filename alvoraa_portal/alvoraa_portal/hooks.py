@@ -436,7 +436,7 @@ doc_events = {
             "alvoraa_portal.web_push.drop_for_leaver",
             # Slice 078 (OPS-12, OPS-13): derive the 48 px copy of a changed
             # photograph. LAST in the chain and guarded on
-            # has_value_changed("image"), so the four handlers above are
+            # has_value_changed("image"), so the handlers above are
             # untouched on an ordinary save. It catches everything and can
             # never fail an Employee save - this fires on every save of every
             # employee, payroll work included.
@@ -1097,7 +1097,7 @@ after_migrate = [
     "alvoraa_portal.payroll_slip.make_line_components",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
-    # Slice 201: the phone-notification switch and "last good send" on Company. Both lists, because a fresh install never runs a migrate.
+    # Slice 201: the phone-notification switch on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.web_push.after_migrate",
     # Slice 189 / ALV-766: Joiner CV, Joiner offer letter and Joiner interview documents, marked HR only. Both lists.
     "alvoraa_portal.joiner_joined.make_the_hr_only_types",
@@ -1234,7 +1234,7 @@ after_install = [
     "alvoraa_portal.payroll_slip.make_line_components",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
-    # Slice 201: the phone-notification switch and "last good send" on Company. Both lists, because a fresh install never runs a migrate.
+    # Slice 201: the phone-notification switch on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.web_push.after_migrate",
     # Slice 189 / ALV-766: Joiner CV, Joiner offer letter and Joiner interview documents, marked HR only. Both lists.
     "alvoraa_portal.joiner_joined.make_the_hr_only_types",

@@ -103,6 +103,23 @@ const sheet = extra => Object.assign({ status: "Absent", held: false, hours: 0, 
   window.acPfPick("h2", "19"); window.acPfPick("m2", "0");
   check(!doc.getElementById("pfx-send").disabled, "08:00 and 19:00, the two edges, are inside and Send is on");
 
+  // HR sent both times for a no-scan day: Not right asks for both corrected times and sends both (owner, 23 Dec)
+  host("pfx-2026-12-17");
+  SHEETS["2026-12-17"] = sheet({ date: "2026-12-17", request: { name: "REQ-HR-1", state: "waiting", was_filed: true, filed_by: "HR", can_not_right: true,
+    can_confirm: true, needs_confirm: 1, item: { kind: "add", label: "Arrival", time: "09:00", time_2: "18:00", label_2: "Leaving" } } });
+  await window.acPfLoad("2026-12-17");
+  window.acPfNotRight("REQ-HR-1");
+  check(!!doc.getElementById("pfx-nr-time-REQ-HR-1") && !!doc.getElementById("pfx-nr-time2-REQ-HR-1"), "Not right on a two-time request draws two time boxes");
+  doc.getElementById("pfx-nr-time-REQ-HR-1").value = "09:30";
+  doc.getElementById("pfx-nr-text-REQ-HR-1").value = "I came later";
+  await window.acPfConfirm("REQ-HR-1", 0, "pf");
+  check(sent("confirm").length === 0 && /Enter both times/.test(flat(doc.getElementById("pfx-nr-terr-REQ-HR-1").parentNode)), "one corrected time is refused on the screen and nothing is sent");
+  doc.getElementById("pfx-nr-time2-REQ-HR-1").value = "17:45";
+  await window.acPfConfirm("REQ-HR-1", 0, "pf"); await settle(40);
+  const c = sent("confirm").pop();
+  check(c && c.body.name === "REQ-HR-1" && c.body.ok === 0 && c.body.time === "09:30" && c.body.time2 === "17:45" && c.body.reason === "I came later"
+        && Object.keys(c.body).sort().join() === "name,ok,reason,time,time2", "both corrected times are sent (body: " + JSON.stringify(c && c.body) + ")");
+
   console.log("### no-punch day DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

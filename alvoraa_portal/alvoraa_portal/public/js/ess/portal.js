@@ -7355,8 +7355,16 @@ function pfxConfirmBlock(r, mode) {
     h += '<div class="pfx-field"><label class="pfx-fl" for="pfx-nr-time-' + n + '">' + gpEsc(PFX_KIND_Q[it.label] || "What time was it?")
       + ' <span class="pfx-req">Required</span></label>'
       + '<input type="time" id="pfx-nr-time-' + n + '" oninput="acPfNrEffect(&quot;' + n + '&quot;)" data-sent="' + gpEsc(it.time) + '" data-approved="' + (ap ? 1 : 0) + '" aria-describedby="pfx-nr-terr-' + n + '">'
-      + '<p class="pfx-sub">' + gpEsc(ptStr(it.time)) + " was sent.</p>"
+      + (it.time_2 ? "" : '<p class="pfx-sub">' + gpEsc(ptStr(it.time)) + " was sent.</p>")
       + '<div class="pfx-err" id="pfx-nr-terr-' + n + '" role="alert"></div></div>';
+    /* ALV-770: HR sent both times for a day with no scan, so the employee gives both corrected times. */
+    if (it.time_2) {
+      h = h.replace(/<label class="pfx-fl" for="pfx-nr-time-[^"]*">[^<]*/, '<label class="pfx-fl" for="pfx-nr-time-' + n + '">When did you come in?');
+      h += '<div class="pfx-field"><label class="pfx-fl" for="pfx-nr-time2-' + n + '">When did you leave? <span class="pfx-req">Required</span></label>'
+        + '<input type="time" id="pfx-nr-time2-' + n + '" data-sent="' + gpEsc(it.time_2) + '" aria-describedby="pfx-nr-terr2-' + n + '">'
+        + '<p class="pfx-sub">HR sent ' + gpEsc(ptStr(it.time)) + " and " + gpEsc(ptStr(it.time_2)) + ".</p>"
+        + '<div class="pfx-err" id="pfx-nr-terr2-' + n + '" role="alert"></div></div>';
+    }
   }
   h += '<div class="pfx-field"><label class="pfx-fl" for="pfx-nr-text-' + n + '">What is not right? <span class="pfx-req">Required</span></label>'
     + '<p class="pfx-sub">HR will read this.</p>'
@@ -7411,8 +7419,11 @@ function pfxNrTimeError(t, sent) {
 window.acPfConfirm = async function (name, ok, mode) {
   var why = ((document.getElementById("pfx-nr-text-" + name) || {}).value || "").trim();
   var tEl = document.getElementById("pfx-nr-time-" + name), t = tEl ? tEl.value : "";
+  var t2El = document.getElementById("pfx-nr-time2-" + name), t2 = t2El ? t2El.value : "";
   if (!ok) {
-    var terr = tEl ? pfxNrTimeError(t, tEl.getAttribute("data-sent")) : "";
+    var terr = t2El ? (!t || !t2 ? "Enter both times: when you came in and when you left."
+      : (t === tEl.getAttribute("data-sent") && t2 === t2El.getAttribute("data-sent") ? "Those are the times that were sent. If they are right, go back and press Confirm." : ""))
+      : tEl ? pfxNrTimeError(t, tEl.getAttribute("data-sent")) : "";
     var e = document.getElementById("pfx-nr-err-" + name), te = document.getElementById("pfx-nr-terr-" + name);
     if (te) te.textContent = terr;
     if (tEl) { tEl.classList.toggle("bad", !!terr); }
@@ -7425,7 +7436,7 @@ window.acPfConfirm = async function (name, ok, mode) {
   }
   showLoad();
   try {
-    await pfApi("confirm", {name: name, ok: ok ? 1 : 0, reason: why, time: t});
+    await pfApi("confirm", {name: name, ok: ok ? 1 : 0, reason: why, time: t, time2: t2 || null});
     hideLoad();
     var effEl = document.getElementById("pfx-nr-eff-" + name), apr = !!effEl && effEl.getAttribute("data-approved") === "1";
     toast(ok ? "Confirmed. Thank you." : apr ? (t ? "Sent to HR as a new request. Your day stays as it is until HR decides." : "Sent to HR. Your day stays as it is until HR decides.")

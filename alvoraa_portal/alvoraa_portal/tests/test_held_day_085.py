@@ -635,7 +635,7 @@ class HeldDayCase(FrappeTestCase):
 		frappe.set_user(by or self._login_of(employee))
 		try:
 			return frappe.get_doc({"doctype": REQUEST, "employee": employee, "from_date": day,
-			                       "to_date": day, "reason": "Marked Absent by Mistake",
+			                       "to_date": day, "reason": "On Duty",   # ALV-770: a no-time missed-punch request on a no-scan day is refused at filing
 			                       "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
 		finally:
 			frappe.set_user("Administrator")

@@ -226,7 +226,7 @@ class QACase(base.PunchFixCase):
 	def ordinary_request_on_another_day(self):
 		def go():
 			return frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": frappe.utils.add_days(self.day, -1),
-			                       "to_date": frappe.utils.add_days(self.day, -1), "reason": "Other", "explanation": "qa",
+			                       "to_date": frappe.utils.add_days(self.day, -1), "reason": "On Duty", "explanation": "qa",
 			                       "alvoraa_review_status": "Waiting"}).insert()
 		return self.as_user(self.emp_user, go)
 

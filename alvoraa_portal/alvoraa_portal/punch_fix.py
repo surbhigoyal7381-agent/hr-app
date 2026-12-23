@@ -610,9 +610,6 @@ def _keep_to_what_can_be_added(doc, row, types, aside):
 	# ALV-770: a day with no punch at all takes two times, when you came in and when you left.
 	empty = not logs and can_be_short(row)
 	if empty and len(types) == 1:
-		if aside:
-			frappe.throw(_("Replacing those times leaves the day with no scan, so it needs two times: when you came "
-			               "in and when you left. Send both, or tell HR what is not right."))
 		frappe.throw(_("This day has no punches, so it needs two times: when you came in and when you left."))
 	if (len(logs) + len(types)) % 2:
 		frappe.throw(_("That would leave a scan missing on this day. A day with one scan missing takes one "
@@ -635,7 +632,8 @@ def _keep_to_what_can_be_added(doc, row, types, aside):
 	if frappe.db.exists(REQUEST, {
 			"employee": doc.employee, "from_date": getdate(doc.from_date), "docstatus": ("<", 2),
 			"alvoraa_review_status": ("not in", ["Declined", "Withdrawn"]),
-			"alvoraa_undone_on": ("is", "not set"), SECOND: ("is", "set")}):
+			"alvoraa_undone_on": ("is", "not set"), SECOND: ("is", "set"),
+			"name": ("!=", doc.get("alvoraa_replaces") or "")}):   # the request this one replaces does not count
 		frappe.throw(_("Two times were already sent for this day. A day is fixed once. If it is still wrong, "
 		               "tell HR."))
 
@@ -1676,7 +1674,7 @@ def record_register_signature(requests, notice):
 
 
 @frappe.whitelist(methods=["POST"])
-def confirm(name, ok, reason=None, time=None):
+def confirm(name, ok, reason=None, time=None, time2=None):
 	"""The employee answers a request somebody filed for them: Confirm (ok=1) or Not right (ok=0).
 
 	Approval never waits for this (V5): it can come before or after HR decides. Confirm is for an HR-filed
@@ -1710,14 +1708,19 @@ def confirm(name, ok, reason=None, time=None):
 	if not (reason or "").strip():
 		frappe.throw(_("Say what is not right, so HR knows what to fix."))
 	filed_time = _hhmm_t(doc.alvoraa_missing_time) if held_day._has_time(doc) else None
-	if filed_time and not (time or "").strip():
+	# ALV-770 (owner, 23 Dec): HR entered both times for a no-scan day, so the employee gives both corrected times.
+	filed_two = _hhmm_t(doc.get(SECOND)) if filed_time and doc.get(SECOND) else None
+	if filed_time and not (time or "").strip() and not (filed_two and (time2 or "").strip()):
 		frappe.throw(_("Enter the time first."))
+	if filed_two and not ((time or "").strip() and (time2 or "").strip()):
+		frappe.throw(_("HR sent two times, so your own change needs two times: when you came in and when you left. "
+		               "Enter both."))
 	frappe.db.savepoint("pf_not_right")
 	replacement = disputed = None
 	try:
 		if approved:
 			if filed_time:
-				replacement = _replacement(doc, me, reason, time, filed_time)
+				replacement = _replacement(doc, me, reason, [time, time2] if filed_two else [time], [filed_time, filed_two] if filed_two else [filed_time])
 			else:
 				doc.db_set({"alvoraa_disputed_by": user, "alvoraa_disputed_on": now,
 				            "alvoraa_dispute_reason": reason.strip()}, update_modified=False)
@@ -1726,7 +1729,7 @@ def confirm(name, ok, reason=None, time=None):
 			# Declined first: the one-open-request rule then lets the replacement in.
 			doc.db_set({"alvoraa_review_status": "Declined", "alvoraa_review_note": reason.strip(),
 			            "alvoraa_reviewed_by": user, "alvoraa_reviewed_on": now})
-			replacement = _replacement(doc, me, reason, time, filed_time) if filed_time else None
+			replacement = _replacement(doc, me, reason, [time, time2] if filed_two else [time], [filed_time, filed_two] if filed_two else [filed_time]) if filed_time else None
 	except Exception:
 		frappe.db.rollback(save_point="pf_not_right")
 		raise
@@ -1741,23 +1744,26 @@ def _hhmm_t(value):
 	return frappe.utils.get_time(value).strftime("%H:%M")
 
 
-def _replacement(filed, me, reason, time, filed_time):
-	"""The employee's own request for the time they say is right. The same checks as `send` (the
-	request's own `validate` runs them: day, repeat within 2 minutes, kind), plus: not the time that
-	was sent."""
+def _replacement(filed, me, reason, given, sent):
+	"""The employee's own request for the time, or the two times, they say are right. The same checks as `send`
+	(the request's own `validate` runs them: day, window, repeat within 2 minutes, kind), plus: not the time
+	or times that were sent."""
 	try:
-		when = frappe.utils.get_time(time).strftime("%H:%M:%S")
+		whens = [frappe.utils.get_time(t).strftime("%H:%M:%S") for t in given]
 	except Exception:
 		frappe.throw(_("That time was not understood. Enter it like 18:30."))
-	if when[:5] == filed_time:
-		frappe.throw(_("That is the time that was sent. If it is right, go back and press Confirm."))
-	log_type, _label, _when = derive(me.name, filed.from_date, when, _added_by(filed.name))
+	if sorted(w[:5] for w in whens) == sorted(sent):
+		frappe.throw(_("That is the time that was sent. If it is right, go back and press Confirm.") if len(sent) == 1
+		             else _("Those are the times that were sent. If they are right, go back and press Confirm."))
+	log_type, _label, _when = derive_many(me.name, filed.from_date, whens, _added_by(filed.name))[0]
 	new = frappe.get_doc({
 		"doctype": REQUEST, "employee": me.name, "employee_name": me.employee_name, "company": me.company,
 		"from_date": filed.from_date, "to_date": filed.from_date,
 		"reason": "Forgot to Punch Out" if log_type == "OUT" else "Forgot to Punch In",
-		"explanation": (reason or "").strip() or None, "alvoraa_missing_time": when,
+		"explanation": (reason or "").strip() or None, "alvoraa_missing_time": whens[0],
 		"alvoraa_review_status": "Waiting"})
+	if len(whens) == 2:
+		new.set(SECOND, whens[1])
 	frappe.flags.punch_fix_replaces = filed.name
 	try:
 		new.insert()  # as the employee, no permission bypass

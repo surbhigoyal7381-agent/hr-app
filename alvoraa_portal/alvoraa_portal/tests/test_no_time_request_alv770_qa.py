@@ -315,7 +315,9 @@ class Qa(base.PunchFixCase):
 
 	def test_QA11_an_approved_hr_two_time_change_cannot_be_disputed_with_one_time_so_the_employee_has_no_in_app_way_back(self):
 		"""Employee says Not right on an APPROVED HR two-time change and sends one replacement time. Refused (good: it
-		would leave one scan). Pinned so a change that lets it through is noticed."""
+		would leave one scan). Pinned so a change that lets it through is noticed.
+		Round 4 (owner, 23 Dec): the way back is both corrected times; that is tested in test_no_time_request_alv770.py.
+		The assertions here are unchanged. Only this docstring was updated, because "no in-app way back" is no longer true."""
 		att, _n = self.absent_day()
 		name = self.hr_two()
 		self.decide(name, by=self.h.hr2)

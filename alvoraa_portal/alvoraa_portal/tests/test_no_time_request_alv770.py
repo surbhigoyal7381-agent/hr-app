@@ -220,6 +220,52 @@ class NoPunchDay(base.PunchFixCase):
 			self.assertEqual(register_notice._clock(given), "09:05", repr(given))
 		self.assertEqual(register_notice._clock("18:00:00"), "18:00")
 
+	def not_right(self, name, t1, t2=None, why="My times were different"):
+		frappe.set_user(self.emp_user)
+		try:
+			return punch_fix.confirm(name, 0, why, t1, t2)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_round4_not_right_with_both_corrected_times_replaces_the_request_and_the_day_ends_present_with_the_employees_times(self):
+		"""Owner, 23 Dec: HR entered two times for a no-scan day; the employee gives both of their own."""
+		att, _n = self.absent_day()
+		name = self.hr_two_times()
+		out = self.not_right(name, "09:30", "17:45")
+		new = out["replacement"]
+		self.assertTrue(new)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "alvoraa_review_status"), "Declined")
+		self.assertEqual(frappe.db.get_value(REQUEST, new, "alvoraa_replaces"), name)
+		self.assertEqual(sorted(punch_fix._hhmm_t(frappe.db.get_value(REQUEST, new, f))
+		                        for f in ("alvoraa_missing_time", punch_fix.SECOND)), ["09:30", "17:45"])
+		# the raiser cannot approve their own replacement; a different approver can
+		self.refused(lambda: self.decide(new, by=self.emp_user))
+		self.decide(new, by=self.h.hr2)
+		self.assertEqual(frappe.db.get_value("Attendance", att, "status"), "Present")
+		self.assertEqual(sorted(c.time.strftime("%H:%M") for c in self.added(new)), ["09:30", "17:45"])
+		self.assertEqual(self.added(name), [], "HR's own two times were never added")
+
+	def test_round4_not_right_after_approval_with_both_times_files_a_new_request_and_the_approved_day_stays(self):
+		att, _n = self.absent_day()
+		name = self.hr_two_times()
+		self.decide(name, by=self.h.hr2)
+		out = self.not_right(name, "09:30", "17:45")
+		self.assertTrue(out["replacement"] and not out["disputed"])
+		self.assertEqual(len(self.added(name)), 2, "until HR decides the approved punches stay")
+		self.decide(out["replacement"], by=self.h.hr2)
+		self.assertEqual(sorted(c.time.strftime("%H:%M") for c in self.added(out["replacement"])), ["09:30", "17:45"])
+
+	def test_round4_not_right_with_two_times_outside_the_window_or_the_same_as_sent_is_refused_and_nothing_changes(self):
+		self.absent_day()
+		name = self.hr_two_times()
+		self.refused(lambda: self.not_right(name, "04:00", "17:45"), "outside the shift's punch window")
+		self.refused(lambda: self.not_right(name, "09:30", "23:00"), "outside the shift's punch window")
+		self.refused(lambda: self.not_right(name, "09:05", "18:00"), "times that were sent")
+		self.refused(lambda: self.not_right(name, "09:30", None), "two times")
+		self.refused(lambda: self.not_right(name, None, None), "Enter the time first")
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "alvoraa_review_status"), "Waiting")
+		self.assertEqual(frappe.db.count(REQUEST, {"employee": self.emp, "alvoraa_replaces": name}), 0)
+
 	def test_a_half_day_request_is_not_refused(self):
 		"""Control: only a whole-day no-time request is held to the rule."""
 		self.absent_day()

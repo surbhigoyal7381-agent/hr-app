@@ -1,180 +1,187 @@
-# Slice 203 (ALV-770) - Senior review
+# Slice 203 (ALV-770) - Senior review, round 3 (re-review after rounds 3 and 4)
 
-**Verdict: SHIP WITH FIXES.** The two-time path on a no-punch day works as decided, but the approval refusal has a wider gap than slice 096's own rule, and the new button appears on every no-punch day that already has an approved or waiting no-time request (Work From Home, On Duty, and the two DTC days), where pressing it is always refused with a wrong sentence. SHIP here means ready to show for her decision. It is not permission to push.
+**Verdict: SHIP WITH FIXES.** Every finding from my first review is fixed or reduced to an edge case. All three of the owner's 23 Dec decisions are built as she said them. I found nothing that blocks a push to dev. Before main, three small items need an owner on record:
+- the night-shift early arrival (R1),
+- the false refusal for a range over a day off (R2, the tester's N1),
+- the misleading "Ask HR" for a day not marked yet (R3, the tester's N2).
 
-**What I ran and what I could not run.**
-- Where I looked: worktree `/Users/mac/hr-app/.claude/worktrees/alv-770-no-time-request`, branch `slice/alv-770-no-time-request`, HEAD `9fff04c6`, base `e6b5af8e`.
-- The local `origin/dev` ref is still `e6b5af8e`. I did not fetch.
-- There are three commits in the range, all from the engineer's session. Nobody else's work came in.
-- **I ran no Python test.** The brief kept me out of Docker. Every Python test count in `03-implementation-notes.md` is the engineer's figure, and I have not checked it.
-- I ran the new JS test on the host with the shared `node_modules`: 4 passed, 0 failed. I then broke `pfxNeeds` in a copy under the scratchpad: 2 of 4 failed, which matches the engineer's claim. I also changed that copy's sheet to a Work From Home day to confirm F2 (output quoted under F2).
-- There is no prototype for slice 203. The UI reuses the slice 087 two-time form, so prototype parity is judged against that pattern only.
-- The tier is 1 (pay).
+"SHIP" means ready to put in front of her. It is not permission to push.
+
+**What I read and ran.**
+- Worktree `/Users/mac/hr-app/.claude/worktrees/alv-770-no-time-request`, branch `slice/alv-770-no-time-request`, HEAD `2828b73a`, merge base `99cfc7eb`.
+- The local `origin/dev` ref is now `9c4ceb5b`: 11 newer commits, all slice 197 / ALV-750 / ALV-756 or process docs. None of them touches `punch_fix.py`, `held_day.py`, `register_notice.py`, `attendance_correction.py`, `portal.js` or `run_dom_tests.js` (proven: `git diff --stat 99cfc7eb origin/dev` on those files is empty). The branch needs a rebase before any push. I did not fetch.
+- All 22 commits in `origin/dev..HEAD` were made by this slice's engineer and tester sessions. Nobody else's work is in them.
+- **I ran no Python test.** No containers were allowed. Every Python test count below is the tester's (`04-test-report.md` §3), and I have not checked it.
+- I ran on the host: `portal_no_punch_alv770_test.js` 13 passed, 0 failed; `portal_no_punch_alv770_qa_test.js` 10 passed, 0 failed. The whole `run_dom_tests.js` did **not** finish under me (see Confidence).
+- The query counts you sent me (filing 34 vs 32, approving 101 vs 85) do not appear in `03` or `04`. **Not checked.** I could not find which request shape they were measured on.
+
+## Earlier findings: status
+
+| # | Finding (round 1) | Status now | Evidence |
+|---|---|---|---|
+| F1 | The approval exemption was wider than slice 096 (HR Desk "Missed Punch Both Ways" was approvable) | **Fixed** | `punch_fix.py:1182-1183`: the exemption now needs `alvoraa_raised_by_manager`. Proven by reading. The tester's R16 shows HR, System Manager and Administrator refused at filing (not run by me) |
+| F2 | "Add missing time" shown on approved WFH and On Duty days | **Fixed** | `punch_fix.py:937` now needs `status == "Absent"` and no linked request. Proven |
+| F3 | A hand-marked day told the person to press a button that is not there | **Fixed** | `punch_fix.py:1196-1200`, its own sentence. Proven. The same branch now also catches a day not marked yet (R3) |
+| F4 | The two times had to sit inside the shift, not the punch window | **Fixed as she decided** | `punch_window` at `punch_fix.py:277-284`, used at `:624`. Proven |
+| F5 | Night shifts could not use the path | **Mostly fixed.** One edge is left (R1) | `held_day.py:469-472` |
+| F6 | The REST door was open for a range or an unmarked day | **Fixed**, with a false refusal left (R2) | `punch_fix.py:1162-1172` |
+| F7 | A misleading test name; an assertion that could not fail | **Fixed** (renamed; the assertion was deleted) | `03` round 2 |
+| F8 | Wording; the Tell HR form listing reasons that are always refused | **Fixed** | `punch_fix.py:629`; `portal.js` the reason filter at the end of `acPfPaint` |
+
+## Your questions, answered
+
+**Is there any way left to reach Present with 0 hours?** Only these four. Each is labelled.
+1. The stamped manager door with one of slice 096's six reasons. She decided this. Proven: `:1182`.
+2. On Duty, Work From Home, Field Work or Training with no time. Out of scope (the wider fault). Proven: `:1159`.
+3. **A half-day no-time request** (`half_day = 1`) on a no-scan Absent day. It is not refused (`:1159`, `cint(half_day)`), and stock Frappe HR then sets "Half Day" with no punches. The portal's Tell HR form never sends a half day (`portal.js` `acSubmit`), so this is Desk or REST only. P4, backlog. Inferred from code.
+4. A request approved before this release. Unchanged history, no new path.
+
+The approval refusal sits at `before_submit` (`:1212`). Every submit passes through it: Desk, REST, Data Import with submit, and `decide`. Proven for the hook (`hooks.py:332-341`).
+
+**Is there any way to get two counted sets of punches on one day?** I found none (inferred from the four points below).
+- A replacement's approval first reverses the request it replaces, inside the same transaction, under `day_row(..., for_update=True)` (`punch_fix.py:1787-1800`). Proven by reading.
+- `confirm` locks the filed request (`get_doc(..., for_update=True)`, `:1691`). Two Not right presses therefore run one after the other, and the second is refused by "Two times were already sent" (`:631-636`; the exclusion covers only the replaced request). Inferred from code.
+- HR cannot file a second pair once the first is approved: the day then has counted scans, so `_hr_on_a_no_scan_day` is false and SEC-4 refuses (`:533-537`). Proven by reading.
+- A stale card is refused by the seen token (`attendance_correction.py:2489`) and the outcome re-check (`punch_fix.py:1845`). Proven by reading.
+
+**Can the stamp be forged?** No door I could find (proven for each of the four points).
+- `stamp_acting_fields` clears both fields at `before_insert` unless the portal's own flag is set (`attendance_correction.py:1882-1888`). A process flag cannot come from a REST body. That covers REST insert, Desk, Data Import, amend and duplicate.
+- `guard_acting_fields` refuses a change on save (`:1891-1899`) and runs again at `before_cancel` (`hooks.py:309`).
+- The field is `read_only` and not `allow_on_submit`, so an update after submit is refused by Frappe. Inferred: I did not read the JSON flag.
+- There is no workflow on Attendance Request. Inferred: no workflow fixture found by grep (not shown).
+- Only `raise_for_report` sets the stamp (`:3110`). One thing to know: that door is open to any caller with direct reports, HR included (ALV-425). So an HR person who manages people can still use the six-reason no-time fix through the portal. That matches her words ("only by the stamped manager door"). It is a little wider than slice 096's D-2, which leaves HR filers out (`punch_fix.py:706-709`). P4, noted only.
+
+**The after-approval Not right path.**
+- While the replacement waits, HR's punches count. Approval reverses them and adds the employee's. Proven: `:1795-1800`.
+- If HR undoes the original first, the reverse is skipped and the employee's two times are added. Proven: `:1796`.
+- If the day is on a final slip, approval of the replacement is refused with the existing slip sentence (`before_submit` `:1223-1225`), and HR's times stay. This is existing behaviour, the same as a one-time dispute.
+- If the replacement is withdrawn, HR's change stays. If it was the before-approval case, HR's request is already Declined and the day is Absent again with no request, so the button comes back (`:937`). Inferred.
+- Locking is adequate.
+- **Not built (the engineer flagged it):** an approved two-time change cannot be disputed without giving times. That is her call, not a defect.
+
+**`held_day.extra_when` (the D1 fix).**
+- The double move at approval is fixed: a time already moved to the next day is not moved again. Proven: `held_day.py:470`.
+- **R1 below:** the fix is too broad, and it misses a shift that ends exactly at 00:00.
+- A shift that starts after midnight (00:30-08:30) is not overnight, so nothing moves. Correct.
+
+**`register_notice._clock`.**
+- It has two callers, both in `register_notice.py` (`:523`, `:548`). `time_api.py`, `day_marks.py`, `payroll_rules.py` and the Workings report each have their own `_clock`, so they are not affected. Proven by grep.
+- `_content_hash` hashes the raw fields (`CONFIRMED_CONTENT`), or the stored "what" for a punch change, never `_clock`'s output. So pages printed earlier keep their fingerprints. Proven: `:552-565`.
+- Input with a day part ("1 day, 2:00:00") would raise an error. A Time field never holds one. Inferred.
 
 ## Findings, worst first
 
-### F1 - P2 Major - The approval exemption is wider than slice 096. HR can still make the same Held, 0-hour day
-- **Where:** `punch_fix.py:1132-1134`. Compare `punch_fix.py:706-709`, slice 096's own rule (D-2).
-- **What slice 096 allows:** a request with no Confirm. It must come through the portal door (`frappe.flags.alvoraa_portal_filing`), from a filer who is not HR, with one of the six reasons.
-- **What the exemption allows:** any request where `doc.owner` is not the employee's login and the reason is one of the six. That includes HR or Administrator filing on the Desk, by REST or by Data Import, and a manager posting straight to the document.
-- **Scenario:**
-  1. HR user A opens the Desk and files an Attendance Request for an employee on one auto-Absent, no-punch day: reason "Missed Punch Both Ways" (or "Marked Absent by Mistake"), no time.
-  2. The filing guard skips it. It runs only for the employee's own login (`punch_fix.py:514`).
-  3. HR user B approves. `refuse_no_time_on_no_punch_day` returns early because of the exemption.
-  4. Stock Frappe HR sets the day to Present with no times. The day ends Held with 0 hours, which is exactly the DTC fault.
-- **Proven** by reading. The engineer's own test `test_a_request_somebody_else_filed_with_a_slice_096_reason_is_approved_as_before` files as **Administrator**, not through `raise_for_report`. So it pins the wide version, not slice 096's.
-- **Smallest fix (one condition):** exempt only when `doc.get(ac.ACTING_BY)` is set. Slice 191 stamps that field only inside `raise_for_report` and clears it on every other door (`attendance_correction.py:1882-1888`). Every manager portal door goes through `raise_for_report`, including `held_team.send_held` and the slice 096 bulk send (`held_team.py:310, 507`). That matches slice 096 exactly.
-- **The trade-off she must decide** (affects HR and no-login staff):
-  - HR cannot file two times (`punch_fix.py:550`).
-  - One time on an empty day is an odd count, so the day is Held.
-  - So after the narrowing, HR has **no** route at all for a no-punch day of an employee with no login. Today the wide exemption is that route, and it ends Held.
-- **Question:** "Should HR's own Desk request with Missed Punch Both Ways or Marked Absent by Mistake still be approvable with no time?"
-  - Yes: this is a written acceptance of the residual.
-  - No: make the one-line narrowing. For people with no login, a later slice lets HR file two times.
-- **Ranking:** provisionally P2. If she reads her decision (c) as "every door except slice 096", it is P1.
-
-### F2 - P2 Major - "Add missing time" shows on every no-punch day that already has a no-time request, and is always refused there
-- **Where:** `punch_fix.py:894`, `no_punch = can_be_short(row) and not counting`. It does not look at the status or `attendance_request`.
-- **Why the panel thinks nothing is waiting:** `d.request` is filled only for punch fixes (`punch_fix.py:904`). So for a no-time request, `waiting` is false and `canAdd` is true (`portal.js:7103`).
-- **Why the send fails:** `overrides/attendance_request.py:89-94` refuses a punch fix while an approved no-time request covers the day. It says "You already have a request for this day that HR has not decided. Withdraw it or wait for HR.", which is wrong: HR has decided.
-- **Scenario:** an employee opens a day approved as Work From Home or On Duty (or one with a slice 096 status fix, or one of the two DTC days).
-  - The panel drops the "Work From Home" or "Present" status line (`portal.js:7135`).
-  - It says "There are no scans on this day... Did you work? Add when you came in and when you left." and offers the button.
-  - Sending is refused with the wrong sentence.
-- **Proven:** I read the code, and ran the new JS test in a scratch copy with the sheet changed to `status: "Work From Home"`. It drew: `There are no scans on this day. Your shift is 09:00 to 18:00.Did you work? Add when you came in and when you left.Add missing time`.
-- **Inferred:** the server sends `no_punch: true` for such a row when the row keeps its shift, which it does when a request updates an auto-Absent row.
-- **Effect:** every tenant, every approved WFH or On Duty day. The product looks broken on first use.
-- **Smallest fix:** `out["no_punch"] = bool(can_be_short(row) and not counting and row.status == "Absent" and not row.attendance_request)`. That matches the approved scope ("no-punch Absent day") and leaves slice 096's days alone. Add one JS or server test for a Work From Home day.
-
-### F3 - P3 - A hand-marked Absent day: the refusal gives an instruction the person cannot follow
-- **Scenario:** HR marked the day Absent by hand.
-  1. `day_state` returns "hand", so the panel is locked and has no "Add missing time" (`punch_fix.py:342-344`, `portal.js:7104-7106`).
-  2. The "Something wrong? Tell HR" form is still offered (`portal.js:6539-6541`).
-  3. "Marked Absent by Mistake" with no time is refused (`punch_fix.py:1121-1126` ignores the lock) with "...Open the day, press Add missing time...". That button is not there.
-- The only way past is a false reason (On Duty), or HR filing it, which falls under F1.
-- **Proven** by reading. How many hand-marked Absent days exist: not checked.
-- **Fix:** skip the filing refusal when `day_state(...) == "hand"`, or give that case its own sentence. This needs her call.
-
-### F4 - P3 - The two times must sit inside the shift itself, not the shift's punch window
-- **Where:** `punch_fix.py:596-600` uses `shift_window` = shift start to shift end (`:277-282`), not the 4-hour before and after window (ALV-337).
-- **Scenario:** a person came in at 08:50 for a 09:00 shift.
-  - They are refused: "08:50 is outside the shift, which runs 09:00 to 18:00. Enter a time inside the shift. For a time outside it, ask HR."
-  - HR cannot file two times. So the honest time cannot be recorded, and the person is pushed to type 09:00.
-- This is right for a short day (the times were inside the shift). It is new friction for a whole day, against her "state their time".
+### R1 - P3 - Night shift, no-scan day: an early arrival is pushed to the next day and refused
+- **Where:** `held_day.py:470` moves **any** time before the shift's start, on an empty day, past midnight.
+- **Scenario:** a 22:00-06:00 shift (window 18:00 to 10:00). The person came in at 21:45 and left at 06:00.
+  - 21:45 becomes the next day 21:45 and falls outside the window.
+  - Refused: "21:45 is outside the shift's punch window, which runs 18:00 to 10:00..."
+- That is a true time, inside the window as the person reads it.
+- The screen does the same: `portal.js` `pfxPicked` adds 1440 when `t < shift.start`.
 - **Proven** by reading. Not run.
-- **Question:** "On a no-punch day, should the two times be allowed inside the 4-hour punch window?"
+- **Smallest fix:** move only when the time is before (shift start minus "begin check-in before"), in both the Python and the JS. Add one test at 21:45.
+- **Second, related edge:** a shift ending exactly at 00:00 (e.g. 16:00-00:00).
+  - `shift.get("end_time")` is a zero time and reads as false, so nothing is moved at all.
+  - A 00:30 departure is refused, while the screen (`pfMin` 960 > 0) treats it as after midnight.
+  - Inferred: it rests on Frappe giving a cached Shift Type's 00:00 as `timedelta(0)`. That is why `_as_time` exists, and `held_day._has_time` notes "a zero timedelta is falsy".
+  - Fix: test `is not None` instead of truthiness.
+- Size on the live tenants (DTC has night shifts, ALV-679): **not checked.**
 
-### F5 - P3 - The new path does not work for night shifts
-- **Where:** on an empty day `_in_order` and `derive_many` call `held_day.extra_when(..., first_time=None)`, which never moves a time past midnight (`held_day.py:469-471`).
-- **Scenario:** a 22:00-06:00 shift, with the times 22:00 and 06:00.
-  - They are sorted as 06:00 IN, then 22:00 OUT, both on the same day.
-  - 06:00 is before the window start, so it is refused: "06:00 is outside the shift, which runs 22:00 to 06:00".
-- That reads as nonsense. There is still no route for a night-shift no-punch day (see ALV-679).
-- **Proven** by reading. Not run.
-- **Fix:** later, with ALV-679. Write it on the ticket now.
+### R2 - P3 - The tester's N1: a no-time range over a day off is refused with advice that cannot be followed
+- **Where:** `punch_fix.py:1168-1171` counts a day with no Attendance row as a no-scan day. A weekly off or holiday has no row (Ambala's Monday, say).
+- **Scenario:** HR on the Desk, or an employee by REST, files "Marked Absent by Mistake" for Sun-Tue, where Monday is the weekly off and Sunday and Tuesday have scans.
+  - It is refused with "Send each such day on its own with the times". A day off has no shift, so that cannot be done.
+- **Proven** by the tester's run (`04` §7) and by my reading.
+- **Smallest right fix:** in the loop, skip the days stock Frappe HR will not mark:
+  `if not doc.include_holidays and is_holiday(doc.employee, day): continue`
+  This is the same test stock uses in `should_mark_attendance` (`hrms/hr/doctype/attendance_request/attendance_request.py:223-226`), with `is_holiday` from `erpnext.setup.doctype.employee.employee`.
+  - Do not call `should_mark_attendance` itself, because it prints a message on screen.
+  - A holiday is never marked by the approval, so it can never become a 0-hour day. Skipping it is safe.
+  - With `include_holidays` ticked, stock **would** mark it, and the refusal stays.
+  - Add one test with a holiday in the range.
+- It is about 2 lines plus a test. The employee's own screen sends single days only, so this mostly reaches HR on the Desk.
 
-### F6 - P3 - The employee's REST door is still open for a range or an unmarked day
-- **Range:** `raise_correction` accepts `to_date` from the employee and has no range rule for them (`attendance_correction.py:1384-1432`). The guard skips any request where from and to differ (`punch_fix.py:1123`).
-  - Scenario: the employee calls REST with two auto-Absent, no-punch days and "Forgot to Punch In", no time. It is filed. HR approves. That gives two Present, 0-hour, Held days.
-- **Unmarked day:** with no Attendance row, `_no_time_on_no_punch_day` returns False (`:1126`). Stock Frappe HR then creates Present with no times.
-- The portal UI never sends either.
-- **Inferred** from the code. Not run.
-- The approved scope says "one day / Absent", so this sits at the edge of scope. Log it as a backlog item.
+### R3 - P3 - The tester's N2: a day not marked yet says "Ask HR"
+- **Where:** `punch_fix.py:1196`. `day_state` returns `"unmarked"` for a day with no Attendance row yet, and the "cannot be fixed from the day sheet... Ask HR" sentence is used for it.
+- The product already has the right sentence for that state: `blocked_sentence("unmarked")` = "This day has not been marked yet. You can fix it once it has." (`:356`).
+- **Smallest fix:** `code = day_state(...)`, then `frappe.throw(blocked_sentence(code, ...) if code == "unmarked" else <the current sentence>)`. One line.
+- **Proven** by reading.
 
-### F7 - P3 - Test quality
-- `test_attendance_correction.py:686` `test_forgetting_to_punch_in_goes_through` now sends "On Duty".
-  - Its name and docstring ("the exact case this slice exists for") now describe something it no longer tests.
-  - Reason-list drift is still covered by the reasons tests at `:115-143`, so nothing is lost. But the test misleads.
-  - Fix: rename it, or keep "Forgot to Punch In" on a day that has punches.
-- The other three changed tests (`:731`, `:757`, `:773`) and `test_bulk_fix_096.py:647` test things that do not depend on the reason. They still test what they were written for.
-- `test_no_time_request_alv770.py` `..._slice_096_reason_is_approved_as_before`:
-  - It files as Administrator, so it pins F1's wide exemption, not slice 096.
-  - It checks only `docstatus == 1`, not what the day became.
-  - It should file through `ac.raise_for_report` as a manager.
-- `test_two_times_on_a_no_punch_day...`: `alvoraa_special_day_doubled == 0` cannot fail, because the rule set has no special-day list (`:59-72`). The engineer said so about greens. Doubling is the same. The typed-ends assertion `(True, True)` is the real proof.
-- `test_a_half_day_request_is_not_refused` calls the helper only, not a door. It is a control, and it is thin.
-- `test_the_raiser_still_cannot_approve...` is a smoke test only, as the engineer said. The guard itself is unchanged and covered in `test_punch_fix_087.py` (WhoMayDecide). **Acceptable simplification.**
+### R4 - P3 - A query inside a loop on the filing and approval path
+- **Where:** `_no_time_on_no_punch_day` (`punch_fix.py:1165-1171`) asks `day_row` + `counted` for each day of a no-time, non-away request, and does it at filing and again at approval.
+- `nfr-budget.md:64` says "no query inside a loop".
+- It stays bounded in practice, because the loop stops at the first no-scan day:
+  - a future day has no row, so it stops there;
+  - the employee window limits how far back a request can start;
+  - stamped manager ranges skip the loop (`:1182`).
+- Inferred.
+- An accepted, written-down **acceptable simplification** is enough. If it is fixed later: one `get_all` on Attendance and one on Employee Checkin for the range.
+- Your 101 vs 85 approval figure: I cannot tie it to a request shape (not checked). A two-time approval adds a second punch insert, which on its own explains a rise. Inferred.
 
-### F8 - P4 (nits)
-- The "has not happened yet" sentence (`punch_fix.py:603`) says "came back or left". On a no-punch day that should be "came in or left".
-- The "Tell HR" form on a no-punch Absent day still lists five reasons that are always refused there: Forgot to Punch In, Forgot to Punch Out, Missed Punch Both Ways, Marked Absent by Mistake and Other. The refusal comes only after sending. That is in scope as decided, but it is friction.
-- The commit message for `9b6f8e4b` says "a no-time missed-punch request is refused". That is not true at every door (F1). The notes do disclose the exemption.
+### R5 - P4 - Small items
+- **The tester's N3:** `portal.js` sends `time2: null` on a one-time Not right. The server ignores it (`confirm` reads `time2` only when two were filed, `:1712-1716`). Harmless. Proven.
+- **Approval sentence on a range or an unmarked day:** it tells HR to ask the employee to "press Add missing time". On an unmarked day the panel shows no button (`portal.js` `acOwnPanel` needs `x.attendance`). Wording only.
+- **The label swap** in `pfxConfirmBlock` uses a regular expression on the HTML string built so far. It works because the prefix `pfx-nr-time-` is unique, but it is fragile. No change needed now.
 
-## The doors (question 1)
+### Older tests changed: was a real guard weakened? **No.**
+- `predated()` in `test_bulk_fix_096.py:73-78` patches out **only** the filing branch and calls the real function at approval.
+- It is used only where the test is about something else: the Confirm mark, Ask HR, the HR count.
+- The stamped-door tests (all six reasons through the real `raise_for_report`) do not use it.
+- `TestRangeRules` now asserts the new refusal for a manager's single-day "Other" (`:155-158`), which is her rule.
+- The "manager posting straight to the document keeps the Confirm" test (security F1) still asserts `needs == 1`.
+- The On Duty swaps in `test_punch_fix_simplify_qa.py` and `test_held_day_085.py` are for requests that only have to count toward a limit.
+- Proven by reading the diff. I agree with the tester's §6.
 
-| Door | No-time missed punch, one no-punch Absent day: created? | Approved? | Evidence |
-|---|---|---|---|
-| Portal "Tell HR" (`raise_correction`), employee | Refused | n/a | `punch_fix.py:514-515`; test `..._refused_at_the_employees_own_door...` |
-| Employee REST `frappe.client.insert` / Desk | Refused (same validate hook) | n/a | `:514` (inferred: same hook, not run) |
-| Employee REST with a range, or an unmarked day | Created | Approved -> Held | F6 (inferred) |
-| `punch_fix.send` | Cannot be sent with no time ("Enter the time first") | n/a | `punch_fix.py:796-797` |
-| `held_team.send_held` (slice 086) | Always carries a time | n/a | `held_team.py:310` |
-| Manager on behalf, slice 191 / slice 096 bulk (`raise_for_report`) | Created | Approved for the six reasons (decided). Refused for "Other" and "Forgot to ..." | `:1132`; slice 096's decision kept |
-| HR / Administrator: Desk, REST, Data Import | Created | **Approved** for "Missed Punch Both Ways" and "Marked Absent by Mistake" -> Held 0 h. Refused for other reasons | F1 |
-| On Duty / WFH / Field Work / Training | Created | Approved (unchanged) | `AWAY_REASONS` `:1116`; test `..._work_away...` |
+## AC verification (the owner's decisions)
 
-## AC verification
-
-| Approved scope item | Result | Evidence |
+| Decision | Result | Evidence |
 |---|---|---|
-| (a) A no-punch day takes two times through the existing punch-fix path | **Met** for day shifts. Partial for night shifts (F5) and for times outside the shift (F4) | `punch_fix.py:584-592`; test 1 (engineer's run, not re-run). Two ADDED punches, Present, in/out set, verdict rewritten |
-| (a) One time is refused with a sentence | Met | `:585-586`; test |
-| (b) The day panel shows the two-time form on a no-punch day | Met. **Over-reaches** onto days with a no-time request (F2) | `portal.js:6934, 7103, 7152-7154, 7178`; JS 4/4 re-run by me |
-| (c) Refused at the employee's own door | Met for one day. Open by REST for a range or an unmarked day (F6) | `:514`, `:1121-1126` |
-| (c) Refused at approval | **Partial** (F1) | `:1132-1134`, `:1149` |
-| Out of scope stays unchanged: the four away reasons, slice 096 bulk, no setting, flag or DocType, wider Held fault | Met. Slice 096 kept, but the exemption is wider than slice 096 (F1) | diff |
-| In before out; both inside the shift; future refused | Met (`_in_order` `:557-569`, `:596-603`) | read |
-| Repeat-scan window between the two times | Met (`:770-772`) | read |
-| Approved leave day / unmarked / hand / slip | Refused by `day_state` before the time rules (`:528-531`) | read |
-| Day with only set-aside punches | Counts as empty, so two times are allowed | inferred from `counted` and `day_sheet` `:886-894` |
-| The person who raised it cannot approve | Unchanged hook (`hooks.py:332-334`) | read; the test is a smoke test only |
-| Proof on this path | The same proof rule as any punch fix: `proof_needed(company, True)` at `punch_fix.py:809` | read |
-| A reason on every request | Kept (`:799-800`) | read |
-| Typed punch earns no green (ALV-492) | Both ends typed | test 1 `(True, True)` |
-| Weekend doubling (ALV-752) | **Not checked.** The test's assertion cannot fail (F7) | - |
+| (a) A no-scan day takes two times through the punch-fix path | Met. Night-shift early arrival is partial (R1) | `punch_fix.py:614-636`; tester R-tests and QA15 |
+| (b) The day panel shows the two-time form only on an Absent day with no request | Met | `:937`; JS 13/13 run by me |
+| (c) No-time missed punch refused at filing and approval, except the stamped manager door | Met. A range over a day off is falsely refused (R2) | `:524-525`, `:1182-1206`, `:1212` |
+| 23 Dec #1: HR may enter the two times | Met. HR only, two times only, nothing set aside | `:574-583`, `:562-565` |
+| 23 Dec #2: the punch window, as for one time | Met. Short days are widened too (one function, stated in `03`) | `:277-284`, `:624` |
+| 23 Dec #3: on Not right, the employee gives both corrected times | Met | `:1712-1724`, `_replacement` `:1747-1772`; `portal.js` `pfxConfirmBlock`, `acPfConfirm` |
+| Out of scope stays unchanged: the four away reasons, slice 096 bulk, no setting, flag or DocType | Met | diff |
 
-## NFR, seven dimensions (impact analysis's claim, then what I found)
+## NFR, seven dimensions (round-2 state, then now)
 
-| Dimension | Claim | Found |
+| Dimension | Before this round | Now |
 |---|---|---|
-| Performance | neutral | Neutral. Filing adds one `get_value`, only on a new request. Approval adds `day_row` + `counted`, only for a whole-day no-time request. `day_sheet` adds no query. Proven by reading |
-| Security | neutral to better | Neutral. No new endpoint, no `ignore_permissions`. The filer is identified from the session. The exemption is keyed on `owner`, which is weaker than the server-stamped `ACTING_BY` (F1) |
-| Reliability | improves | Improves for the employee's own door. **Degraded on screen** by F2 (a button that always fails, the status line hidden) |
-| Scalability | neutral | Neutral |
-| Maintainability | neutral | Neutral. Reuses `can_be_short` and `counted`; one constant |
-| Data integrity | improves | Improves on the employee path. Residual Held 0-hour days through F1 and F6 |
-| Compliance / privacy | neutral | Neutral. The person types the time, and the record shows it was added by request. Refusals name nobody |
+| Performance | neutral | Slightly worse: +2 queries at filing, a per-day loop (R4). The 101 vs 85 figure is not checked |
+| Security | exemption keyed on `owner` | **Better.** Keyed on the server-stamped field. Filing refused for every filer. No new endpoint, no `ignore_permissions`. HR's new two-time right is limited to HR roles and no-scan days (`:578-583`) |
+| Reliability | refused button on WFH days | Better. One edge left: night-shift early arrival (R1) |
+| Scalability | neutral | Neutral (R4 is bounded) |
+| Maintainability | neutral | Neutral. `refuse_no_time_on_no_punch_day` now has five sentence branches. They are readable, and each one is tested |
+| Data integrity | residual 0-hour days via HR and REST | Better. Only the decided and out-of-scope paths are left. Replacement reverses before adding, under a row lock |
+| Compliance / privacy | neutral | Neutral. The person or HR types the times, marked "added by request". The notice clock fix does not change printed fingerprints |
 
-**Cross-tenant (inferred, not run):** no company switch.
-- Grace and PPJ get the form and the refusal.
-- At a company with no pay rule set, a no-time "Marked Absent by Mistake" used to give a plain Present day. Those employees must now type times. This is a behaviour change she accepted when she said "all tenants".
-
-## Compliance
-
-There is no `01c` or `02` for slice 203, so this axis is **unreviewable** against a spec. On what exists:
-- Times typed by the person keep the existing "added by request" mark.
-- No new personal data is added.
-- No new log or notification is added.
+**Cross-tenant (inferred):** there is no company switch.
+- Grace and PPJ get the change.
+- At a company with no pay rule set, a no-time "Marked Absent by Mistake" used to give a plain Present day. It is now refused. She accepted "all tenants".
 
 ## What to delete
 
-Nothing. The diff is on the cheapest rung: one condition, one flag, one guard with two sentences, and the reused form. I found no setting, flag, DocType or abstraction.
+Nothing.
+- `_window_minutes` exists only so the screen can refuse before the send. It is small, and the server still decides.
+- The five refusal sentences are each for a different person or state.
 
 ## What was done well
 
-- One refusal, at `before_submit`, which every approval door passes through.
-- The filing refusal is tied to the session's own login, not to a client value.
-- The JS test checks the payload that is sent, and fails when the change is broken (I checked: 2 of 4 failed).
-- The limits are written down honestly in the notes: the smoke raiser test, the exemption, the overlap sentence.
+- The stamp check reuses a field that every other door already clears, rather than inventing a new marker.
+- Approving a replacement reverses before it adds, inside the same lock and savepoint.
+- Each fix has a break-tested pin. The tester found that QA28 could not catch a loop cut to one day, and added R1 to cover it.
 
 ## Confidence
 
-- **Proven:** F1, F2, F3, F4, F5 and the doors table, by reading the files named above. F2 is also confirmed by a jsdom run. The JS figure 4/4 was re-run by me.
-- **Inferred:** F6; the row keeping its shift under F2; the cross-tenant notes.
+- **Proven by reading:** the stamp, the two-sets analysis, `_clock` callers, R1 (first part), R2, R3.
+- **Ran:** the two ALV-770 DOM tests (13/13, 10/10). The whole DOM runner did **not** finish under me. Another session's copy was running at the same time, and I stopped mine after one bounded wait. So the tester's "80 run, 0 failed" is unverified by me.
+- **Inferred:** R1's midnight-end part, R4's bounds, the half-day path, the absence of a workflow.
 - **Not checked:**
-  - Every Python test count. To check them I would need a bench of my own with an empty `test_site`.
-  - Weekend doubling on a typed two-time day.
-  - Production counts of hand-marked Absent days and of approved no-time days.
-  - A browser or phone run.
+  - every Python count;
+  - the query figures;
+  - a real night-shift run;
+  - how many DTC shifts end at 00:00 or have early arrivals;
+  - a browser or phone run.
 
-**Subtract pass:** I removed a nit about the JS same-time sentence and a note on the monthly limit (same as a short day). Nothing else.
+**Subtract pass:** I dropped a note on HR two-time filings skipping the filing-time window check (`limited` is false for HR). Apply still enforces the window at approval (`:1828-1829`), and HR has always been outside those filing rules. Nothing else was removed.

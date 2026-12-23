@@ -101,7 +101,7 @@ class QACase(base.PunchFixCase):
 
 		def edit():
 			doc = frappe.get_doc(REQUEST, name)
-			doc.set(punch_fix.SECOND, "21:30:00")  # outside the punch window, which ends 19:00
+			doc.set(punch_fix.SECOND, "21:30:00")  # outside the punch window, which ends 22:00
 			doc.save()
 		self.refused(lambda: self.as_user(self.emp_user, edit), "cannot be changed here")
 
@@ -260,7 +260,7 @@ class QACase(base.PunchFixCase):
 	def test_a_refusal_sentence_does_not_quote_the_reason(self):
 		self.short_day()
 		secret = "zz-private-reason-qa2"
-		text = self.refused(lambda: self.send_as_employee(["13:30", "19:40"], note=secret), "outside the shift")
+		text = self.refused(lambda: self.send_as_employee(["13:30", "22:40"], note=secret), "outside the shift")
 		self.assertNotIn(secret, text)
 
 	# ── SEC-2: an extra log_type in the call changes nothing ──────────────

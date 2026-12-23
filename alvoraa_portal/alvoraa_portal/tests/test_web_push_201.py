@@ -1143,6 +1143,7 @@ class TestFixRound1(CheckBase):
 		self.baseline(*people)
 		for first in people:
 			self.notice(first, day_at(10, 1), name="K-" + first)
+		frappe.db.commit()                                    # the notices are real work that survives the kill
 		real = web_push._deliver
 		state = {"n": 0}
 
@@ -1177,3 +1178,13 @@ class TestFixRound1(CheckBase):
 		with with_config(dict(self.cfg, **{web_push.HOSTS: []})):
 			result = self.run_at(10, 5)
 		self.assertEqual((result["halt"], len(self.rows("Rahul")), self.fake.calls), ("stopped", 1, []))
+
+	def test_a_failing_count_leaves_no_login_in_the_error_log(self):
+		"""SEC-14: the default Error Log row holds every local variable, and the counting step's is the login."""
+		self.baseline("Rahul")
+		since = frappe.utils.now()
+		with patch.object(web_push, "count_as", side_effect=RuntimeError("part broke")):
+			self.run_at(10, 5)
+		rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, fields=["method", "error"])
+		self.assertTrue(rows)
+		self.assertNotIn(user("Rahul"), " ".join("%s %s" % (r.method, r.error) for r in rows))

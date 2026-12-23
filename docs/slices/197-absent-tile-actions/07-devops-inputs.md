@@ -332,3 +332,5 @@ Run 1, presses back to back (people 5-8, the same method as the morning):
 Run 2, Home loaded twice before each press, as an HR person does (people 9-12): **1,782 / 2,017 / 2,489 / 2,220 ms, all under 2.5 s.** Home after a live-session press: **3,244 / 3,054 ms, over 2.5 s.**
 
 Reading: a press right after another press pays to rebuild the site cache the earlier press cleared (ALV-724 queues a whole-site clear on every Employee save). A single press from a warm Home passes. **The first Home load after a press still fails the rule** (about 3.1 s), and so do back-to-back presses. Decision is hers.
+
+**Her decision, 23 Dec 2026: "accept the 3 second wait, ticket the bigger fix".** The 3-second first page after a press is accepted for main. Narrowing the whole-site cache clear on every Employee save is its own ticket, ALV-782, not started. Main still needs her word in the night window, plus the open 194 items (Back after logout on a real phone, her phone-layout decision).

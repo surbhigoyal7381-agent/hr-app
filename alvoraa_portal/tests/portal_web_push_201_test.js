@@ -68,7 +68,7 @@ function boot(o) {
         setTimeout(() => { if (h === "drop") { c.always && c.always({}); return; } c.callback && c.callback({message: h.ok}); c.always && c.always({}); }, 0);
         return {status: 200};
       }, csrf_token: "x", boot: {}, ui: {}, _messages: {}, utils: {escape_html: s => s}, msgprint() {},
-        session: {user: o.user || "anita@test.invalid"}};
+        session: {user: o.user || "anita-login"}};
       w.TextEncoder = TextEncoder;
       Object.defineProperty(w, "crypto", {value: nodeCrypto.webcrypto, configurable: true});
       w.PushManager = function PushManager() {};
@@ -147,7 +147,7 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   g.window.nfOpen(); await settle(300);
   yes(g.strip().startsWith("Notifications on this phone are off"), "AC-65: after a reload-style reopen the quiet line stays");
   /* a different person on this browser sees the full ask */
-  g.window.frappe.session.user = "ravi@test.invalid";
+  g.window.frappe.session.user = "ravi-login";
   g.window.nfOpen(); await settle(300);
   eq(g.btns(), ["Not now", "Turn on"], "AC-65: another person on the same browser sees the full strip");
   g.press(g, "Turn on"); await settle(30);

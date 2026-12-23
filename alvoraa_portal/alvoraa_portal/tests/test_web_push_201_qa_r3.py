@@ -146,7 +146,8 @@ class QaRound3Probes(CheckBase):
 			out = real(*a, **k)
 			if n["n"] == 1:
 				frappe.cache.delete_value(web_push.RESUME)
-				frappe.cache.delete_value(web_push.LAST_CHECK)
+				for f in PEOPLE:
+					frappe.cache.delete_value(web_push.COUNTS, user=user(f))
 			return out
 
 		since = frappe.utils.now()
@@ -291,10 +292,10 @@ class QaRound3Probes(CheckBase):
 		self._news()
 		real = web_push._save
 
-		def picky(person, rows, decision):
+		def picky(person, rows, decision, now):
 			if person == user("Ravi"):
 				raise ValueError("this person's row breaks the save")
-			return real(person, rows, decision)
+			return real(person, rows, decision, now)
 
 		with patch.object(web_push, "_save", picky):
 			since = frappe.utils.now()
@@ -303,16 +304,17 @@ class QaRound3Probes(CheckBase):
 		self.assertEqual([e.method for e in self.errors_since(since)], ["web_push: one person skipped"])
 
 
-	def test_a_fault_that_hits_everybody_ends_the_run_after_a_few_skips_and_keeps_the_place(self):
+	def test_a_fault_that_hits_everybody_after_the_send_ends_the_run_after_a_few_skips_and_keeps_the_place(self):
 		"""The catch must not turn one systemic fault (a lock, a broken library) into one Error Log row and one repeat
-		push for every person on every run: past `SKIP_STOP` skipped people the run ends, at the place it reached."""
+		push for every person on every run: past `SKIP_STOP` people who failed AFTER a push left, the run ends, at the
+		place it reached. (Fix round 4: a fault met before any send no longer counts; see test_web_push_201_r4.)"""
 		self.baseline(*PEOPLE)
 		self._news()
 
-		def boom(rows, total):
-			raise ValueError("every send breaks")
+		def boom(person, rows, decision, now):
+			raise ValueError("every save breaks")
 
-		with patch.object(web_push, "_deliver", boom), patch.object(web_push, "SKIP_STOP", 1):
+		with patch.object(web_push, "_save", boom), patch.object(web_push, "SKIP_STOP", 1):
 			since = frappe.utils.now()
 			result = self.run_at(10, 5)
 		self.assertEqual((result["halt"], result["skipped"]), ("error", 2))

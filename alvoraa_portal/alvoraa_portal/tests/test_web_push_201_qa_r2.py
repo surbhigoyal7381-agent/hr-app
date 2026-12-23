@@ -64,66 +64,50 @@ class QaTheGapRule(OnDays):
 		self.arm_ravi(1)
 		self.run_on(0, 20, 55)
 		self.counts = {"leave_approvals": 5, "shift_requests": 0}
-		result = self.run_on(1, 7, 0, 0)
+		self.run_on(1, 7, 0, 0)
 		self.assertEqual(self.fake.calls, [])
-		self.assertTrue(result["rebase"])
-		self.assertEqual(json.loads(self.rows("Ravi")[0].work_counts)["leave_approvals"], 5, "the figure was taken")
+		self.assertEqual(self.kept("Ravi")["counts"]["leave_approvals"], 5, "the figure was taken")
 
-	def test_a_gap_of_exactly_fifteen_minutes_is_still_one_run_and_a_rise_pushes(self):
-		self.arm_ravi(1)
-		self.counts = {"leave_approvals": 2, "shift_requests": 0}
-		result = self.run_on(0, 10, 15, 0)
-		self.assertFalse(result["rebase"])
-		self.assertEqual(len(self.fake.calls), 1)
-
-	def test_a_gap_of_fifteen_minutes_and_a_second_starts_the_figures_again(self):
-		self.arm_ravi(1)
-		self.counts = {"leave_approvals": 2, "shift_requests": 0}
-		result = self.run_on(0, 10, 15, 1)
-		self.assertTrue(result["rebase"])
-		self.assertEqual(self.fake.calls, [])
-
-	def test_a_daytime_outage_of_twenty_minutes_drops_the_work_that_came_in_during_it(self):
-		"""CHARACTERISATION, not a requirement. AC-151 only speaks of the first check after a night. A 20-minute stop in
-		the middle of a working day (a worker restart, a deploy) swallows the rise in that window for good: the figure
-		is reset to the new level and nobody is told. Rows are not affected (they have their own 10-minute rule).
-		Reported as P3 with a decision for her; if she wants the work half to catch up in the day, this changes."""
-		self.arm_ravi(1)
-		self.counts = {"leave_approvals": 2, "shift_requests": 0}     # came in at 10:10, nobody was checking
-		self.run_on(0, 10, 20)
-		self.assertEqual(self.fake.calls, [], "the rise is dropped silently")
-		self.counts = {"leave_approvals": 3, "shift_requests": 0}
-		self.run_on(0, 10, 25)
-		self.assertEqual(len(self.fake.calls), 1, "the next rise is pushed again")
+	def test_decision_5_a_daytime_stop_of_any_length_still_pushes_the_rise(self):
+		"""D-17 (decided 23 Dec): work is dropped only across the night. The old 15-minute gap rule dropped the rise
+		after a 20-minute stop, a worker restart or a deploy. Now a figure from today is enough."""
+		for stop in ((10, 16), (10, 20), (11, 0), (13, 5), (20, 58)):
+			self.fake.calls.clear()
+			frappe.db.delete(SUB)
+			self.arm_ravi(1)
+			self.counts = {"leave_approvals": 2, "shift_requests": 0}     # came in while nobody was checking
+			self.run_on(0, *stop)
+			self.assertEqual(len(self.fake.calls), 1, "a rise after a daytime stop to %02d:%02d pushes" % stop)
 
 	def test_a_flushed_cache_in_the_middle_of_the_day_loses_one_work_rise_but_never_a_row(self):
-		"""The marker is one cache key. Clearing Redis removes it: the next check starts the work figures again (a
+		"""The figures are in the cache only. Clearing Redis removes them: the next check takes the figures again (a
 		rise of work in the last five minutes is lost once) but a fresh row is still pushed, because rows are kept out
 		by their own time. Nothing is ever pushed twice."""
 		self.arm_ravi(1)
-		frappe.cache.delete_value(web_push.LAST_CHECK)
+		frappe.cache.delete_value(web_push.COUNTS, user=user("Ravi"))
 		self.counts = {"leave_approvals": 2, "shift_requests": 0}
 		self.notice("Ravi", day_at(10, 3), doctype=notices.ANNOUNCEMENT, name="FLUSH")
-		result = self.run_on(0, 10, 5)
-		self.assertTrue(result["rebase"])
+		self.run_on(0, 10, 5)
 		self.assertEqual(len(self.fake.calls), 1, "the row is pushed; the work rise is not a second reason")
 		self.run_on(0, 10, 10)
 		self.assertEqual(len(self.fake.calls), 1, "and nothing is pushed twice")
+		self.counts = {"leave_approvals": 3, "shift_requests": 0}
+		self.run_on(0, 10, 15)
+		self.assertEqual(len(self.fake.calls), 2, "the next rise pushes again")
 
 	def test_a_clock_that_went_backwards_starts_the_figures_again(self):
 		self.arm_ravi(1)
 		self.counts = {"leave_approvals": 2, "shift_requests": 0}
-		result = self.run_on(0, 9, 50)         # the marker says 10:00
-		self.assertTrue(result["rebase"])
+		self.run_on(0, 9, 50)         # the figure was kept at 10:00
 		self.assertEqual(self.fake.calls, [])
+		self.assertEqual(self.kept("Ravi")["counts"]["leave_approvals"], 2, "and the new figure is the one kept")
 
 	def test_the_gap_rule_does_not_hide_a_new_row_pushed_after_a_night(self):
 		"""A row made at 07:03 and swept at 07:05 is a row, not work: it pushes even on the first check of the day."""
 		self.arm_ravi(1)
 		self.run_on(0, 20, 55)
 		self.notice("Ravi", day_at(7, 3) + timedelta(days=1), doctype=notices.ANNOUNCEMENT, name="MORNING")
-		result = self.run_on(1, 7, 5)
-		self.assertTrue(result["rebase"])
+		self.run_on(1, 7, 5)
 		self.assertEqual(len(self.fake.calls), 1)
 
 
@@ -154,29 +138,28 @@ class QaTheAllowListDelete(CheckBase):
 		self.run_at(10, 5)
 		self.assertEqual(len(self.rows()), 2)
 
-	def test_a_mistyped_non_empty_list_deletes_the_rows_of_everyone_who_gets_news_for_good(self):
-		"""CHARACTERISATION of a hazard the spec asks for (AC-40: an off-list row is gone) and the build keeps. The
-		list is a hand-typed site-config value. One wrong host in a real list
-		(a plain string instead of a list is "not set up" since fix round 2, and has its own test), and every person who has news at the next check loses their subscription: a HARD delete (no Deleted Document,
-		so no undo), they are never told, and they must open the portal and turn it on again. Rows of people with no
-		news at that check stay until they have some. Reported as P3 with a suggested guard (skip, do not delete, when
-		NO row in the run is on the list)."""
+	def test_a_mistyped_non_empty_list_deletes_nothing_and_counts_every_skipped_row(self):
+		"""D-15, decided 23 Dec (decision 6): the old behaviour (every person with news lost their subscription for
+		good, with no copy and no warning) is gone. A wrong host in a real list, and [""], skip every row, keep it,
+		and say so in the totals."""
 		people = ("Rahul", "Ravi", "Sunil")
-		self._news(people)
-		self.cfg[web_push.HOSTS] = ["push.misspelt.test"]     # a real list with one wrong host: every address looks off-list
-		deleted_before = frappe.db.count("Deleted Document")
-		result = self.run_at(10, 5)
-		self.assertEqual(self.rows(), [], "all three subscriptions are gone")
-		self.assertEqual(result["gone"], 3)
-		self.assertEqual(frappe.db.count("Deleted Document"), deleted_before, "hard delete: no copy to restore from")
-		self.assertEqual(self.fake.calls, [])
+		for hosts in (["push.misspelt.test"], [""]):
+			self._news(people)
+			self.cfg[web_push.HOSTS] = hosts
+			result = self.run_at(10, 5)
+			self.assertEqual(len(self.rows()), 3, "all three subscriptions are still there: %r" % hosts)
+			self.assertEqual((result["gone"], result["skipped_host"]), (0, 3))
+			self.assertEqual(self.fake.calls, [])
+			self.cfg[web_push.HOSTS] = [HOST]
+			frappe.db.delete(SUB)
+			frappe.db.delete("Notification Log", {"for_user": ["like", "%g066.test"]})
 
-	def test_one_row_on_a_dropped_host_goes_and_the_others_are_still_pushed(self):
+	def test_one_row_on_a_dropped_host_is_skipped_and_kept_and_the_others_are_still_pushed(self):
 		self._news(("Rahul", "Ravi", "Sunil"))
 		frappe.db.set_value(SUB, {"user": user("Rahul")}, "endpoint", "https://dropped.example.test/send/x",
 		                    update_modified=False)
 		self.run_at(10, 5)
-		self.assertEqual(self.rows("Rahul"), [])
+		self.assertEqual(len(self.rows("Rahul")), 1)
 		self.assertEqual(len(self.rows("Ravi")) + len(self.rows("Sunil")), 2)
 		self.assertEqual(len(self.fake.calls), 2)
 

@@ -16,7 +16,6 @@ import bisect
 import functools
 import hashlib
 import ipaddress
-import json
 import logging
 import time
 from urllib.parse import urlparse
@@ -245,10 +244,10 @@ def _no_trace(fn):
 		except (frappe.PermissionError, frappe.ValidationError):
 			raise
 		except Exception as e:
-			# Frappe's error row also keeps the request's form data (the address is called "endpoint", which its own
-			# hide-list for words like "token" and "key" does not cover), so take it out before the row is made.
-			frappe.form_dict.pop("endpoint", None)
-			_withhold("web_push: an endpoint failed", e, keep=True)
+			# No Error Log row: even a deferred one keeps the login (owner, metadata) and the request's form data.
+			# A line in the file log is not rolled back with the request and names nobody. ERROR is always written,
+			# whatever log level the site runs at.
+			_log().error("web_push: an endpoint failed: %s", type(e).__name__)
 			_refuse_subscribe()
 	return wrapper
 
@@ -310,11 +309,10 @@ def subscribe(endpoint):
 		_delete_rows({"name": name})
 	# A new browser starts from what the person's other browsers know, so a second phone pushes nothing old.
 	inherit = frappe.get_all(SUB, filters={"user": user, "last_pushed": ["is", "set"]},
-	                         fields=["last_pushed", "work_counts"], limit_page_length=1)
+	                         fields=["last_pushed"], limit_page_length=1)
 	row = frappe.get_doc({"doctype": SUB, "name": name, "user": user, "endpoint": endpoint,
 	                      "key_id": ready[2],
-	                      "last_pushed": inherit[0].last_pushed if inherit else None,
-	                      "work_counts": inherit[0].work_counts if inherit else None})
+	                      "last_pushed": inherit[0].last_pushed if inherit else None})
 	row.set_user_and_timestamp()
 	row.db_insert()
 	# At most five browsers: the oldest go.
@@ -452,22 +450,21 @@ def count_as(person):
 # ── the check ────────────────────────────────────────────────────────────────
 
 OPEN_HOUR, CLOSE_HOUR = 7, 21    # a push is possible from 07:00:00 to 20:59:59 site time
-LOOK_BACK_MINUTES = 10           # a row older than this is never pushed (no catch-up, no flush surprise)
+LOOK_BACK_MINUTES = 30           # a row older than this is never pushed (no catch-up, no flush surprise)
 STORED_CAP = 30                  # rows read per person per check
 CHUNK = 200                      # people per chunk; state is saved after each chunk
 BATCH = 50                       # sends between two looks at the stop-all key and the clock
 RUN_SECONDS = 240                # the job's own hard stop (its timeout is 300)
-SKIP_STOP = 3                    # people skipped for an error in one run; one more ends the run (the same fault would repeat for each)
+SKIP_STOP = 3                    # people who failed AFTER a push left for them, in one run; one more ends the run (the same fault would repeat for each)
 MAX_TTL = 2 * 60 * 60
 RETRY_WAIT = 2                   # seconds before the one retry of a timeout or a 5xx
 BREAKER = 10                     # this many attempts with no success ends the run
-GAP_MINUTES = 15                 # no check for this long (a night, a stop, a flushed cache): start the work figures again
 ERROR_STOP = 20                  # Error Log rows made since the run began; above this the run stops counting work
 ERROR_LOOK = 20                  # look for those rows after every this many people
 ERROR_TITLES = [                 # the rows this check can make: its own, and the two inbox parts it counts through
 	"web_push: a check failed", "web_push: counting waiting work failed", "web_push: one person skipped",
 	"Loan reminders could not be read for Home", "New joiners could not be read for Home"]
-LAST_CHECK = "alvoraa_web_push_last_check"
+COUNTS = "alvoraa_web_push_counts"    # per login, in the cache only: the work figures of the person's last check today
 RESUME = "alvoraa_web_push_resume"    # the login a stopped run had reached; the next run starts there
 
 
@@ -502,7 +499,7 @@ def run_check():
 	variables (push address, login, signed header, notice subjects) to the Error Log (SEC-14, AC-50)."""
 	started = time.monotonic()
 	total = {"people": 0, "pushed": 0, "sent": 0, "gone": 0, "failed": 0, "rejected": 0, "skipped_key": 0,
-			"attempts": 0, "skipped": 0, "halt": "", "error_rows_from": frappe.utils.now()}
+			"attempts": 0, "skipped": 0, "failed_after_send": 0, "skipped_host": 0, "halt": "", "error_rows_from": frappe.utils.now()}
 	try:
 		_run(started, total)
 	except Exception as e:
@@ -515,17 +512,16 @@ def run_check():
 	finally:
 		if total["people"] or total["halt"]:
 			_log().info("web_push check people=%(people)d pushed=%(pushed)d sent=%(sent)d gone=%(gone)d "
-						"failed=%(failed)d rejected=%(rejected)d skipped_key=%(skipped_key)d halt=%(halt)s "
+						"failed=%(failed)d rejected=%(rejected)d skipped_key=%(skipped_key)d skipped_host=%(skipped_host)d halt=%(halt)s "
 						"seconds=%(seconds).1f" % dict(total, seconds=time.monotonic() - started))
 	return total
 
 
-def _withhold(title, error, keep=False):
+def _withhold(title, error):
 	"""One Error Log row that names the kind of error and nothing else. The default row holds the traceback with
-	every local variable, and in this file those are push addresses and logins. `keep` is for a web request: the
-	request is rolled back when it fails, and the row would go with it, so it is queued and written later."""
+	every local variable, and in this file those are push addresses and logins."""
 	frappe.log_error(title=title, message="%s. Details withheld: they would hold personal data. "
-	                 "Find the cause with the error name and the time." % type(error).__name__, defer_insert=keep)
+	                 "Find the cause with the error name and the time." % type(error).__name__)
 
 
 def _halted(started, total):
@@ -543,13 +539,6 @@ def _run(started, total):
 	companies = switched_on_companies()
 	if not companies or _halted(started, total):
 		return
-	# A check after a gap (a night, a stop, a flushed cache) starts the work figures again and pushes nothing for
-	# them: work that came in while nobody was looking is not news at 07:05 (AC-56, AC-151, AC-158). Rows are
-	# kept out by their own time, so they need nothing here.
-	now = now_datetime()
-	last = frappe.cache.get_value(LAST_CHECK)
-	total["rebase"] = not last or not 0 <= (now - get_datetime(last)).total_seconds() <= GAP_MINUTES * 60
-	frappe.cache.set_value(LAST_CHECK, str(now))
 	people = sorted(frappe.get_all(SUB, pluck="user", distinct=True))
 	# A run that was stopped (out of time, a slow push service) starts the next run where it stopped, so the same
 	# logins at the end of the list are not starved run after run (OPS-25).
@@ -591,7 +580,7 @@ def _chunk(chunk, companies, started, total):
 	key_id = signing_key()[2]
 	browsers = {}
 	for r in frappe.get_all(SUB, filters={"user": ["in", list(kind_of)]},
-							fields=["name", "user", "endpoint", "key_id", "last_pushed", "work_counts"],
+							fields=["name", "user", "endpoint", "key_id", "last_pushed"],
 							order_by="creation asc, name asc"):
 		browsers.setdefault(r.user, []).append(r)
 	recent = {}
@@ -608,16 +597,15 @@ def _chunk(chunk, companies, started, total):
 			continue
 		total["next"] = total["base"] + place
 		rows = [r for r in browsers.get(person, []) if r.key_id == key_id]
-		old = [r.name for r in browsers.get(person, []) if r.key_id != key_id]
-		if old:
-			# Made under another key (a rotation, or a copy of another site): it can never be sent to, so it goes.
-			total["skipped_key"] += len(old)
-			_delete_rows({"name": ["in", old]})
+		# A row made under another key (a rotation, or a copy of another site) is skipped and counted, never deleted:
+		# a wrong key pair in the config must not wipe everybody's subscriptions.
+		total["skipped_key"] += len(browsers.get(person, [])) - len(rows)
 		if not rows:
 			continue
 		total["people"] += 1
 		if total["people"] % ERROR_LOOK == 0:
 			_watch_errors(total)
+		attempts_before = total["attempts"]
 		try:
 			decision = _decide(person, kind_of[person] != "Website User", rows, recent.get(person, []), now,
 								total)
@@ -637,7 +625,7 @@ def _chunk(chunk, companies, started, total):
 				since_look += len(rows)
 			if total["halt"] and not ok:
 				break    # nothing reached this person: their state stays as it was, so the next check tries again
-			_save(person, rows, decision)    # saved BEFORE the stop, so a person with two browsers is not pushed twice
+			_save(person, rows, decision, now)    # saved BEFORE the stop, so a person with two browsers is not pushed twice
 			if decision["push"]:
 				frappe.db.commit()    # a push just left: its state is saved now, so a kill repeats at most this one person
 			if total["halt"]:
@@ -647,9 +635,15 @@ def _chunk(chunk, companies, started, total):
 			# error kind only: no login, address or subject goes into the record.
 			_withhold("web_push: one person skipped", e)
 			total["skipped"] += 1
-			if total["skipped"] > SKIP_STOP:
-				total["halt"] = "error"    # a fault that hits everybody is not about one person: end the run, keep the place
-				break
+			if total["halt"]:
+				break    # the run was already told to stop (429, stop-all, night): nobody else is pushed, and the reason stays
+			if total["attempts"] > attempts_before:
+				# Only a fault AFTER a push left can repeat that push, so only that kind counts toward the stop. Bad data
+				# met before any send (the decide step) never stops the run: everybody after that person is still reached.
+				total["failed_after_send"] += 1
+				if total["failed_after_send"] > SKIP_STOP:
+					total["halt"] = "error"    # a fault that hits everybody is not about one person: end the run, keep the place
+					break
 			continue
 
 
@@ -671,13 +665,12 @@ def _drop_unqualified(people):
 def _decide(person, office, rows, recent, now, total):
 	"""What this check learned about one person: whether to push, and the state to store afterwards."""
 	stored_last = next((r.last_pushed for r in rows if r.last_pushed), None)
-	stored_counts = next((r.work_counts for r in rows if r.work_counts), None)
-	out = {"push": False, "last": stored_last, "counts": stored_counts}
+	out = {"push": False, "last": stored_last, "counts": None}
 	counting = not total.get("no_counts")
 	if stored_last is None:
 		# A new subscriber (or an empty state after a restore): start from now and push nothing old (AC-109).
 		out["last"] = now
-		out["counts"] = _counts_text(person) if counting else None
+		out["counts"] = _try_counts(person) if counting else None
 		return out
 	fresh = [r for r in recent if r.creation > stored_last and daytime(r.creation)]
 	if fresh:
@@ -685,10 +678,13 @@ def _decide(person, office, rows, recent, now, total):
 		out["push"] = bool(_pushable(person, office, fresh))
 	now_counts = _try_counts(person) if counting else None
 	if now_counts is not None:
-		before = _loads(stored_counts)
-		if not total.get("rebase"):
+		# A rise in work pushes whenever a figure from today is kept, however long the daytime stop was. With none
+		# (the first check of the day, a flushed cache, a clock that went back) this check only takes the figures:
+		# work that came in at night is not news at 07:05 (AC-56, AC-151, AC-158).
+		before = _baseline(person, now)
+		if before is not None:
 			out["push"] = out["push"] or any(n > before[k] for k, n in now_counts.items() if k in before)
-		out["counts"] = json.dumps(now_counts, sort_keys=True)
+		out["counts"] = now_counts
 	return out
 
 
@@ -715,26 +711,32 @@ def _try_counts(person):
 		return None
 
 
-def _counts_text(person):
-	counts = _try_counts(person)
-	return json.dumps(counts, sort_keys=True) if counts is not None else None
+def _baseline(person, now):
+	"""The person's work figures kept from today's earlier check, or None: none kept, kept on another day, or kept
+	at a time later than now (the clock went back)."""
+	kept = frappe.cache.get_value(COUNTS, user=person, expires=True)
+	if not isinstance(kept, dict) or not isinstance(kept.get("counts"), dict) or not kept.get("at"):
+		return None
+	at = get_datetime(kept["at"])
+	return kept["counts"] if at.date() == now.date() and at <= now else None
 
 
-def _loads(text):
-	try:
-		data = json.loads(text) if text else {}
-	except ValueError:
-		return {}
-	return data if isinstance(data, dict) else {}
+def _remember(person, counts, now):
+	"""Keep the figures in the cache only, under the login, numbers and the check's time, until quiet hours begin:
+	never in the database, a log or a backup. Gone by 21:00, so the first check of the next day starts again."""
+	closes = now.replace(hour=CLOSE_HOUR, minute=0, second=0, microsecond=0)
+	life = min(max(int((closes - now).total_seconds()), 1), 24 * 60 * 60)
+	frappe.cache.set_value(COUNTS, {"at": str(now), "counts": counts}, user=person, expires_in_sec=life)
 
 
-def _save(person, rows, decision):
-	"""Write the person's state, once for all their browsers, and only when it changed."""
-	if decision["last"] == rows[0].last_pushed and decision["counts"] == rows[0].work_counts \
-			and all(r.last_pushed == rows[0].last_pushed and r.work_counts == rows[0].work_counts for r in rows):
+def _save(person, rows, decision, now):
+	"""Write the person's state, once for all their browsers, and only when it changed. The work figures go to the
+	cache, the pushed-row time to the table."""
+	if decision["counts"] is not None:
+		_remember(person, decision["counts"], now)
+	if decision["last"] == rows[0].last_pushed and all(r.last_pushed == rows[0].last_pushed for r in rows):
 		return
-	frappe.db.set_value(SUB, {"user": person}, {"last_pushed": decision["last"], "work_counts": decision["counts"]},
-						update_modified=False)
+	frappe.db.set_value(SUB, {"user": person}, "last_pushed", decision["last"], update_modified=False)
 
 
 def _deliver(rows, total):
@@ -742,13 +744,12 @@ def _deliver(rows, total):
 	reached = False
 	for r in rows:
 		if not address_ok(r.endpoint):
-			# Not on the list (a host taken off it since): this one row goes, the others carry on (AC-40). An
-			# empty list is "not set up", not "every address is bad": nothing is deleted and the run stops.
+			# Not on the list (a host taken off it, a list with a typo in it): this row is skipped and counted, never
+			# deleted, so a mistake in the config cannot wipe subscriptions. No list at all is "not set up": the run stops.
 			if not _hosts():
 				total["halt"] = total["halt"] or "stopped"
 				return reached
-			total["gone"] += 1
-			_delete_rows({"name": r.name})
+			total["skipped_host"] += 1
 			continue
 		status = _attempt(r.endpoint, total)
 		if status is NOT_SENT:

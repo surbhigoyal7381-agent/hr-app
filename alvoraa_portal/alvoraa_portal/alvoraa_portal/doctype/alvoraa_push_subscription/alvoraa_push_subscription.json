@@ -9,8 +9,7 @@
   "user",
   "endpoint",
   "key_id",
-  "last_pushed",
-  "work_counts"
+  "last_pushed"
  ],
  "fields": [
   {
@@ -38,15 +37,10 @@
    "fieldname": "last_pushed",
    "fieldtype": "Datetime",
    "label": "Last Pushed Row Time"
-  },
-  {
-   "fieldname": "work_counts",
-   "fieldtype": "Small Text",
-   "label": "Work Waiting Counts"
   }
  ],
  "links": [],
- "modified": "2026-12-23 10:00:00.000000",
+ "modified": "2026-12-23 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Push Subscription",

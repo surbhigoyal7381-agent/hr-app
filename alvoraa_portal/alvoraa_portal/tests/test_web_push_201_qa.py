@@ -223,15 +223,14 @@ class QaQuietHours(CheckBase):
 			self.run_at(h, m)
 		self.assertEqual(self.fake.calls, [])
 
-	def test_the_look_back_is_ten_minutes(self):
-		"""Spec AC-115 says 30 minutes; the build (and spec section 8) use 10. Pinned at what is built: a row 9
-		minutes old is pushed, one 11 minutes old never is. [Spec conflict: see the report, D-5.]"""
+	def test_the_look_back_is_thirty_minutes(self):
+		"""Decided 23 Dec (decision 4, AC-115): a row 29 minutes old is pushed, one 31 minutes old never is."""
 		self._arm()
-		self.notice("Rahul", day_at(12, 1), doctype=notices.ANNOUNCEMENT, name="OLD")
-		self.run_at(12, 12)
+		self.notice("Rahul", day_at(12, 0), doctype=notices.ANNOUNCEMENT, name="OLD")
+		self.run_at(12, 31)
 		self.assertEqual(self.fake.calls, [])
-		self.notice("Rahul", day_at(12, 3), doctype=notices.ANNOUNCEMENT, name="NEWER")
-		self.run_at(12, 12)
+		self.notice("Rahul", day_at(12, 2), doctype=notices.ANNOUNCEMENT, name="NEWER")
+		self.run_at(12, 31)
 		self.assertEqual(len(self.fake.calls), 1)
 
 	def test_ac56_a_rise_in_work_at_night_is_not_pushed_in_the_morning(self):

@@ -282,6 +282,14 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   g.$("org-push-company").value = "Test Co A"; g.window.orgPushPick();
   eq(g.$("org-push-count").style.display, "none", "off for Co A: no count line either");
 
+  /* decision 7 (23 Dec): a save that fails says what was being done, and nothing changed */
+  for (const [was, want, words] of [[0, 1, "Could not turn on. Nothing changed."], [1, 0, "Could not turn off. Nothing changed."]]) {
+    g = boot({routes: {hr_card: card([{company: "Co", on: was, can_edit: 1, count: 12}]), hr_save: "drop"}});
+    await settle(500); g.window.orgLoadPush(); await settle(150);
+    g.$("org-push-on").checked = !!want; g.window.orgPushSave(); await settle(200);
+    eq(g.$("toast-wrap").textContent.trim(), words, "a failed save of the HR card, " + (want ? "turning on" : "turning off") + ", reads: " + words);
+  }
+
   g = boot({routes: {hr_card: card([{company: "Co", on: 1, can_edit: 1, count: 12}], true)}});
   await settle(500); g.window.orgLoadPush(); await settle(150);
   yes(/paused by Alvora/.test(g.$("org-push-stop").textContent) && g.$("org-push-stop").style.display !== "none", "AC-90: stop-all line shows");

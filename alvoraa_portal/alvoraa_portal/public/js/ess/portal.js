@@ -10531,7 +10531,7 @@ window.orgPushSave = function () {
     hmEl("org-push-msg").innerHTML = '<p class="wp-ok">' + esc(drT(on ? "Saved. People can now choose to turn this on."
       : "Saved. Phones stop showing notifications now. Everything is still in the bell. If you switch this on again, people who turned it on get notifications again.")) + "</p>";
     hmEl("org-push-on").focus();
-  }).catch(function (e) { toast(e.message || drT("Could not turn on. Nothing changed."), "err"); })
+  }).catch(function (e) { toast(e && e.server && e.message ? e.message : drT(on ? "Could not turn on. Nothing changed." : "Could not turn off. Nothing changed."), "err"); })
     .then(function () { btn.disabled = false; });
 };
 

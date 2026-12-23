@@ -148,12 +148,26 @@ class NoPunchDay(base.PunchFixCase):
 			self.assertEqual(frappe.db.get_value("Attendance", {"employee": self.emp, "attendance_date": self.day}, "status"),
 			                 "Work From Home" if reason == "Work From Home" else "Present", reason)
 
-	def test_a_request_somebody_else_filed_with_a_slice_096_reason_is_approved_as_before(self):
-		"""The manager status fix (slice 096) is left exactly as it was: filed by somebody else, one of the six reasons."""
+	def test_a_request_the_portals_manager_door_stamped_keeps_slice_096s_no_time_fix(self):
+		"""Round 3: the exemption is the stamp `alvoraa_raised_by_manager`, which only `raise_for_report` sets (inside
+		`portal_filing()`). Stamped here the same way; the real manager door is covered by the 096 suites."""
 		self.absent_day()
-		name = self.old_request(reason="Missed Punch Both Ways", explanation="Manager vouches")
-		self.decide(name)
-		self.assertEqual(frappe.db.get_value(REQUEST, name, "docstatus"), 1)
+		frappe.set_user("Administrator")
+		with ac.portal_filing():
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+			                      "reason": "Missed Punch Both Ways", "explanation": "Manager vouches",
+			                      "alvoraa_review_status": "Waiting", ac.ACTING_BY: self.emp})
+			doc.insert(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, ac.ACTING_BY), self.emp, "control: the stamp is stored")
+		self.decide(doc.name)
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "docstatus"), 1)
+
+	def test_an_hr_or_desk_request_with_a_slice_096_reason_and_no_time_is_refused_at_approval(self):
+		self.absent_day()
+		for reason in ("Missed Punch Both Ways", "Marked Absent by Mistake"):
+			name = self.old_request(reason=reason, explanation="HR filed this on the Desk")
+			self.assertIn(APPROVAL, self.refused(lambda: self.decide(name)), reason)
+			frappe.db.delete(REQUEST, {"name": name})
 
 	def test_a_half_day_request_is_not_refused(self):
 		"""Control: only a whole-day no-time request is held to the rule."""
@@ -202,3 +216,80 @@ class NoPunchDay(base.PunchFixCase):
 		# control: a day shift does not move, and a day with a first punch is judged as before
 		dayshift = frappe._dict(start_time=timedelta(hours=9), end_time=timedelta(hours=18))
 		self.assertEqual(held_day.extra_when(dayshift, day, time(6, 0)), datetime.combine(day, time(6, 0)))
+
+	# ── round 3 ────────────────────────────────────────────────────────────
+	def hr_two_times(self, t1="09:05", t2="18:00", by=None):
+		frappe.set_user(by or self.hr)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+			                      "reason": "Forgot to Punch In", "explanation": "Gate log shows both",
+			                      "alvoraa_missing_time": t1, punch_fix.SECOND: t2, "alvoraa_review_status": "Waiting"})
+			doc.insert(ignore_permissions=True)
+			return doc.name
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_hr_can_enter_both_times_for_a_no_scan_day_and_the_day_ends_present(self):
+		att, _n = self.absent_day()
+		name = self.hr_two_times()
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "alvoraa_needs_confirm"), 1, "HR's own request asks the employee to confirm")
+		self.decide(name, by="Administrator")
+		day = frappe.db.get_value("Attendance", att, ["status", "working_hours"], as_dict=True)
+		self.assertEqual(day.status, "Present")
+		self.assertGreater(float(day.working_hours), 8.5)
+		self.assertEqual(sorted((str(c.time)[11:16], c.log_type) for c in self.added(name)), [("09:05", "IN"), ("18:00", "OUT")])
+
+	def test_hr_two_times_are_still_refused_on_a_day_that_has_scans(self):
+		"""Control: the HR allowance is for a day with no scan at all."""
+		self.day_of([("09:00", "IN"), ("12:00", "OUT")], status="Half Day")
+		self.refused(lambda: self.hr_two_times("13:30", "17:30"), "Only the employee can send a punch fix for an ordinary day")
+
+	def test_the_employee_can_confirm_an_hr_two_time_request_and_hr_still_approves(self):
+		att, _n = self.absent_day()
+		name = self.hr_two_times()
+		frappe.set_user(self.emp_user)
+		try:
+			punch_fix.confirm(name, 1)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertTrue(frappe.db.get_value(REQUEST, name, "alvoraa_confirmed_on"))
+		self.decide(name, by="Administrator")
+		self.assertEqual(frappe.db.get_value("Attendance", att, "status"), "Present")
+
+	def test_not_right_with_one_time_on_an_hr_two_time_request_is_refused_and_leaves_the_request_waiting(self):
+		"""The employee's one-time replacement would leave a day with one scan, so it is refused with the two-time sentence."""
+		self.absent_day()
+		name = self.hr_two_times()
+		frappe.set_user(self.emp_user)
+		try:
+			self.refused(lambda: punch_fix.confirm(name, 0, "Not my times", "09:30"), "needs two times")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "alvoraa_review_status"), "Waiting")
+
+	def test_two_times_just_inside_the_punch_window_are_accepted_and_just_outside_are_refused(self):
+		self.absent_day()
+		from datetime import timedelta
+		lo, hi = punch_fix.punch_window(base.hd.SHIFT, self.day)
+		before = (lo - timedelta(minutes=1)).strftime("%H:%M")
+		first = lo.strftime("%H:%M")
+		last = hi.strftime("%H:%M")
+		after = (hi + timedelta(minutes=1)).strftime("%H:%M")
+		text = self.refused(lambda: self.send_as_employee([before, "17:00"]), "is outside the shift's punch window, which runs")
+		self.assertIn(before + " is outside", text)
+		self.refused(lambda: self.send_as_employee(["10:00", after]), after + " is outside the shift's punch window")
+		self.assertTrue(self.send_as_employee([first, last])["name"], "the two edges of the window are inside")
+
+	def test_hr_one_time_on_a_no_scan_day_is_refused_with_the_two_time_sentence(self):
+		self.absent_day()
+		self.refused(lambda: self.hr_one_time(), "needs two times: when the person came in and when they left")
+
+	def hr_one_time(self):
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+			                      "reason": "Forgot to Punch In", "explanation": "x", "alvoraa_missing_time": "09:05",
+			                      "alvoraa_review_status": "Waiting"})
+			doc.insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")

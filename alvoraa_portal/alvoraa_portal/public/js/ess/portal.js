@@ -6996,6 +6996,15 @@ function pfxVerdict(d, st, who) {
   if (ts.length === 2 && Math.abs(ts[0] - ts[1]) < 5) {
     return {text: d.no_punch ? "The two times are the same. Pick when you came in, and when you left." : "The two times are the same. Pick when you came back, and when you left.", bad: true, ok: false};
   }
+  /* ALV-770: two times must sit inside the shift's punch window (the server's own rule, said before the send). */
+  if (ts.length === 2 && d.window && !who) {
+    for (i = 0; i < ts.length; i++) {
+      if (ts[i] < d.window.from || ts[i] > d.window.to) {
+        return {text: ptFmt(ts[i]) + " is outside the shift\u2019s punch window, which runs " + ptFmt(d.window.from) + " to " + ptFmt(d.window.to)
+          + ". Enter the time you really came in or left.", bad: true, ok: false};
+      }
+    }
+  }
   var rows = pfxRows(d, ts), txt = [];
   if (who) {
     /* A manager's row: third person, as drawn in prototype M2. One flip joins the first sentence ("..., and 9:33 AM becomes the OUT."). */

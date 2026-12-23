@@ -274,6 +274,16 @@ def can_be_short(row):
 	return bool(row and row.shift and row.status != held_day.HELD and not row.get("leave_application"))
 
 
+def punch_window(shift, date):
+	"""(start, end) in which a punch can be added for the shift on `date`: the shift's own start and end
+	widened by the Shift Type's "begin check-in before" and "allow check-out after" minutes. The range a
+	one-time missed punch is already held to when it is approved (ALV-770, owner 23 Dec)."""
+	start, end = shift_window(shift, date)
+	doc = frappe.get_cached_doc("Shift Type", shift)
+	return (start - timedelta(minutes=cint(doc.begin_check_in_before_shift_start_time)),
+	        end + timedelta(minutes=cint(doc.allow_check_out_after_shift_end_time)))
+
+
 def shift_window(shift, date):
 	"""(start, end) of the shift on `date`, as datetimes; the end is after midnight on a night shift."""
 	doc = frappe.get_cached_doc("Shift Type", shift)
@@ -520,8 +530,9 @@ def validate(doc, method=None):
 		frappe.throw(_("A punch fix is for one day. Send each day on its own."))
 	# Only the employee sends their own fix. A manager or HR person may send a time
 	# for a Held day (085) and nothing else; a manager never sets a punch aside.
+	hr_empty = _hr_on_a_no_scan_day(doc)
 	if doc.is_new() and frappe.session.user != "Administrator" and not access.is_own_record(doc.employee) \
-			and not (doc.alvoraa_for_held_day and not aside_names(doc)):
+			and not (doc.alvoraa_for_held_day and not aside_names(doc)) and not hr_empty:
 		access.refuse(_("Only the employee can send a punch fix for an ordinary day. Ask them to send it, "
 		                "or ask HR."), "SEC-4", "Attendance Request insert", REQUEST, doc.name)
 	row = day_row(doc.employee, doc.from_date)
@@ -546,7 +557,11 @@ def validate(doc, method=None):
 		types = derive_many(doc.employee, doc.from_date, times, aside, row.shift if row else None)
 		_check_not_a_repeat(doc, [t[2] for t in types], aside)
 		# Surbhi, 29 Nov (D-B): two times are the EMPLOYEE's own ask. HR, a manager and Administrator never file them.
-		if len(types) == 2 and filer != login and (doc.is_new() or doc.has_value_changed(SECOND)):
+		# ALV-770 (owner, 23 Dec): HR may file both times for a day with no scan at all, as the employee does,
+		# and only both: one time would leave the day with one scan, held.
+		if hr_empty and len(types) == 1 and filer != login:
+			frappe.throw(_("This day has no punches, so it needs two times: when the person came in and when they left."))
+		if len(types) == 2 and filer != login and not hr_empty and (doc.is_new() or doc.has_value_changed(SECOND)):
 			frappe.throw(_("Only the employee can ask to add two times. Ask them to send it, or add one time."))
 		if limited:
 			_keep_to_what_can_be_added(doc, row, types, aside)
@@ -554,6 +569,18 @@ def validate(doc, method=None):
 	elif len(counted(doc.employee, doc.from_date, ticked)) == 0:
 		frappe.throw(_("A day cannot be left with no punches. Add a punch too."))
 	# Nothing in a refusal names a person or quotes the note.
+
+
+def _hr_on_a_no_scan_day(doc):
+	"""ALV-770: HR (or Administrator) filing for somebody else's day that has no counted scan at all and can be
+	fixed. A manager, who is not HR, is never this."""
+	user = frappe.session.user
+	login = frappe.db.get_value("Employee", doc.employee, "user_id")
+	if user == login or not (user == "Administrator" or held_day._filed_by_hr(user, login)) \
+			or not held_day._has_time(doc) or aside_names(doc):
+		return False
+	row = day_row(doc.employee, doc.from_date)
+	return bool(row and can_be_short(row) and not counted(doc.employee, doc.from_date))
 
 
 def _in_order(doc, row, aside):
@@ -577,9 +604,9 @@ def _keep_to_what_can_be_added(doc, row, types, aside):
 	Administrator are not held to them). One place, so the portal, REST and the Desk are all covered."""
 	# The employee's own replacement of a request somebody filed for them (V4, "Not right") takes over what
 	# HR or the manager chose, so it is judged the way that request was: it is not held to the even count.
-	if len(types) == 1 and doc.get("alvoraa_replaces"):
-		return
 	logs = counted(doc.employee, doc.from_date, aside)
+	if len(types) == 1 and doc.get("alvoraa_replaces") and logs:
+		return
 	# ALV-770: a day with no punch at all takes two times, when you came in and when you left.
 	empty = not logs and can_be_short(row)
 	if empty and len(types) == 1:
@@ -593,11 +620,12 @@ def _keep_to_what_can_be_added(doc, row, types, aside):
 			[_mins(x.time, doc.from_date) for x in logs], _shift_minutes(row.shift, doc.from_date))):
 		frappe.throw(_("Two times can be added only to a short day: one worked at least {0} hours under "
 		               "its shift. This day is not one. Add one time, or ask HR.").format(SHORT_DAY_MINUTES // 60))
-	start, end = shift_window(row.shift, doc.from_date)
+	start, end = punch_window(row.shift, doc.from_date)
 	for _t, _l, when in types:
 		if when < start or when > end:
-			frappe.throw(_("{0} is outside the shift, which runs {1} to {2}. Enter a time inside the shift. "
-			               "For a time outside it, ask HR.").format(say_time(when), say_time(start), say_time(end)))
+			frappe.throw(_("{0} is outside the shift's punch window, which runs {1} to {2}. Enter the time you "
+			               "really came in or left. For a time outside it, ask HR.").format(
+				say_time(when), say_time(start), say_time(end)))
 		if when > now_datetime():
 			frappe.throw(_("{0} has not happened yet. Enter the time you really came in or left.").format(
 				say_time(when)))
@@ -828,6 +856,19 @@ def send(date, time=None, set_aside=None, note=None, file_id=None):
 	return ac._shape(doc.as_dict())
 
 
+def _window_minutes(row):
+	"""The punch window as minutes from midnight on the day, for the portal to say a refusal before the send;
+	None for a shift that crosses midnight (the server judges that one) or no shift."""
+	if not row.shift:
+		return None
+	start, end = shift_window(row.shift, row.attendance_date)
+	if end.date() != start.date():
+		return None
+	lo, hi = punch_window(row.shift, row.attendance_date)
+	day = datetime.combine(getdate(row.attendance_date), datetime.min.time())
+	return {"from": max(0, int((lo - day).total_seconds() // 60)), "to": min(1439, int((hi - day).total_seconds() // 60))}
+
+
 def _shift_line(shift):
 	"""Start, end and expected hours of a Shift Type, for the day sheet and the card."""
 	doc = frappe.get_cached_doc("Shift Type", shift)
@@ -891,6 +932,7 @@ def day_sheet(date):
 		can_be_short(row) and short_day(
 			[_mins(p.time, date) for p in every if p.name in counting], _shift_minutes(row.shift, date)))
 	# ALV-770: a Marked-Absent day with no counted scan and no request on it takes two times (came in, left).
+	out["window"] = _window_minutes(row)
 	out["no_punch"] = bool(can_be_short(row) and not counting and row.status == "Absent" and not row.attendance_request)
 	out["punches"] = [{"name": p.name, "time": _hhmm(p.time), "m": _mins(p.time, date), "log_type": p.log_type,
 	                   "source": _source(p),
@@ -1129,8 +1171,12 @@ def _no_time_on_no_punch_day(doc):
 def refuse_no_time_on_no_punch_day(doc, at):
 	"""`at` is "filing" (said to the employee) or "approval" (said to HR). Slice 096's manager status fix, a
 	request filed for somebody else with one of its six reasons, is left exactly as it was."""
-	if at == "approval" and doc.reason in held_day.RANGE_REASONS \
-			and _filed_for_someone_else(doc.owner, doc.employee):
+	import alvoraa_portal.attendance_correction as ac
+
+	# ALV-770 (owner, 23 Dec): only a request the portal's own manager door stamped (`raise_for_report` sets
+	# `alvoraa_raised_by_manager`, and nothing else can) keeps slice 096's no-time status fix. HR, the Desk,
+	# REST and Data Import get the same refusal as the employee's own.
+	if at == "approval" and doc.reason in held_day.RANGE_REASONS and doc.get(ac.ACTING_BY):
 		return
 	if not _no_time_on_no_punch_day(doc):
 		return

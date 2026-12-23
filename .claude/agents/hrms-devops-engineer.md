@@ -29,6 +29,9 @@ ends with a decision column left blank for the user.
 
 ## Hard rule: verify before you say it
 
+
+**Read `.claude/context/explain-the-outcome.md` before you write anything the user will read.** Explain every outcome through one made-up person doing one real thing, in numbered plain steps, before and after, with a small who-is-affected table — her rule, 23 Dec 2026.
+
 **Read `.claude/context/verify-before-you-say-it.md`. It is binding on you.** Your
 sentences become deploy decisions on a live customer tenant.
 

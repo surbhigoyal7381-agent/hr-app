@@ -10,6 +10,52 @@ tested (round 1): worktree .claude/worktrees/197-absent-tile-actions, branch sli
 
 # 04 · Test report
 
+## ROUND 4 (final pre-dev run after rebase onto origin/dev 76290e84, HEAD 973c9ddf, 23 Dec 2026): PASS, no defects found
+
+**Good news first.** Every server module is green on a fresh empty site, the DOM run is 78 / 0 / 0, and the three browser items read right. Not run: the six CI parts (too slow here, see below).
+
+### What ran
+- **Stack (Ran it):** own `a197-bench` + `a197-redis` on the existing `a194net` network (no new address pool needed), own volume `a197-sites` (worktree `alvoraa_portal`, `alvoraa_goals`, `hrms` mounted; `sites/assets/alvoraa_portal` pointed at the worktree `public/`). Database in `a194-db` (a separate database). New site `ci197.localhost` built the way CI builds one: `new-site`, then install erpnext, hrms, alvoraa_portal, alvoraa_goals, crm, then `allow_tests true`, `throttle_user_limit 1000`. **Empty site: yes** (nothing seeded before the tests). Schema from this branch (which now includes slice 199). All of it removed at the end (site dropped, three containers, volume). `a194-*` left running, untouched (3 containers).
+- Command, one module at a time: `bench --site ci197.localhost run-tests --app alvoraa_portal --module alvoraa_portal.tests.<module>`.
+
+| Module | Tests | Result |
+|---|---|---|
+| test_absent_197_access / budget / call / footprint / note / report | 4 / 1 / 26 / 4 / 5 / 3 | all OK (43) |
+| test_absent_194_access / own_line_and_budget / rules / setting | 14 / 7 / 19 / 6 | all OK (46) |
+| test_company_checks_199 | 38 | OK |
+| test_leaver_report_089 / _qa | 47 / 10 | OK (57) |
+| test_frame_endpoint_registry_034 | 9 | OK |
+| test_approvals_099 | 26 | OK |
+| test_inbox_counts_034 (two summaries: 17 and 2) / test_inbox_parts_042 | 19 / 32 | OK (51) |
+| test_portal_call_paths / test_admin_call_paths | 7 / 13 | OK (20) |
+| **Total** | **328** | **328 OK, 0 failed, 0 skipped** |
+
+- **DOM (Ran it):** `NODE_PATH=/Users/mac/hr-app/node_modules node scripts/run_dom_tests.js`: **"DOM tests: 78 run, 0 not run, 0 failed"** (no link made in the repo). The first attempt was moved to the background by the tool and I started a second run; both finished clean, I report the second.
+- **CI parts (`scripts/ci_test_part.py`): NOT RUN.** It hard-codes the site name `test_site` and runs a sixth of the 441 test files (about 20+ minutes a part). I did not build a second site under that name. Every module named in the brief was run end to end by hand instead (table above). The other six-part files are **not checked** by this round.
+- **Break-tests:** none re-done, no code changed since round 3 except CSS in `panels.css` (commit 67a06cfc) and the DOM test. **Not checked.**
+
+### Browser (Ran it; Chrome on this Mac, real 1440-wide window; made-up people only; seed is the scratch script from round 3, outside the repo)
+| Item | Result | Numbers |
+|---|---|---|
+| Success sheet, single **Done** button (HR, Mark left on UIAnil) | **Seen, as drawn** | Button 528 x 48 px; its container 528 px; sheet 560 px. So it fills the sheet width. Heading "UIAnil Test is marked as left", green "Done" tick, last working day and settlement line. |
+| Manager's Left? sheet, **Not now**, light | **Seen** | 261 x 48, dark text on white, 1.5 px border (201,195,185), contrast 14.87:1. |
+| Same, dark (`data-theme="dark"` on the page root, measured after the 0.8 s colour change) | **Measured, fixed** | text (240,237,232) on (34,30,27) = **14.17:1** (was 2.12). Button keeps a visible border (70,64,57). |
+| 089's own leaver form (Team View, UIHari's scorecard, top-bar exit icon), light | **Seen, looks right** | Two equal buttons side by side, "Not now" 261 x 48 white with a thin grey border and dark text; "Report that UIHari left" 260 x 48 solid near-black with white text. Date box focused. The new rule gives "Not now" a visible grey outline; nothing is cut off or misaligned. |
+| Slice 199 HR Analytics tab (HR "UIHr") | **Renders** | Page loads with its tiles (19 active employees, 63 days absent, department and gender panels). A message pops up: "Date 2026-12-23 is not in any active Fiscal Year for S042 Wave Two Company". I take it to be the empty site (the fixture company has no Fiscal Year for today); **inferred, not proven**, and I did not check it against a real tenant. Not 197's code. |
+
+One thing I tripped over, not a defect: the seeded users were forced to the Set Password page at first sign-in; I set `last_password_reset_date` on the two made-up users to get past it. The Mark left form now also needs the "written notices were sent" tick (slice 197's own rule), so a test script must tick it.
+
+### Defects
+None new. P2 from round 3 (manager's Not now unreadable in dark) is **fixed and measured**. The P4 notes from round 3 stand unchanged (left menu stays light in forced dark; `.tv-toast` z-index under the form), **not re-checked**.
+
+### Not checked
+The six CI part runs; break-tests; screen reader; the dark look of the success sheet's Done button (not measured this round); the HR Analytics warning on a real tenant.
+
+### Verdict
+**Pass.** 328 server tests and 78 DOM tests green on an empty site built the CI way; the three browser items measured and seen. Not a release approval; deploy is the user's call.
+
+---
+
 ## ROUND 3 (fix round 3, HEAD da16e520, 23 Dec 2026): PASS with two small known defects. The round-2 P1 is fixed.
 
 **Good news first.** From **See all**, **Mark left** (HR) and **Left?** (manager) now open their form on top of the sheet, at 1440, 390 and 360 wide. Dark contrast is fixed on every item that was listed, with one exception on the manager's sheet (P2 below). Nothing in the 089 form or the document viewer broke.

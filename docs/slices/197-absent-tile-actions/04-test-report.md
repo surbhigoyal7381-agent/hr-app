@@ -338,3 +338,35 @@ No P0, no P1, no P2 code defect.
 
 - Containers: `a197-bench`, `a197-web` removed; `a194-bench` started again (see hand-back). Throwaway sites `ci197.localhost` and `ui197.localhost` dropped. Base worktree removed. The `node_modules` symlink in the worktree removed. The `python http.server` on 8765 stopped.
 - Nothing pushed, nothing on dev or production, `dtc194.localhost` and every other stack untouched.
+
+
+## Round 4, 23 Dec 2026: the real-request test and the sheet walk
+
+Code under test: origin/dev 99cfc7eb (the 197 branch equals it). Bench: my own `a194-bench`. Schema: `ci194` and `fresh194` were migrated from this same dev code earlier; `fresh194` has 0 employees (an empty site, as CI builds it). **One caveat:** `fresh194` holds an older Company help text than dev, so `test_absent_194_setting.test_help_text_words` fails there (1 of 6). The same module passes 6 of 6 on `ui194`, which was migrated with the current code. It is the site, not the code. Nothing pushed.
+
+### New test: `alvoraa_portal/tests/test_absent_197_real_request.py` (3 tests)
+It closes the debt in `06-security-review.md` section 6. It goes through Frappe's real web app (werkzeug test client, same process so the site date can be pinned): HR signs in with a password, the person signs in with a password (a real `tabSessions` row), HR presses Mark left by POST to the real URL with the real CSRF token. It commits (a web request cannot see uncommitted rows), so it deletes everything it made in `addCleanup` and puts the company switch back. **Checked: after the runs `fresh194` held 0 employees, 0 made-up users and 0 sessions.**
+
+| Test | Proves | SEC |
+|---|---|---|
+| `test_sec6c_sec7_sec8_real_request_with_live_session` | one press: 200, Left + date, one note, login switched off, **the person's session row is gone**; the identical second press is refused (403) and there is still one note | SEC-6, SEC-8 session part, SEC-7 (repeat press) |
+| `test_sec6c_a_later_hook_fails_after_the_sign_out_note_and_left_both_stay` | a hook that fails after the sign-out (`Employee.reset_employee_emails_cache` raises): the call is a 500, yet Left **and** the note both exist | SEC-6 (c) |
+| `test_sec7_two_hr_people_at_once_one_left_one_note` | two HR people press at the same moment on two threads: one 200, one 403 whose words are "already marked as left"; one note | SEC-7 (lock) |
+
+### Break-tests (committed first as 17c93539 and 4077acc4; code broken in my container's mounted copy, then restored, `git status` clean afterwards)
+| Break | Result |
+|---|---|
+| Note written after the save | `..._a_later_hook_fails...` **FAILS** ("0 != 1 : SEC-6 (c): the note was kept with it"). The other test still passes, as it should. **Proven** |
+| `doc.save()` replaced by a direct database write (no hooks) | both session tests **FAIL** ("1 != 0 : SEC-8: ERPNext switched the login off", and a 200 instead of the 500). **Proven** |
+| "Already Left" check removed | the sequential test still **passes**. Reason: a Left person is no longer on the list, so the list check refuses first. That check is not the thing under test, so the sequential repeat only proves "nothing twice", not the lock. This is why the race test exists |
+| `for_update=True` removed (3 runs) | the race test **FAILS 3 of 3** with "[200, 417] != [200, 403]". The second press is refused by Frappe's own "document has been modified" check (417) instead of by our lock. **Inferred, not read: the data stays safe either way (one 200, nothing double written)**, because the status codes were asserted first. So the lock is a second guard and the test pins that it is there. With the fix restored it passes |
+Not tried: more than two presses at once.
+
+### Counts (Ran it, empty site `fresh194.localhost`, one module at a time)
+194: access 14, own_line_and_budget 7, rules 19, setting 5 of 6 (the site caveat above; 6 of 6 on `ui194`). 197: access 4, budget 1, call 26, footprint 4, note 5, real_request 3, report 3. All OK except that one. DOM tests: `node scripts/run_dom_tests.js` with NODE_PATH `/Users/mac/hr-app/node_modules`: **78 run, 0 not run, 0 failed**. Not run this round: the six-part CI.
+
+### The sheet walk (HR "Mark left" and manager "Left?")
+Full results are in the slice 194 report, section "Accessibility pass, 23 Dec 2026". For 197: 200% zoom passes on the Mark left sheet (title, date, tick, sentence, error line, Cancel and Mark left all inside the window, no sideways scroll); the keyboard walk passes (focus on the date box on open; Tab order date, tick, Cancel, Mark left, back to date; Escape and Cancel return focus to the button that opened it; after Done focus goes to the card heading). The earlier "focus is on the page body when See all opens" gap (round 2) is **gone**: focus now lands on "Close" inside the sheet. One real refusal seen live: leave request waiting; one real success seen live: "UiFarah Test is marked as left".
+
+### Leftovers
+Web server I started in `a194-bench` is stopped; headless Chrome closed. The made-up `ui194` site now has two people marked Left (UiAnil, UiFarah). Nothing else touched.

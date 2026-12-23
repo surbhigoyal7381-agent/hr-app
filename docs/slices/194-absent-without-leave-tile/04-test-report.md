@@ -95,3 +95,38 @@ Order warning: in CI part 1 the 194 files are the first four, so the empty-site 
 
 ## Step 4: CI static checks at this HEAD (host and a194-bench's Python 3.14)
 check_api_paths, check_app_integrity, check_design_system, check_portal_handlers, check_portal_trays --static, check_undefined_js, check_rating_bands, check_nginx_conf, check_no_demo_passwords, check_preview_flag, check_tag_balance, check_portal_assets_gate, check_min_app_version, check_brand_spelling, check_email_template_overrides, check_tracked_keys: all OK. check_scope_traps: fails on the Mac's Python 3.9 (cannot parse one file) and **passes on Python 3.14** in the bench. check_event_refusals self-test: 4 of 5 on macOS (BSD `date -d`), 5 of 5 on Linux in the bench. Not run: ruff and Semgrep (both `continue-on-error` in CI), gitleaks, the frontend build, `check_*` self-tests other than the ones above.
+
+
+## Accessibility pass, 23 Dec 2026 (the two checks that were owed: 200% zoom and the keyboard walk)
+
+**Result: both pass. No defect found.** Run in real headless Google Chrome against the made-up site `ui194.localhost` on my own stack `a194-bench` (code = origin/dev 99cfc7eb). People are all made up (UiNeha = HR, UiRitu = manager). Nothing pushed.
+
+**Setup note (not a product defect).** `sites/assets/alvoraa_portal` inside my container was a copy from 21 Dec and did not hold the 197 buttons, so the first screenshots had no "Mark left". I copied the app's `public` folder over it (my container only) and used a fresh Chrome profile, because the page's `?v=` stamp did not change and Chrome kept the old file. I also added absent days up to 22 Dec for a few made-up people so both lists had rows (the earlier seed had aged out).
+
+### 200% zoom. Ran it. Passed.
+- Method: Chrome device metrics 640 x 450 CSS px at scale 2 (that is 1280 x 900 at 200%). This is a stand-in for the browser zoom keys, which headless Chrome does not offer. **Inferred equal to real zoom**, because the portal sizes in px.
+- Screens: Home tile, "See all" sheet, "Mark left" sheet (HR, with its error line showing), "Left?" form (manager).
+- Measured for each: page width equals window width (640 / 640, no sideways scroll); elements sticking out of the window: 0; text cut off by overflow: 0. Buttons: every one is on screen and at least 24 px high; the only small item is the tick box itself (18 x 24 px), inside a label line that is all clickable, as the design says.
+- "Close" in See all, "Cancel" and "Mark left" in the sheet: all reachable without leaving the window (the sheet scrolls; Mark left button at top 378 to 426 of 450).
+- Screenshots (HR): /private/tmp/claude-501/s/491756322270/scratchpad/a11y/hr-zoom200-1-tile.png, /private/tmp/claude-501/s/491756322270/scratchpad/a11y/hr-zoom200-2-seeall.png, /private/tmp/claude-501/s/491756322270/scratchpad/a11y/hr-zoom200-3-seeall-bottom.png, /private/tmp/claude-501/s/491756322270/scratchpad/a11y/hr-zoom200-4-form.png, /private/tmp/claude-501/s/491756322270/scratchpad/a11y/hr-zoom200-5-form-error.png, /private/tmp/claude-501/s/491756322270/scratchpad/a11y/hr-zoom200-6-form-bottom.png. Manager: same names starting `mgr-`. Numbers: /private/tmp/claude-501/s/491756322270/scratchpad/a11y/zoom-hr.json and /private/tmp/claude-501/s/491756322270/scratchpad/a11y/zoom-mgr.json.
+- **Not checked:** the green success sheet at 200% (it needs a real Mark left; I did that only at normal size); 400% zoom; a real phone.
+
+### Keyboard walk. Ran it. Passed. (Tab, Shift+Tab, Enter, Space, Escape only, real key events)
+| Step | HR (portal Home) | Manager (portal Home) |
+|---|---|---|
+| Tab from page top reaches the tile | "How counted", 13 presses | 11 presses |
+| Every stop on the tile shows a focus ring | yes, 0 stops without one | yes, 0 |
+| Order is name then its button, top to bottom | yes | yes |
+| Shift+Tab goes back along the same path | yes (14) | yes (14) |
+| Enter on "See all" opens the sheet; focus lands in it | on "Close", inside the sheet | same |
+| 40 Tabs inside the sheet | left the sheet 0 times | 0 |
+| Enter on a row button opens the form; focus on the first field | date box | date box |
+| In the HR sheet: date, tick (Space ticks it), Cancel, Mark left, then wraps back to date | yes, never left the sheet | n/a (form is slice 089's) |
+| Enter on Cancel closes it and focus returns to the button that opened it | yes, same button | Escape did the same, yes |
+| Escape on the form closes only the form; focus returns to the opener | yes | yes |
+| Escape on See all closes it; focus returns to "See all" | yes | yes |
+| From a tile row button: fill, tick, Enter on Mark left | "UiFarah Test is marked as left", focus on "Done" | n/a |
+| Enter on Done | form gone, focus on the card heading "Absent without leave" | n/a |
+| A refusal is shown and focus stays on the button | "UiLata has a leave or attendance request waiting for a day after 8 Dec. Answer it first, then try again. Nothing was changed." | n/a |
+Notes: in a date box Tab first walks the day, month and year parts, so it takes 2 presses to reach the tick (the calendar icon is not a stop in this Chrome). That is the browser's way, not a trap. Logs: /private/tmp/claude-501/s/491756322270/scratchpad/a11y/keys-hr.txt, /private/tmp/claude-501/s/491756322270/scratchpad/a11y/keys-hr-success.txt, /private/tmp/claude-501/s/491756322270/scratchpad/a11y/keys-mgr.txt. Screenshots: /private/tmp/claude-501/s/491756322270/scratchpad/a11y/hr-key-*.png and /private/tmp/claude-501/s/491756322270/scratchpad/a11y/mgr-key-*.png.
+- **Not checked:** a screen reader (a person must do it), Safari and Firefox, a phone keyboard.

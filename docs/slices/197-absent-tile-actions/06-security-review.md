@@ -116,7 +116,7 @@ Note: the reverse is also true at `employee.py:306`: saving the person back to A
 | Desk can set Left with no tick and no note (Q3) | Surbhi | Yes, Surbhi, 22 Dec 2026 |
 | One HR person can mark left alone | Surbhi | Yes, 21 Dec 2026 |
 | Wrong person marked: login, phone and pay stop until HR fixes it in Desk | Surbhi | Yes, 21 Dec 2026 |
-| SEC-6 (c), SEC-7 and the session part of SEC-8 have no lasting repo test. **Temporary debt**: removed by one real-request test on a person with a live session | Test automation engineer | Not yet. Suggest: before main |
+| SEC-6 (c), SEC-7 and the session part of SEC-8 had no lasting repo test. **Now covered** (23 Dec 2026) by `test_absent_197_real_request.py`: `test_sec6c_sec7_sec8_real_request_with_live_session`, `test_sec6c_a_later_hook_fails_after_the_sign_out_note_and_left_both_stay`, `test_sec7_two_hr_people_at_once_one_left_one_note`. Break-tested (note moved after the save, hooks bypassed, lock removed); see `04-test-report.md` round 4 | Test automation engineer | **Closed**, pending review |
 | W1, Frappe's crash record holds names (app-wide) | Surbhi | Not yet. Suggest a separate ticket |
 
 **Labels on what is left behind:** M1, M2 are **acceptable simplifications** (rare, wording only, the record is still correct and visible). The missing lasting tests are **temporary debt**. Nothing here is dangerous debt.

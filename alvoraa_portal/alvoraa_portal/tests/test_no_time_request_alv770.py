@@ -266,13 +266,14 @@ class NoPunchDay(base.PunchFixCase):
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "alvoraa_review_status"), "Waiting")
 		self.assertEqual(frappe.db.count(REQUEST, {"employee": self.emp, "alvoraa_replaces": name}), 0)
 
-	def test_a_half_day_request_is_not_refused(self):
-		"""Control: only a whole-day no-time request is held to the rule."""
+	def test_round5_a_half_day_no_time_request_on_a_no_scan_day_is_refused_like_a_whole_day(self):
+		"""Round 5: a half day with no time on a no-scan day would end as a Half Day with no hours. Held to the same rule."""
 		self.absent_day()
 		doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
 		                      "reason": "Other", "explanation": "Half day", "half_day": 1, "half_day_date": self.day,
 		                      "alvoraa_review_status": "Waiting"})
-		self.assertFalse(punch_fix._no_time_on_no_punch_day(doc))
+		self.assertTrue(punch_fix._no_time_on_no_punch_day(doc))
+		self.refused(lambda: doc.insert(ignore_permissions=True), "no punches")
 
 	def test_the_raiser_still_cannot_approve_their_own_request(self):
 		self.absent_day()
@@ -400,3 +401,138 @@ class NoPunchDay(base.PunchFixCase):
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(win, {"from": lo.hour * 60 + lo.minute, "to": hi.hour * 60 + hi.minute})
+
+
+class RoundFive(base.PunchFixCase):
+	"""ALV-770 round 5: night-shift early arrival and a shift ending at 00:00; a range over a day off; a day not marked yet."""
+
+	def night_employee(self, start, end, tag):
+		name = "ALV770 R5 %s %s" % (tag, frappe.generate_hash(length=5))
+		frappe.get_doc({"doctype": "Shift Type", "name": name, "start_time": start, "end_time": end,
+		                "working_hours_threshold_for_absent": 4, "working_hours_threshold_for_half_day": 6,
+		                "enable_auto_attendance": 1, "begin_check_in_before_shift_start_time": 120,
+		                "allow_check_out_after_shift_end_time": 120,
+		                "working_hours_calculation_based_on": "Every Valid Check-in and Check-out"}).insert(ignore_permissions=True)
+		login = self.h._login("r5" + tag, ())
+		emp = self.h._employee("R5" + tag, login)
+		doc = frappe.get_doc("Employee", emp)
+		doc.default_shift = name
+		doc.save(ignore_permissions=True)
+		att = frappe.get_doc({"doctype": "Attendance", "employee": emp, "company": self.h.company,
+		                      "attendance_date": self.day, "status": "Absent", "shift": name})
+		att.insert(ignore_permissions=True)
+		att.submit()
+		return emp, login, att.name
+
+	def send_as(self, login, times):
+		frappe.set_user(login)
+		try:
+			return punch_fix.send(self.day, json.dumps(times), None, "forgot to scan both")
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_round5_a_night_shift_early_arrival_stays_on_the_day_and_the_day_ends_present(self):
+		"""22:00-06:00, window 20:00 to 08:00. 21:45 is the same evening; 05:55 is the next morning."""
+		from frappe.utils import add_days
+		emp, login, att = self.night_employee("22:00:00", "06:00:00", "early")
+		out = self.send_as(login, ["21:45", "05:55"])
+		self.decide(out["name"])
+		rows = sorted((str(c.time), c.log_type) for c in self.added(out["name"]))
+		self.assertEqual(rows, [("%s 21:45:00" % self.day, "IN"), ("%s 05:55:00" % add_days(self.day, 1), "OUT")])
+		self.assertEqual(frappe.db.get_value("Attendance", att, "status"), "Present")
+
+	def test_round5_a_shift_ending_exactly_at_midnight_moves_a_time_after_midnight_to_the_next_day(self):
+		"""16:00-00:00: the end time is zero, which reads as false. 00:30 is the next day."""
+		from frappe.utils import add_days
+		emp, login, att = self.night_employee("16:00:00", "00:00:00", "mid")
+		out = self.send_as(login, ["16:05", "00:30"])
+		self.decide(out["name"])
+		rows = sorted((str(c.time), c.log_type) for c in self.added(out["name"]))
+		self.assertEqual(rows, [("%s 16:05:00" % self.day, "IN"), ("%s 00:30:00" % add_days(self.day, 1), "OUT")])
+		self.assertEqual(frappe.db.get_value("Attendance", att, "status"), "Present")
+
+	def test_round5_the_day_sheet_window_for_a_night_shift_runs_past_midnight(self):
+		emp, login, att = self.night_employee("22:00:00", "06:00:00", "win")
+		frappe.set_user(login)
+		try:
+			win = punch_fix.day_sheet(self.day)["window"]
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(win, {"from": 20 * 60, "to": 24 * 60 + 8 * 60})
+
+	def worked(self, *days):
+		first = self.day
+		try:
+			for d in days:
+				self.day = self.h.day = d
+				self.day_of([("09:00", "IN"), ("17:30", "OUT")], status="Present")
+		finally:
+			self.day = self.h.day = first
+
+	def holiday_between(self, d2):
+		from alvoraa_portal.tests.test_attendance_correction import _holiday_list
+		name = _holiday_list(self.h.company)
+		hl = frappe.get_doc("Holiday List", name)
+		hl.append("holidays", {"holiday_date": d2, "description": "Weekly off", "weekly_off": 1})
+		hl.save(ignore_permissions=True)
+		self.addCleanup(lambda: frappe.db.delete("Holiday", {"parent": name, "holiday_date": d2}))
+		frappe.clear_cache()
+
+	def test_round5_a_range_over_a_day_off_is_not_refused_but_one_over_a_working_gap_is(self):
+		from frappe.utils import add_days
+		d1, d2, d3 = add_days(self.day, -6), add_days(self.day, -5), add_days(self.day, -4)
+		self.worked(d1, d3)
+		def ask(first, last):
+			frappe.set_user(self.emp_user)
+			try:
+				return frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": first, "to_date": last,
+				                       "reason": "Other", "explanation": "x", "alvoraa_review_status": "Waiting"})
+			finally:
+				frappe.set_user("Administrator")
+		self.assertTrue(punch_fix._no_time_on_no_punch_day(ask(d1, d3)), "control: no day off, no row on d2")
+		self.holiday_between(d2)
+		doc = ask(d1, d3)
+		self.assertFalse(punch_fix._no_time_on_no_punch_day(doc), "d2 is the weekly off")
+		doc.include_holidays = 1
+		self.assertTrue(punch_fix._no_time_on_no_punch_day(doc), "include holidays is ticked, so the day is marked and checked")
+
+	def test_round5_approving_a_range_over_a_day_off_never_marks_the_day_off(self):
+		from frappe.utils import add_days
+		d1, d2, d3 = add_days(self.day, -6), add_days(self.day, -5), add_days(self.day, -4)
+		self.worked(d1, d3)
+		self.holiday_between(d2)
+		name = self.old_request_range(d1, d3)
+		self.decide(name, by=self.h.hr2)
+		self.assertFalse(frappe.db.exists("Attendance", {"employee": self.emp, "attendance_date": d2, "docstatus": 1}))
+
+	def old_request_range(self, first, last):
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": first, "to_date": last,
+			                      "reason": "Other", "explanation": "range", "alvoraa_review_status": "Waiting"})
+			real = punch_fix.refuse_no_time_on_no_punch_day
+			with mock.patch.object(punch_fix, "refuse_no_time_on_no_punch_day",
+			                       lambda d, at: None if at == "filing" else real(d, at)):
+				doc.insert(ignore_permissions=True)
+			return doc.name
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_round5_a_day_not_marked_yet_says_so_and_does_not_say_ask_hr(self):
+		from frappe.utils import add_days
+		day = add_days(frappe.utils.nowdate(), -1)
+		frappe.db.delete("Attendance", {"employee": self.emp, "attendance_date": day})
+		frappe.set_user(self.emp_user)
+		try:
+			text = self.refused(lambda: ac.raise_correction(day, day, "Other", "Mispunch"),
+			                    "This day has not been marked yet. You can fix it once it has.")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertNotIn("Ask HR", text)
+
+	def test_round5_the_approval_sentence_does_not_point_at_a_button_for_a_range_or_an_unmarked_day(self):
+		from frappe.utils import add_days
+		self.day_of([], status="Absent", in_time=False)
+		name = self.old_request_range(self.day, add_days(self.day, 1))
+		text = self.refused(lambda: self.decide(name, by=self.h.hr2), "has not been marked")
+		self.assertNotIn("press Add missing time", text)

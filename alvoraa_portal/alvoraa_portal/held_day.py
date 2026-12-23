@@ -466,9 +466,14 @@ def extra_when(shift, date, when, first_time=None):
 	whose out time is earlier than the first punch. One rule, for the preview and the insert."""
 	if not isinstance(when, datetime):
 		when = datetime.combine(getdate(date), when)
-	if shift.get("start_time") and shift.get("end_time") and shift.start_time > shift.end_time:
-		# With no punch yet (a day with none), a time earlier than the shift's start is after midnight (ALV-770). Only a time still on the day: the approval reads it a second time, already moved.
-		if (when < get_datetime(first_time)) if first_time else (when.date() == getdate(date) and when.time() < _as_time(shift.start_time)):
+	# `is not None`: a shift ending exactly at 00:00 has an end time of zero, which reads as false.
+	if shift.get("start_time") is not None and shift.get("end_time") is not None and shift.start_time > shift.end_time:
+		# With no punch yet (a day with none), a time before the START OF THE PUNCH WINDOW is after midnight (ALV-770),
+		# so an early arrival (21:45 for a 22:00 shift) stays on the day. Only a time still on the day: the approval
+		# reads it a second time, already moved.
+		early = timedelta(minutes=cint(shift.get("begin_check_in_before_shift_start_time")))
+		window_start = datetime.combine(getdate(date), _as_time(shift.start_time)) - early
+		if (when < get_datetime(first_time)) if first_time else (when.date() == getdate(date) and when < window_start):
 			when += timedelta(days=1)
 	return when
 

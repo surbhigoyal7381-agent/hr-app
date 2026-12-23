@@ -6942,7 +6942,7 @@ function pfxPicked(d, st) {
   for (var i = 0; i < pfxNeeds(d); i++) {
     var t = ptChosen(i ? "2" : "", st);
     /* ALV-770: on a day with no scan, an overnight shift's time earlier than the shift start is after midnight too. */
-    if (t !== null && night && (scans.length ? t < pfM(scans[0]) : t < pfMin(d.shift.start))) t += 1440;
+    if (t !== null && night && (scans.length ? t < pfM(scans[0]) : t < (d.window ? d.window.from : pfMin(d.shift.start)))) t += 1440;
     out.push(t);
   }
   return out;
@@ -7001,7 +7001,7 @@ function pfxVerdict(d, st, who) {
   if (ts.length === 2 && d.window && !who) {
     for (i = 0; i < ts.length; i++) {
       if (ts[i] < d.window.from || ts[i] > d.window.to) {
-        return {text: ptFmt(ts[i]) + " is outside the shift\u2019s punch window, which runs " + ptFmt(d.window.from) + " to " + ptFmt(d.window.to)
+        return {text: ptFmt(ts[i]) + " is outside the shift\u2019s punch window, which runs " + ptFmt(d.window.from) + " to " + ptFmt(d.window.to % 1440)
           + ". Enter the time you really came in or left.", bad: true, ok: false};
       }
     }

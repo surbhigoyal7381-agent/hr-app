@@ -120,6 +120,15 @@ const sheet = extra => Object.assign({ status: "Absent", held: false, hours: 0, 
   check(c && c.body.name === "REQ-HR-1" && c.body.ok === 0 && c.body.time === "09:30" && c.body.time2 === "17:45" && c.body.reason === "I came later"
         && Object.keys(c.body).sort().join() === "name,ok,reason,time,time2", "both corrected times are sent (body: " + JSON.stringify(c && c.body) + ")");
 
+  // round 5: a night shift 22:00 to 06:00 (window 20:00 to 08:00 the next day): 21:45 is the same evening, not after midnight
+  host("pfx-2026-12-18");
+  SHEETS["2026-12-18"] = sheet({ date: "2026-12-18", shift: { start: "22:00", end: "06:00", expected: 8 }, window: { from: 1200, to: 1920 } });
+  await window.acPfLoad("2026-12-18");
+  window.acPfStep("fix"); window.acPfWhy("Forgot to scan");
+  window.acPfPick("h", "21"); window.acPfPick("m", "45"); window.acPfPick("h2", "5"); window.acPfPick("m2", "55");
+  says = flat(doc.getElementById("pfx-says"));
+  check(!/outside the shift/.test(says) && !doc.getElementById("pfx-send").disabled, "a night shift's early arrival 21:45 is inside the window and Send is on (said: " + says + ")");
+
   console.log("### no-punch day DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

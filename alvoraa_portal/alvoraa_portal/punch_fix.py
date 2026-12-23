@@ -859,14 +859,15 @@ def send(date, time=None, set_aside=None, note=None, file_id=None):
 
 def _window_minutes(row):
 	"""The punch window as minutes from midnight on the day, for the portal to say a refusal before the send;
-	None for a shift that crosses midnight (the server judges that one) or no shift."""
+	None for no shift."""
 	if not row.shift:
 		return None
 	start, end = shift_window(row.shift, row.attendance_date)
-	if end.date() != start.date():
-		return None
 	lo, hi = punch_window(row.shift, row.attendance_date)
 	day = datetime.combine(getdate(row.attendance_date), datetime.min.time())
+	if end.date() != start.date():
+		# A night shift: "to" is past midnight (over 1440), as the screen counts a time after midnight.
+		return {"from": max(0, int((lo - day).total_seconds() // 60)), "to": int((hi - day).total_seconds() // 60)}
 	return {"from": max(0, int((lo - day).total_seconds() // 60)), "to": min(1439, int((hi - day).total_seconds() // 60))}
 
 
@@ -1160,12 +1161,19 @@ AWAY_REASONS = ("Work From Home", "On Duty", "Field Work", "Training")
 
 
 def _no_time_on_no_punch_day(doc):
-	"""True for a whole-day request with no time and no set-aside, with a reason that is not work away, when
-	any day it covers has no counted punch and is marked Absent or not marked at all."""
-	if is_punch_fix(doc) or cint(doc.get("half_day")) or doc.reason in AWAY_REASONS:
+	"""True for a request with no time and no set-aside, with a reason that is not work away, when any day it
+	covers has no counted punch and is marked Absent or not marked at all. A half day is held to it too: it
+	would otherwise end as a Half Day with no hours.
+
+	It asks two things per day (the day's row and its punches), in a loop. It is bounded: it stops at the first
+	offending day, a future day has no row, and the filing window limits how far back a request can start."""
+	if is_punch_fix(doc) or doc.reason in AWAY_REASONS:
 		return False
 	for n in range(date_diff(doc.to_date, doc.from_date) + 1):
 		day = add_days(getdate(doc.from_date), n)
+		# A day off is never marked by the approval (`should_mark_attendance`), so it cannot become a 0-hour day.
+		if not doc.include_holidays and doc._is_day_off(day):
+			continue
 		row = day_row(doc.employee, day)
 		if (not row or row.status == "Absent") and not counted(doc.employee, day):
 			return True
@@ -1185,9 +1193,14 @@ def refuse_no_time_on_no_punch_day(doc, at):
 	if not _no_time_on_no_punch_day(doc):
 		return
 	if at == "approval":
-		frappe.throw(_("This request has no times and the day has no punches, so approving it would leave the day "
-		               "held with no hours. Decline it and ask the employee to open the day, press Add missing time "
-		               "and enter when they came in and left. Then approve that request."))
+		if str(doc.from_date) == str(doc.to_date) and day_row(doc.employee, doc.from_date):
+			frappe.throw(_("This request has no times and the day has no punches, so approving it would leave the day "
+			               "held with no hours. Decline it and ask the employee to open the day, press Add missing time "
+			               "and enter when they came in and left. Then approve that request."))
+		frappe.throw(_("This request has no times and a day in it has no punches or has not been marked, so approving "
+		               "it would leave that day held with no hours. Decline it and ask the employee to send the times "
+		               "for each such day, one day at a time, once the day has been marked. For work away from the "
+		               "office, choose On Duty, Work From Home, Field Work or Training."))
 	if str(doc.from_date) != str(doc.to_date):
 		frappe.throw(_("This request has no times and a day in it has no punches, so it would leave that day held "
 		               "with no hours. Send each such day on its own with the times, or choose On Duty, Work From "
@@ -1196,7 +1209,10 @@ def refuse_no_time_on_no_punch_day(doc, at):
 		frappe.throw(_("This day has no punches, so a request with no time would leave it held with no hours. Add "
 		               "the times the person came in and left, or choose On Duty, Work From Home, Field Work or "
 		               "Training for work away from the office."))
-	if day_state(doc.employee, doc.from_date):
+	code = day_state(doc.employee, doc.from_date)
+	if code == "unmarked":
+		frappe.throw(blocked_sentence(code, doc.employee, doc.from_date))
+	if code:
 		# The day sheet is locked (HR marked it by hand, say), so there is no Add missing time button to point at.
 		frappe.throw(_("This day has no punches and cannot be fixed from the day sheet, so HR needs to look at it. "
 		               "Ask HR. For work away from the office, choose On Duty, Work From Home, Field Work or "

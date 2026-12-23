@@ -94,21 +94,27 @@ class Round4(base.PunchFixCase):
 
 	def test_R3_a_day_with_no_attendance_row_is_refused_for_the_employees_own_no_time_request(self):
 		self.assertFalse(frappe.db.exists(ATT, {"employee": self.emp, "attendance_date": self.day}))
-		self.refused(lambda: self.ask(self.day, self.day), "cannot be fixed from the day sheet", "Ask HR")
+		# Round 5 (engineer): the day is not marked yet; the old "Ask HR" words were misleading.
+		self.refused(lambda: self.ask(self.day, self.day), "This day has not been marked yet. You can fix it once it has.")
 
 	# ── item 4: false-refusal hunt (each prints the exact sentence) ──────────
 	def test_R4_a_range_over_a_weekly_off_with_no_row_between_two_worked_days(self):
-		"""Worked Fri and Sun with scans, Saturday off with no Attendance row. Reason Marked Absent by Mistake, no time."""
+		"""Worked Fri and Sun with scans, Saturday off with no Attendance row. Reason Marked Absent by Mistake, no time.
+		Round 5 (engineer): Saturday is now really on the employee's holiday list, and the request is FILED, not refused.
+		This pinned the false refusal before; it now pins the right behaviour. Without the holiday it is still refused."""
 		d1, d2, d3 = self.day, add_days(self.day, 1), add_days(self.day, 2)
 		self.mark(d1, "Present", with_scans=True)
 		self.mark(d3, "Present", with_scans=True)
-		try:
-			out = self.ask(d1, d3)
-			print("R4 weekly off with no row in the range: FILED", out["name"])
-			self.fail("FILED")
-		except frappe.ValidationError as e:
-			print("R4 weekly off with no row in the range: REFUSED:", str(e))
-			self.assertIn(RANGE_WORDS, str(e))
+		self.refused(lambda: self.ask(d1, d3), RANGE_WORDS)
+		from alvoraa_portal.tests.test_attendance_correction import _holiday_list
+		name = _holiday_list(self.h.company)
+		hl = frappe.get_doc("Holiday List", name)
+		hl.append("holidays", {"holiday_date": d2, "description": "Weekly off", "weekly_off": 1})
+		hl.save(ignore_permissions=True)
+		self.addCleanup(lambda: frappe.db.delete("Holiday", {"parent": name, "holiday_date": d2}))
+		frappe.clear_cache()
+		out = self.ask(d1, d3)
+		self.assertTrue(out["name"])
 
 	def test_R5_a_future_day_with_no_row(self):
 		future = add_days(frappe.utils.nowdate(), 3)
@@ -121,11 +127,8 @@ class Round4(base.PunchFixCase):
 	def test_R6_a_recent_day_not_yet_marked_and_today_before_the_hourly_job(self):
 		yesterday = add_days(frappe.utils.nowdate(), -1)
 		self.assertFalse(frappe.db.exists(ATT, {"employee": self.emp, "attendance_date": yesterday}))
-		try:
-			self.ask(yesterday, yesterday)
-			print("R6 yesterday, no row yet: FILED")
-		except frappe.ValidationError as e:
-			print("R6 yesterday, no row yet: REFUSED:", str(e))
+		# Round 5 (engineer): the day is not marked yet, so the person is told that, not "Ask HR".
+		self.refused(lambda: self.ask(yesterday, yesterday), "This day has not been marked yet. You can fix it once it has.")
 		# today: the fixture's today is a listed holiday, so the stock holiday check speaks first; ask the rule itself
 		doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": frappe.utils.nowdate(),
 		                      "to_date": frappe.utils.nowdate(), "reason": "Other"})

@@ -527,7 +527,7 @@ class QaRealPost(FrappeTestCase):
 			self.assertNotIn(k, kwargs)
 
 
-class QaTheRequest(Base):
+class QaTheRequest(CheckBase):
 
 	def test_the_signature_verifies_with_cryptography_directly(self):
 		"""Independent of the build's own helper: parse the header, rebuild the point, verify ES256."""
@@ -591,6 +591,19 @@ class QaTheRequest(Base):
 			total = {"attempts": 0, "sent": 0, "gone": 0, "rejected": 0, "failed": 0, "halt": ""}
 			web_push._deliver([frappe._dict(name="a", endpoint=address("a"))], 60, total)
 			self.assertEqual((waits, total["failed"], len(self.fake.calls)), ([2], 1, 2), "one retry, then failed")
+
+	@unittest.expectedFailure
+	def test_a_row_on_a_host_no_longer_on_the_list_must_not_stop_everyone_after_it(self):
+		"""DEFECT D-13 (P2, AC-40 / reliability): `send` answers NOT_SENT for an off-list host, and `_deliver` reads
+		NOT_SENT as "stop-all" and halts the whole run. A host dropped from `web_push_hosts` after people subscribed
+		(or one bad row) then silences every person sorted after it, on every run, until the row is removed."""
+		people = ("Rahul", "Ravi")                              # run order is by login: rahul, then ravi
+		self.baseline(*people)
+		frappe.db.set_value(SUB, {"user": user("Rahul")}, "endpoint", "https://gone.example.org/x", update_modified=False)
+		for first in people:
+			self.notice(first, day_at(10, 1), doctype=notices.ANNOUNCEMENT, name="H-" + first)
+		self.run_at(10, 5)
+		self.assertEqual([u for u, _h in self.fake.calls], [address("Ravi-1")], "Ravi is still pushed")
 
 	def test_a_row_written_straight_into_the_table_on_a_bad_host_is_gone_not_called(self):
 		"""AC-40 as the spec words it: no call AND the row is gone. The build only refuses the call."""

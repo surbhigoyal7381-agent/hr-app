@@ -225,11 +225,9 @@ class QaQuietHours(CheckBase):
 		self.run_at(12, 12)
 		self.assertEqual(len(self.fake.calls), 1)
 
-	@unittest.expectedFailure
 	def test_ac56_a_rise_in_work_at_night_is_not_pushed_in_the_morning(self):
-		"""DEFECT D-1 (P1, AC-56, AC-151, AC-158): work that arrives at 21:05 is pushed at 07:05. The stored
-		figure is from the last daytime check; nothing resets it across the night, so the first morning check
-		sees a rise and pushes. Fix: at the first daytime check after a night, take a new starting figure."""
+		"""D-1 (fixed, AC-56, AC-151, AC-158): work that arrives at 21:05 is not pushed at 07:05. The first daytime
+		check after a gap takes a new starting figure and pushes nothing for work."""
 		self.counts = {"leave_approvals": 1, "shift_requests": 0}
 		self.baseline("Ravi")                              # 10:00, figure stored: 1
 		self.run_at(20, 55)
@@ -592,9 +590,8 @@ class QaTheRequest(CheckBase):
 			web_push._deliver([frappe._dict(name="a", endpoint=address("a"))], 60, total)
 			self.assertEqual((waits, total["failed"], len(self.fake.calls)), ([2], 1, 2), "one retry, then failed")
 
-	@unittest.expectedFailure
 	def test_a_row_on_a_host_no_longer_on_the_list_must_not_stop_everyone_after_it(self):
-		"""DEFECT D-13 (P2, AC-40 / reliability): `send` answers NOT_SENT for an off-list host, and `_deliver` reads
+		"""D-13 (fixed, AC-40 / reliability): `send` answered NOT_SENT for an off-list host, and `_deliver` reads
 		NOT_SENT as "stop-all" and halts the whole run. A host dropped from `web_push_hosts` after people subscribed
 		(or one bad row) then silences every person sorted after it, on every run, until the row is removed."""
 		people = ("Rahul", "Ravi")                              # run order is by login: rahul, then ravi
@@ -623,8 +620,8 @@ class QaNothingPersonalInTheLogs(CheckBase):
 	MARK = "MARKERADDRESS9Z"
 
 	def _forced_failure_text(self, where):
-		"""Run the real check, force an unexpected error at `where`, and return the text Frappe would write to the
-		Error Log for a failed background job (`frappe.log_error` with its default message)."""
+		"""Run the real check, force an unexpected error at `where`, and return everything Frappe stored for it
+		in the Error Log (title and body) plus every line the check logged. The check must not raise."""
 		first = "Rahul"
 		self.baseline(first)
 		frappe.db.set_value(SUB, {"user": user(first)}, "endpoint", "https://%s/send/%s" % (HOST, self.MARK),
@@ -635,14 +632,14 @@ class QaNothingPersonalInTheLogs(CheckBase):
 			raise RuntimeError("forced")
 
 		target = {"post": (web_push, "_post"), "save": (web_push, "_save")}[where]
-		try:
-			with patch.object(*target, boom):
-				self.run_at(10, 5)
-		except RuntimeError:
-			return frappe.get_traceback(with_context=True)
-		self.fail("the forced error did not come out of the check")
+		since = frappe.utils.now()
+		with patch.object(*target, boom):
+			result = self.run_at(10, 5)                       # must come back, not raise
+		self.assertEqual(result["halt"], "error")
+		rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, fields=["method", "error"])
+		self.assertTrue(rows, "the failure is still recorded, with its kind")
+		return " ".join(["%s %s" % (r.method, r.error) for r in rows] + [str(c) for c in self.logger.mock_calls])
 
-	@unittest.expectedFailure
 	def test_ac50_an_error_inside_the_send_leaves_no_address_login_or_text_in_the_error_log(self):
 		"""DEFECT D-2 (P1, privacy, SEC-14 / AC-50). Only `requests` errors are caught in `send`. Any other error
 		(a lock timeout, a bad value, a library fault) leaves the job, and Frappe then writes the traceback WITH
@@ -652,7 +649,6 @@ class QaNothingPersonalInTheLogs(CheckBase):
 		for needle in (self.MARK, user("Rahul"), "vapid", "Salary 50000 for Anita Verma"):
 			self.assertNotIn(needle, text, "the Error Log text must not hold %r" % needle)
 
-	@unittest.expectedFailure
 	def test_ac50_an_error_while_saving_state_leaves_no_login_in_the_error_log(self):
 		text = self._forced_failure_text("save")
 		for needle in (self.MARK, user("Rahul"), "Salary 50000 for Anita Verma"):

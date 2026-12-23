@@ -442,6 +442,9 @@ MAX_TTL = 2 * 60 * 60
 RETRY_WAIT = 2                   # seconds before the one retry of a timeout or a 5xx
 BREAKER = 10                     # this many attempts with no success ends the run
 LAST_GOOD_EVERY = 30             # minutes between two writes of a company's "last good send"
+GAP_MINUTES = 15                 # no check for this long (a night, a stop, a flushed cache): start the work figures again
+ERROR_STOP = 20                  # Error Log rows made since the run began; above this the run stops counting work
+LAST_CHECK = "alvoraa_web_push_last_check"
 
 
 def daytime(moment):
@@ -469,18 +472,35 @@ def enqueue_check():
 
 
 def run_check():
-	"""One check, as a background job. Counts only in the log: no address, login, text, kind or per-kind count."""
+	"""One check, as a background job. Counts only in the log: no address, login, text, kind or per-kind count.
+
+	An unexpected error never leaves this function. Frappe would otherwise write the traceback WITH its local
+	variables (push address, login, signed header, notice subjects) to the Error Log (SEC-14, AC-50)."""
 	started = time.monotonic()
 	total = {"people": 0, "pushed": 0, "sent": 0, "gone": 0, "failed": 0, "rejected": 0, "skipped_key": 0,
-			"attempts": 0, "halt": ""}
+			"attempts": 0, "halt": "", "error_rows_from": frappe.utils.now()}
 	try:
 		_run(started, total)
+	except Exception as e:
+		total["halt"] = "error"
+		_withhold("web_push: a check failed", e)
+		try:
+			frappe.db.commit()    # what was finished stays finished, so the next check does not push it again
+		except Exception:
+			pass
 	finally:
 		if total["people"] or total["halt"]:
 			_log().info("web_push check people=%(people)d pushed=%(pushed)d sent=%(sent)d gone=%(gone)d "
 						"failed=%(failed)d rejected=%(rejected)d skipped_key=%(skipped_key)d halt=%(halt)s "
 						"seconds=%(seconds).1f" % dict(total, seconds=time.monotonic() - started))
 	return total
+
+
+def _withhold(title, error):
+	"""One Error Log row that names the kind of error and nothing else. The default row holds the traceback with
+	every local variable, and in this file those are push addresses and logins."""
+	frappe.log_error(title=title, message="%s. Details withheld: they would hold personal data. "
+	                 "Find the cause with the error name and the time." % type(error).__name__)
 
 
 def _halted(started, total):
@@ -498,6 +518,13 @@ def _run(started, total):
 	companies = switched_on_companies()
 	if not companies or _halted(started, total):
 		return
+	# A check after a gap (a night, a stop, a flushed cache) starts the work figures again and pushes nothing for
+	# them: work that came in while nobody was looking is not news at 07:05 (AC-56, AC-151, AC-158). Rows are
+	# kept out by their own time, so they need nothing here.
+	now = now_datetime()
+	last = frappe.cache.get_value(LAST_CHECK)
+	total["rebase"] = not last or not 0 <= (now - get_datetime(last)).total_seconds() <= GAP_MINUTES * 60
+	frappe.cache.set_value(LAST_CHECK, str(now))
 	people = sorted(frappe.get_all(SUB, pluck="user", distinct=True))
 	for i in range(0, len(people), CHUNK):
 		if _halted(started, total):
@@ -506,6 +533,10 @@ def _run(started, total):
 		frappe.db.commit()    # state is saved per chunk, never while switched to a person: a kill repeats at most one chunk
 		if total["halt"]:
 			return
+		# OPS-69: a broken part writes an Error Log row for each person. Past a few rows, stop counting for this run.
+		if not total.get("no_counts") and frappe.db.count("Error Log", {"creation": [">=", total["error_rows_from"]]}) > ERROR_STOP:
+			total["no_counts"] = True
+			_log().warning("web_push stopped counting waiting work for this run: more than %d error rows", ERROR_STOP)
 
 
 def _chunk(chunk, companies, started, total):
@@ -535,7 +566,8 @@ def _chunk(chunk, companies, started, total):
 		if not rows:
 			continue
 		total["people"] += 1
-		decision = _decide(person, kind_of[person] != "Website User", rows, recent.get(person, []), now)
+		decision = _decide(person, kind_of[person] != "Website User", rows, recent.get(person, []), now,
+							total)
 		if decision["push"]:
 			if since_look >= BATCH:
 				since_look = 0
@@ -549,27 +581,31 @@ def _chunk(chunk, companies, started, total):
 			if total["halt"]:
 				break
 		_save(person, rows, decision)
+		if decision["push"]:
+			frappe.db.commit()    # a push just left: its state is saved now, so a kill repeats at most this one person
 	_note_last_good(reached, now)
 
 
-def _decide(person, office, rows, recent, now):
+def _decide(person, office, rows, recent, now, total):
 	"""What this check learned about one person: whether to push, and the state to store afterwards."""
 	stored_last = next((r.last_pushed for r in rows if r.last_pushed), None)
 	stored_counts = next((r.work_counts for r in rows if r.work_counts), None)
 	out = {"push": False, "last": stored_last, "counts": stored_counts}
+	counting = not total.get("no_counts")
 	if stored_last is None:
 		# A new subscriber (or an empty state after a restore): start from now and push nothing old (AC-109).
 		out["last"] = now
-		out["counts"] = _counts_text(person)
+		out["counts"] = _counts_text(person) if counting else None
 		return out
 	fresh = [r for r in recent if r.creation > stored_last and daytime(r.creation)]
 	if fresh:
 		out["last"] = max(r.creation for r in fresh)
 		out["push"] = bool(_pushable(person, office, fresh))
-	now_counts = _try_counts(person)
+	now_counts = _try_counts(person) if counting else None
 	if now_counts is not None:
 		before = _loads(stored_counts)
-		out["push"] = out["push"] or any(n > before[k] for k, n in now_counts.items() if k in before)
+		if not total.get("rebase"):
+			out["push"] = out["push"] or any(n > before[k] for k, n in now_counts.items() if k in before)
 		out["counts"] = json.dumps(now_counts, sort_keys=True)
 	return out
 
@@ -589,9 +625,9 @@ def _try_counts(person):
 	"""The person's work counts, or None when counting failed (one broken part must not stop the others)."""
 	try:
 		return count_as(person)
-	except Exception:
+	except Exception as e:
 		_log().warning("web_push could not count work for one person; see the Error Log for the part")
-		frappe.log_error(title="web_push: counting waiting work failed")
+		_withhold("web_push: counting waiting work failed", e)
 		return None
 
 
@@ -621,6 +657,15 @@ def _deliver(rows, ttl, total):
 	"""One push to each of the person's browsers. True when at least one was accepted."""
 	reached = False
 	for r in rows:
+		if not address_ok(r.endpoint):
+			# Not on the list (a host taken off it since): this one row goes, the others carry on (AC-40). An
+			# empty list is "not set up", not "every address is bad": nothing is deleted and the run stops.
+			if not _config().get(HOSTS):
+				total["halt"] = total["halt"] or "stopped"
+				return reached
+			total["gone"] += 1
+			_delete_rows({"name": r.name})
+			continue
 		status = _attempt(r.endpoint, ttl, total)
 		if status is NOT_SENT:
 			total["halt"] = total["halt"] or "stopped"

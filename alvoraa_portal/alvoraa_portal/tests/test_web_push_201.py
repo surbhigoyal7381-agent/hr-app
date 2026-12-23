@@ -1120,3 +1120,60 @@ class TestTheWorker(FrappeTestCase):
 		checkin = [v for k, v in vars(field_app_pwa).items() if k.endswith("SERVICE_WORKER") and k != "_PORTAL_SERVICE_WORKER"]
 		for text in checkin:
 			self.assertNotIn("showNotification", text)
+
+
+class TestFixRound1(CheckBase):
+	"""ALV-764 fix round 1: OPS-69 (stop on runaway error rows), D-10 (a kill repeats one person at most),
+	D-13 (an off-list row is dropped; an empty list is not a mass delete)."""
+
+	def test_ops69_a_broken_part_writes_a_few_error_rows_then_the_run_stops_counting(self):
+		people = ("Rahul", "Ravi", "Sunil")
+		self.baseline(*people)
+		with patch.object(web_push, "count_as", side_effect=RuntimeError("part broke")), \
+				patch.object(web_push, "ERROR_STOP", 1), patch.object(web_push, "CHUNK", 1):
+			since = frappe.utils.now()
+			self.run_at(10, 5)
+		rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, pluck="name")
+		self.assertEqual(len(rows), 2, "two rows, then the third person is not counted (without OPS-69: three)")
+		warned = [c for c in self.logger.warning.mock_calls if "stopped counting" in str(c)]
+		self.assertEqual(len(warned), 1)
+
+	def test_d10_a_kill_after_one_person_was_pushed_does_not_push_that_person_again(self):
+		people = ("Rahul", "Ravi", "Sunil")
+		self.baseline(*people)
+		for first in people:
+			self.notice(first, day_at(10, 1), name="K-" + first)
+		real = web_push._deliver
+		state = {"n": 0}
+
+		def die_on_second(rows, ttl, total):
+			state["n"] += 1
+			if state["n"] == 2:
+				raise SystemExit("killed")
+			return real(rows, ttl, total)
+
+		with patch.object(web_push, "_deliver", die_on_second):
+			with self.assertRaises(SystemExit):
+				self.run_at(10, 5)
+		frappe.db.rollback()
+		first_run = [u for u, _h in self.fake.calls]
+		self.fake.calls.clear()
+		self.run_at(10, 6)
+		self.assertEqual(len(first_run), 1)
+		self.assertEqual(set(first_run) & {u for u, _h in self.fake.calls}, set(), "the one already pushed is not repeated")
+
+	def test_d13_the_off_list_row_is_deleted_and_the_run_goes_on(self):
+		self.baseline("Rahul", "Ravi")
+		frappe.db.set_value(SUB, {"user": user("Rahul")}, "endpoint", "https://gone.example.org/x", update_modified=False)
+		for first in ("Rahul", "Ravi"):
+			self.notice(first, day_at(10, 1), name="H-" + first)
+		self.run_at(10, 5)
+		self.assertEqual(self.rows("Rahul"), [])
+		self.assertEqual(len(self.fake.calls), 1)
+
+	def test_d13_an_empty_host_list_deletes_nothing_and_stops_the_run(self):
+		self.baseline("Rahul")
+		self.notice("Rahul", day_at(10, 1))
+		with with_config(dict(self.cfg, **{web_push.HOSTS: []})):
+			result = self.run_at(10, 5)
+		self.assertEqual((result["halt"], len(self.rows("Rahul")), self.fake.calls), ("stopped", 1, []))

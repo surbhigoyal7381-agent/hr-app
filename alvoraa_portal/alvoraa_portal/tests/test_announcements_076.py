@@ -522,7 +522,7 @@ class TestLimits(Case):
 		names = {f["name"] for f in found}
 		self.assertFalse({"Leah N076", "Dora N076", "Nolo N076", "Yash N076", "Hrx N076"} & names)
 		self.assertEqual(set(reach), {"everyone", "targets", "email_active", "sent_today", "per_day",
-		                              "confirm_above", "max_chars"})
+		                              "confirm_above", "max_chars", "push_on"})
 		self.assertNotIn("@", json.dumps(reach))
 
 

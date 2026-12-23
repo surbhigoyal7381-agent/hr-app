@@ -166,7 +166,7 @@ class SafetyDoors(FrappeTestCase):
 		def go():
 			day = add_days(nowdate(), -3)
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": employee,
-			                      "from_date": day, "to_date": day, "reason": "Forgot to Punch In",
+			                      "from_date": day, "to_date": day, "reason": "On Duty",   # ALV-770: a no-time missed punch on a no-scan day is refused; this is about the raiser door
 			                      "explanation": "I was at the gate by nine, the reader did not beep"})
 			doc.insert(ignore_permissions=True)
 			return doc.name

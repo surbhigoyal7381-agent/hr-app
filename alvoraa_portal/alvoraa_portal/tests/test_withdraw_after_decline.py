@@ -89,7 +89,7 @@ class WithdrawAfterDeclineCase(FrappeTestCase):
 		return frappe.get_doc({
 			"doctype": REQUEST, "employee": self.staff,
 			"from_date": day, "to_date": day,
-			"reason": "Forgot to Punch In",
+			"reason": "On Duty",   # ALV-770: a no-time missed punch on a no-scan day is refused; this is about withdrawing
 			"explanation": "I was at the gate by 9, the reader did not beep",
 		}).insert(ignore_permissions=True).name
 
@@ -178,7 +178,7 @@ class WithdrawAfterDeclineCase(FrappeTestCase):
 		day = add_days(nowdate(), -3)
 		name = frappe.get_doc({
 			"doctype": REQUEST, "employee": other, "from_date": day, "to_date": day,
-			"reason": "Forgot to Punch In", "explanation": "not mine",
+			"reason": "On Duty", "explanation": "not mine",
 		}).insert(ignore_permissions=True).name
 		with self.assertRaises(frappe.PermissionError):
 			self._withdraw(name)

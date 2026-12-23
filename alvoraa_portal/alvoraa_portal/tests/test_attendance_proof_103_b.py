@@ -248,7 +248,7 @@ class Bulk(Part):
 		frappe.set_user(owner)
 		try:
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": employee, "from_date": day, "to_date": day,
-			                      "reason": "Marked Absent by Mistake", "explanation": "x", "alvoraa_review_status": "Waiting"})
+			                      "reason": "On Duty", "explanation": "x", "alvoraa_review_status": "Waiting"})   # ALV-770: needs no time; the proof rule does not read the reason
 			doc.insert()
 		finally:
 			frappe.set_user("Administrator")
@@ -393,7 +393,7 @@ class Timing(ProofCase):
 			day = self.ord_day()
 			frappe.set_user("Administrator")
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": day, "to_date": day,
-			                      "reason": "Marked Absent by Mistake", "explanation": "x", "alvoraa_review_status": "Waiting"})
+			                      "reason": "On Duty", "explanation": "x", "alvoraa_review_status": "Waiting"})   # ALV-770: needs no time; the proof rule does not read the reason
 			doc.insert(ignore_permissions=True)
 			ordinary.append(doc.name)
 

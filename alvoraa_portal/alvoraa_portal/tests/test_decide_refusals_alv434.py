@@ -25,7 +25,7 @@ class AnApprovalThatCannotHappenSaysWhy(CorrectionCase):
 		p, email = self.person(first + frappe.generate_hash(length=5))
 		self.day(p, self.d(3), 0.0, status="Absent")
 		frappe.set_user(email)
-		req = ac.raise_correction(self.d(3), reason="Marked Absent by Mistake",
+		req = ac.raise_correction(self.d(3), reason="On Duty",   # ALV-770: a no-time missed punch on a no-scan day is refused; this is about the workflow refusal
 		                          explanation="Forgot to punch.")
 		frappe.set_user("Administrator")
 		return p, req["name"]

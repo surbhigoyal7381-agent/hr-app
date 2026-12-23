@@ -123,7 +123,7 @@ class _Corrections(Wave4Base):
 			"employee": employee,
 			"from_date": day,
 			"to_date": day,
-			"reason": "Forgot to Punch In",
+			"reason": "On Duty",   # ALV-770: a no-time missed punch on a no-scan day is refused; this is about who decides
 			"explanation": "S045 fixture",
 		})
 		doc.flags.ignore_permissions = True

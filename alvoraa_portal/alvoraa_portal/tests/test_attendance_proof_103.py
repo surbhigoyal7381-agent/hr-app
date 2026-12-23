@@ -82,7 +82,7 @@ class ProofCase(base.PunchFixCase):
 		day = self.ord_day()
 		frappe.set_user(self.emp_user)
 		try:
-			return ac.raise_correction(day, reason="Marked Absent by Mistake", explanation="x", **kw)
+			return ac.raise_correction(day, reason="On Duty", explanation="x", **kw)   # ALV-770: a no-time missed punch on a no-scan day is refused; the proof rule does not read the reason
 		finally:
 			frappe.set_user("Administrator")
 

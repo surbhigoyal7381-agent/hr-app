@@ -171,3 +171,34 @@ Tests changed that the tester wrote: `test_no_time_request_alv770_qa4.py` R4 pin
 New tests (`test_no_time_request_alv770.py`, class RoundFive, and one JS check): early arrival 21:45 on a night shift ends Present with the punch on the evening; a 16:00 to 00:00 shift moves 00:30 to the next day; the night-shift window runs past midnight; the range over a day off is not refused and is refused with `include_holidays`; approving it never marks the day off; the unmarked day sentence; the approval sentence has no button for a range; the half day is refused. JS: 21:45 is inside the window for a night shift, Send is on.
 
 Break tests (committed first, broken, watched fail, restored): window start rule back to shift start and `is not None` back to truthiness (early-arrival and midnight tests fail); day-off skip removed (both range tests fail); "unmarked" branch removed (the sentence test fails); `half_day` exemption put back (the half-day test fails); button sentence for every case (the approval-wording test fails); `_window_minutes` back to None for a night shift (the window test fails); `portal.js` back to the shift start (JS: 13 passed, 1 failed).
+
+## Round 6 (23 Dec 2026): the full CI failed on 12 older test files
+
+CI run 51355311654 on tip ac922133: Python groups 1, 4 and 6 failed. All 12 files were outside the neighbour list used in rounds 4 and 5. I reproduced them on my own fresh `ci_site` (a770 stack) before changing anything. Every file failed the way CI said. The failing counts and the cause are below.
+
+**None of the 12 is a real product flow our change broke. All are fixture-only: the test files a request with a missed-punch reason and no time, on a day with no punches, only so that a request exists. That is exactly what the owner decided to refuse (22 and 23 Dec). I changed the reason in the fixture to "On Duty", which needs no time and is not refused. No assertion was changed or weakened. `predated()` was not needed anywhere.**
+
+| Test file | Failing on ci_site before | What the test is about | Fixture change |
+|---|---|---|---|
+| test_decided_as_045 | 15 | who decides (manager or HR), the two-day wait | `_request`: "Forgot to Punch In" to "On Duty". The same helper feeds 068 and 099. |
+| test_decide_now_068 | 13 | who sees the buttons | the same helper (045) |
+| test_decline_scope | 11 | HR may decline only inside their company | `_request`: reason to "On Duty" |
+| test_approvals_personas_099 | 8 | attendance queue by persona | the same helper (045) |
+| test_withdraw_after_decline | 6 | withdraw after a decline | `_request` and the "not mine" request: reason to "On Duty" |
+| test_attendance_proof_103_b | 4 | bulk approve with proof | two fixtures: "Marked Absent by Mistake" to "On Duty". The proof rule never reads the reason (`attendance_proof.py` has no reason test, grep). |
+| test_decide_refusals_alv434 | 4 | a workflow refuses an approval | `raise_correction(... reason=...)` to "On Duty" |
+| test_attendance_doors_085 | 3 | the raiser door | `_raise`: reason to "On Duty" |
+| test_attendance_proof_103 | 2 | proof on a request | `raise_as_employee`: reason to "On Duty" |
+| test_company_scope_085 | 2 (from CI; not reproduced before the edit) | company scope | `_request`: reason to "On Duty" |
+| test_leave_063_rules | 1, `TestHalfDayCorrection.test_a_full_day_correction_is_untouched` | the half-day hook leaves a full-day request alone | reason "Forgot to Punch Out" to "On Duty" |
+| test_ai_leads_whatsapp_057 | 0 | not a failure | CI printed `=` for `setUpClass`, which is the runner's skip mark. Locally the run says "skipped=1". Inferred: the lead tests skip when their setup is missing. Nothing to change. |
+
+The four files I re-ran with their old fixtures after I had already fixed them (434, doors, 103, 063) failed again as in CI (4, 3, 2 and 1 errors), which shows the change is what cures them.
+
+Which door would a real person see? The employee who presses Tell HR with "Marked Absent by Mistake" on a no-scan day, and an HR person who files a no-time missed punch on the Desk. They see the sentences already agreed in rounds 4 and 5. No other door is touched.
+
+The `PermissionError` traces in the CI log: they are printed by tests that send a request as a user who must be refused (`frappe.app.application` logs the trace of the 403 it returns). The test that follows each of them is a pass (checked: all 40 sampled traces are followed by a pass line, none by a failure). Comment, Version, Employee Advance and Alvoraa Photo Access Log are the tables that were refused. Noise, inferred.
+
+Round 6 results (my a770 stack, `ci_site`): alv770 34, alv770_qa 31, alv770_qa4 17, and the 12 files above: all OK (045 20, 068 13, decline_scope 11, 099 8 plus 2, withdraw 6, 103_b 24, 434 4, doors 16, 103 27, company_scope 20, 063 43, whatsapp 057 skipped). Whole DOM suite 80 run, 0 failed. check_app_integrity 1363 OK. origin/dev had nothing new.
+
+The whole alvoraa_portal suite was NOT run locally. I started CI parts 1, 4 and 6 on `ci_site` with a copy of `ci_test_part.py` pointed at `ci_site`, and stopped it after 162 tests passed and 0 failed. The three parts hold about 5,900 tests (2261 + 2296 + 1307 passes in the CI log, plus the failures), and my stack ran at about 15 tests a minute, so it would take about 6 hours. What proves nothing else is waiting: the CI run itself. At tip ac922133 groups 2, 3, 5 and payroll passed whole, and in groups 1, 4 and 6 every test passed except the 69 listed above (the CI log counts 62 + 1 + 6 failed lines). Everything after that tip is test fixtures. I did not grep every file for a no-time filing; the CI run is the better check. The honest next check is a new CI run on the test branch.

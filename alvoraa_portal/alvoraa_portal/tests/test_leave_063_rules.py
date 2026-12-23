@@ -568,6 +568,6 @@ class TestHalfDayCorrection(Rules063Case):
 		d, = self.need(fx.past_day(1))
 		doc = frappe.get_doc({"doctype": "Attendance Request", "employee": P["rohit"],
 		                      "company": fx.COMPANY, "from_date": d, "to_date": d,
-		                      "reason": "Forgot to Punch Out"})
+		                      "reason": "On Duty"})   # ALV-770: a no-time missed punch on a no-scan day is refused; this is about the half-day hook
 		doc.insert(ignore_permissions=True)
 		self.assertFalse(doc.shift)

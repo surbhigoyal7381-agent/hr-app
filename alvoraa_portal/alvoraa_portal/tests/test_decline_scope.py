@@ -110,7 +110,7 @@ class DeclineScopeCase(FrappeTestCase):
 		day = add_days(nowdate(), -3)
 		doc = frappe.get_doc({"doctype": REQUEST, "employee": employee,
 		                      "from_date": day, "to_date": day,
-		                      "reason": "Forgot to Punch In",
+		                      "reason": "On Duty",   # ALV-770: a no-time missed punch on a no-scan day is refused; this is about who may decline
 		                      "explanation": "I was at the Sector 18 gate by 9, the reader did not beep"})
 		doc.insert(ignore_permissions=True)
 		return doc.name

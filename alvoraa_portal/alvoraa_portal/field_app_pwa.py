@@ -406,6 +406,26 @@ _PORTAL_SERVICE_WORKER = """
 self.addEventListener('install', function (e) { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', function (e) { return; });
+// Slice 201: a phone notification. The push carries NO data and this never reads any: the title and the line
+// are fixed here, so nothing about a person or a notice can ever show on a lock screen. One tag, so a second
+// push replaces the first and the phone does not buzz again.
+self.addEventListener('push', function (e) {
+  e.waitUntil(self.registration.showNotification('Alvora', {
+    body: 'You have something new', tag: 'alvora-new'
+  }));
+});
+// A tap opens the Notifications page: the open tab if there is one, else a new one. The address is a constant.
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(function (wins) {
+    for (var i = 0; i < wins.length; i++) {
+      if (wins[i].url.indexOf('/hrms-employee') !== -1 && 'focus' in wins[i]) {
+        return wins[i].navigate('/hrms-employee#notifications').then(function (c) { return c && c.focus(); });
+      }
+    }
+    return self.clients.openWindow('/hrms-employee#notifications');
+  }));
+});
 """
 
 

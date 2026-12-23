@@ -432,6 +432,8 @@ doc_events = {
             "alvoraa_portal.leaver_report.on_employee_update",
             # Slice 095 (D1): a Loan Approver's rows follow a joiner or a company change.
             "alvoraa_portal.advance_access.on_employee_update",
+            # Slice 201: a person with no Active record left keeps no phone-notification address.
+            "alvoraa_portal.web_push.drop_for_leaver",
             # Slice 078 (OPS-12, OPS-13): derive the 48 px copy of a changed
             # photograph. LAST in the chain and guarded on
             # has_value_changed("image"), so the four handlers above are
@@ -504,6 +506,8 @@ doc_events = {
                          "alvoraa_portal.own_record_permission.on_user_update",
                          # Slice 095 (D1): the Loan Approver role granted or removed.
                          "alvoraa_portal.advance_access.on_user_update",
+                         # Slice 201: a disabled login keeps no phone-notification address.
+                         "alvoraa_portal.web_push.drop_for_disabled_user",
                          # ALV-319: the joiner gate caches "is this account a
                          # joiner?" per user. Taking the role away has to take
                          # effect, and before this it did not.
@@ -595,6 +599,8 @@ doc_events = {
             "alvoraa_portal.goal_checkins.guard_company_settings",
             # Slice 181 (SEC-1, 2): only an HR Manager of this company or a System Manager changes the recovery limit.
             "alvoraa_portal.recovery_limit.guard_company_settings",
+            # Slice 201 (SEC-6): only an HR Manager of this company or a System Manager changes phone notifications.
+            "alvoraa_portal.web_push.guard_company_settings",
         ],
     },
     # Slice 181 (ALV-704): the recovery-limit line on the payroll run. Our own hook, so no edit inside hrms/.
@@ -1089,6 +1095,8 @@ after_migrate = [
     "alvoraa_portal.payroll_slip.make_line_components",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
+    # Slice 201: the phone-notification switch and "last good send" on Company. Both lists, because a fresh install never runs a migrate.
+    "alvoraa_portal.web_push.after_migrate",
     # Slice 189 / ALV-766: Joiner CV, Joiner offer letter and Joiner interview documents, marked HR only. Both lists.
     "alvoraa_portal.joiner_joined.make_the_hr_only_types",
     # Slice 189: only a System Manager sets the retention clocks, also on a site whose own permission rows hide the JSON's.
@@ -1224,6 +1232,8 @@ after_install = [
     "alvoraa_portal.payroll_slip.make_line_components",
     # Goal check-ins: the rhythm field on Company. Both lists, because a fresh install never runs a migrate.
     "alvoraa_portal.goal_checkins.after_migrate",
+    # Slice 201: the phone-notification switch and "last good send" on Company. Both lists, because a fresh install never runs a migrate.
+    "alvoraa_portal.web_push.after_migrate",
     # Slice 189 / ALV-766: Joiner CV, Joiner offer letter and Joiner interview documents, marked HR only. Both lists.
     "alvoraa_portal.joiner_joined.make_the_hr_only_types",
     # Slice 189: only a System Manager sets the retention clocks, also on a site whose own permission rows hide the JSON's.

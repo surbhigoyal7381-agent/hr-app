@@ -19,7 +19,8 @@ SIDEBARS = {"alvoraa_portal": "alvora.json", "alvoraa_goals": "goals_&_performan
 # DocTypes closed on Desk on purpose, so a sidebar link would only open an empty list.
 # Goal Check-In: ALV-663 shuts its Desk list and REST reads; slice 176 (AC-74) removed its link.
 # People read and write check-ins only through the portal.
-NOT_ON_DESK = {"Goal Check-In"}
+# Slice 201: the push subscription has no permission row at all, so it has no Desk list either.
+NOT_ON_DESK = {"Goal Check-In", "Alvoraa Push Subscription"}
 
 
 def _load(path):

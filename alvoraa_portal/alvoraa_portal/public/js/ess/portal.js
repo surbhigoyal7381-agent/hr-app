@@ -10310,6 +10310,19 @@ function wpSub() {
   return wpReg().then(function (r) { return r && r.pushManager ? r.pushManager.getSubscription() : null; });
 }
 
+/* Called once when the portal starts (SEC-12, AC-80). On a shared phone the next person's first load removes the
+   earlier person's push address, whichever page they open first. A browser with no subscription asks nothing:
+   getSubscription is local. Draws nothing and says nothing. */
+window.wpStart = function () {
+  if (myHrApp || !wpSupported()) return;
+  wpSub().then(function (sub) {
+    if (!sub) return null;
+    return gpFetch(WP_API + "state", {endpoint: sub.endpoint}).then(function (s) {
+      return s && !s.mine ? sub.unsubscribe().catch(function () {}) : null;
+    });
+  }).catch(function () {});
+};
+
 /* Called when the Notifications page opens. Draws nothing until the server says this person may turn it on. */
 window.wpOpen = function () {
   var box = hmEl("wp-strip");
@@ -33037,6 +33050,7 @@ document.addEventListener("DOMContentLoaded", function() {
   loadPortalContext();
   loadHome();
   loadAvailableFeatures();
+  wpStart();   /* slice 201: the earlier person's phone push goes on this person's first load */
   /* ALV-288: Back and Forward. The startup read is not here - it waits for the
      two calls above to answer, in routeWhenReady. */
   window.addEventListener("hashchange", routeFromAddress);

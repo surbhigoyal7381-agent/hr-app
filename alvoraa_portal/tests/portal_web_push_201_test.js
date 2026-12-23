@@ -39,7 +39,7 @@ function boot(o) {
   const routes = Object.assign({get_checkin_status: {ok: {no_employee: 1}}, get_portal_context: {ok: {}},
     get_employee_dashboard: {ok: {no_employee: true}}, notices_feed: {ok: {unread: 0, capped: false, any: false,
     can_send: 0, items: []}}}, o.routes || {});
-  const sub = { endpoint: "https://push.example.test/send/abc", unsubscribe() { UNSUBS.push(1); return Promise.resolve(true); } };
+  const sub = { endpoint: "https://push.example.test/send/abc", unsubscribe() { UNSUBS.push(1); current = null; return Promise.resolve(true); } };   /* a real browser has no subscription after this */
   let current = o.existing ? sub : null;
   const reg = { pushManager: {
     getSubscription: () => Promise.resolve(current),
@@ -195,6 +195,20 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   await g.open();
   yes(g.UNSUBS.length === 1, "a browser holding an address the server does not call mine drops it quietly");
   eq(g.btns(), ["Not now", "Turn on"], "and shows the full ask strip");
+
+  /* ── 9b. the next person's first portal load removes the earlier person's push, without opening Notifications (AC-80, SEC-12) ── */
+  g = boot({routes: {state: {ok: {on: true, mine: false, name: null, key: KEY}}}, existing: true});
+  await settle(600);   /* the portal starts; Notifications is never opened */
+  eq(g.calls("state").length, 1, "portal start asks the server once about this browser's address");
+  eq(g.calls("state")[0].args, {endpoint: "https://push.example.test/send/abc"}, "and sends only the address");
+  yes(g.UNSUBS.length === 1, "an address the server does not call mine is dropped from the browser at portal start");
+  eq(g.strip(), "", "and nothing is drawn or said");
+  g = boot({routes: {state: {ok: {on: true, mine: true, name: "Anita", key: KEY}}}, existing: true});
+  await settle(600);
+  yes(g.UNSUBS.length === 0, "my own address is kept at portal start");
+  g = boot({routes: {state: {ok: ON}}});
+  await settle(600);
+  eq(g.calls("state").length, 0, "a browser with no subscription makes no request at portal start");
 
   /* ── 10. inside the Alvora phone app nothing is drawn or said, and the server is not asked (AC-73) ── */
   g = boot({routes: {state: {ok: ON}}, userAgent: "Mozilla/5.0 (Linux; Android 13) AlvoraMyHr/1.0 Chrome/120"});

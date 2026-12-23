@@ -69,9 +69,13 @@ class AlvoraEmployee(Employee):
 		# Copied from erpnext Employee.on_update. The ONLY change is that the blanket
 		# `frappe.clear_cache()` is queued for after the commit instead of run here.
 		self.update_nsm_model()
-		queue_the_site_cache_clear()
-		if self.user_id:
-			self.update_user()
-			self.update_user_permissions()
-			self.update_user_status()
-		self.reset_employee_emails_cache()
+		try:
+			if self.user_id:
+				self.update_user()
+				self.update_user_permissions()
+				self.update_user_status()
+			self.reset_employee_emails_cache()
+		finally:
+			# Last, not first: update_user_status can commit mid-save (deleting a switched-off login's
+			# sessions), and a clear queued earlier would fire then and empty the cache under the rest of the save.
+			queue_the_site_cache_clear()

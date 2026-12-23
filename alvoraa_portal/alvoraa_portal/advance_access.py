@@ -403,6 +403,11 @@ def on_employee_update(doc, method=None):
 	before = doc.get_doc_before_save()
 	if before and before.company == doc.company and before.status == doc.status:
 		return
+	if before and before.company == doc.company:
+		# Status only. Approver rows are by company, any status, so only this person's own login can change.
+		if doc.user_id:
+			_sync_quietly(doc.user_id)
+		return
 	for user in set(frappe.get_all("Has Role", filters={"role": LOAN_APPROVER, "parenttype": "User"}, pluck="parent")):
 		_sync_quietly(user)
 

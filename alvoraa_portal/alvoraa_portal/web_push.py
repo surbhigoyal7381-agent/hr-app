@@ -9,8 +9,6 @@ How it runs (see the slice's impact analysis):
   * Quiet hours 7 am to 9 pm site time. Nothing is sent, counted or caught up at night.
   * At most one push per person per check, to each of that person's browsers.
   * The stop-all key and the per-company switch are read fresh, before every batch.
-
-This file is built in stages, one commit each. Stage 1: the stop-all key and the single place a push leaves.
 """
 
 import base64

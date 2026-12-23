@@ -349,4 +349,4 @@ Her words: "keep the full name, run the browser pass".
 
 - "The company owns it": the risk that HR ticks "notices were sent" without sending them is owned by the company (the employer using the feature), as counsel's rule puts it on the employer.
 - "Yes": a separate ticket for Frappe's crash records holding names (security W1); and the two small prototype differences are accepted (the sheet is 560 px wide at every size; tile and rows a few px taller than drawn).
-- Still open: her yes on the approved-leave sentence.
+- Approved-leave sentence: **her yes, 23 Dec 2026** ("yes to timing and the message"). It stays as written.

@@ -3448,6 +3448,27 @@ tr.oc2-off .oc2-cell.oc2-n{visibility:hidden}
    from a card to a row. */
 .nf-skel .hm-skel{min-height:64px;margin:0 0 10px}
 
+/* Slice 201: the phone-notification strip above the chips. One strip, never taller than the prototype's 62 px
+   (about 8% of a 360 x 740 phone): anything longer opens in the bottom sheet. Tokens only. */
+.wp-strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;margin-bottom:12px;min-height:60px}
+.wp-strip.warn{border-left:4px solid var(--amber)}
+.wp-strip.good{border-left:4px solid var(--green)}
+.wp-st{flex:1;min-width:0;text-align:left;border:0;background:none;padding:0;font:inherit;font-size:var(--fs-base);font-weight:600;line-height:1.3;color:var(--text);min-height:44px;display:flex;flex-direction:column;justify-content:center}
+button.wp-st{cursor:pointer}
+.wp-st small{font-size:var(--fs-sm);font-weight:400;color:var(--text2);line-height:1.3}
+.wp-chev{font-size:var(--fs-sm);margin-left:6px;color:var(--text3)}
+.wp-btns{display:flex;gap:4px;align-items:center}
+.wp-b{min-height:44px;padding:0 12px}
+.btn-t{background:none;color:var(--text2)}
+.wp-quiet{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--text2);font-size:var(--fs-base)}
+.wp-scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50}
+.wp-sheet{position:fixed;left:0;right:0;bottom:0;z-index:51;background:var(--surface);border-radius:var(--r) var(--r) 0 0;padding:16px;box-shadow:var(--sh2);max-height:80vh;overflow:auto}
+.wp-sheet h2{margin:0 0 8px;font-size:var(--fs-md);outline:0}
+.wp-sheet p{margin:0 0 8px;font-size:var(--fs-base);color:var(--text2)}
+.wp-act{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
+.wp-b:focus-visible,.wp-st:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.wp-strip,.wp-sheet{transition:none}}
+
 /* The sub-heading inside Home's "Pending for you" card, over the person's own
    open requests (AC-22). The words say the rows are not counted, so the chip
    above the card and the rows below it cannot look as though they disagree. */

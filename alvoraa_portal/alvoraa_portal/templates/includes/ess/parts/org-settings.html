@@ -256,6 +256,27 @@
           <button type="button" class="btn btn-primary btn-sm" id="org-checkin-save" onclick="orgCiSave()">Save</button>
         </div>
 
+        <!-- Slice 201: phone notifications. One company at a time; the server returns only the companies this caller may
+             change, so an HR User or an employee gets no card. Every word is set by portal.js through drT() (orgPushPick). -->
+        <div class="pf-card" style="margin-bottom:24px;display:none" id="org-push-card">
+          <div style="font-weight:600;font-size:var(--fs-md);margin-bottom:4px" id="org-push-title"></div>
+          <div style="font-size:var(--fs-sm);color:var(--text3);margin-bottom:12px" id="org-push-text"></div>
+          <div id="org-push-stop" role="status" style="display:none;font-size:var(--fs-sm);margin-bottom:10px"></div>
+          <div class="gp-field" id="org-push-company-field">
+            <label class="gp-label" for="org-push-company">Company</label>
+            <select class="gp-input" id="org-push-company" onchange="orgPushPick()" style="width:auto"></select>
+          </div>
+          <div class="gp-field">
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px" for="org-push-on">
+              <input type="checkbox" id="org-push-on" style="width:16px;height:16px;accent-color:var(--primary)">
+              <span style="font-size:var(--fs-base)" id="org-push-label"></span>
+            </label>
+          </div>
+          <div id="org-push-count" role="status" style="font-size:var(--fs-sm);color:var(--text3);margin-bottom:6px"></div>
+          <div id="org-push-last" role="status" style="display:none;font-size:var(--fs-sm);color:var(--text3);margin-bottom:10px"></div>
+          <button type="button" class="btn btn-primary btn-sm" id="org-push-save" onclick="orgPushSave()"></button>
+        </div>
+
         <!-- ALV-592: salary slips in the portal. One company at a time, the same
              shape as the held-day card above, and the same rule about who may
              change it (payslip_sharing.guard_company_settings). -->

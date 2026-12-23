@@ -89,6 +89,20 @@ const sheet = extra => Object.assign({ status: "Absent", held: false, hours: 0, 
   await window.acPfLoad("2026-12-15");
   check(doc.getElementById("ac-reason").options.length === 8, "a locked day keeps the whole list, it is the only way to ask");
 
+  // two times and the shift's punch window (08:00 to 19:00): a time just outside is said before the send, just inside is not
+  host("pfx-2026-12-16");
+  SHEETS["2026-12-16"] = sheet({ date: "2026-12-16", window: { from: 480, to: 1140 } });
+  await window.acPfLoad("2026-12-16");
+  window.acPfStep("fix"); window.acPfWhy("Forgot to scan");
+  window.acPfPick("h", "7"); window.acPfPick("m", "55"); window.acPfPick("h2", "18"); window.acPfPick("m2", "0");
+  let says = flat(doc.getElementById("pfx-says"));
+  check(/07:55 is outside the shift.s punch window, which runs 08:00 to 19:00/.test(says) && doc.getElementById("pfx-send").disabled, "07:55 is refused on the screen with the window in words, Send is off (said: " + says + ")");
+  window.acPfPick("h", "8"); window.acPfPick("m", "0"); window.acPfPick("h2", "19"); window.acPfPick("m2", "5");
+  says = flat(doc.getElementById("pfx-says"));
+  check(/19:05 is outside/.test(says) && doc.getElementById("pfx-send").disabled, "19:05 is refused too (said: " + says + ")");
+  window.acPfPick("h2", "19"); window.acPfPick("m2", "0");
+  check(!doc.getElementById("pfx-send").disabled, "08:00 and 19:00, the two edges, are inside and Send is on");
+
   console.log("### no-punch day DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

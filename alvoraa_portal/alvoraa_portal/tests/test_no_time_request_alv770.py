@@ -293,3 +293,13 @@ class NoPunchDay(base.PunchFixCase):
 			doc.insert(ignore_permissions=True)
 		finally:
 			frappe.set_user("Administrator")
+
+	def test_the_day_sheet_carries_the_punch_window_in_minutes_for_the_screen(self):
+		self.absent_day()
+		lo, hi = punch_fix.punch_window(base.hd.SHIFT, self.day)
+		frappe.set_user(self.emp_user)
+		try:
+			win = punch_fix.day_sheet(self.day)["window"]
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(win, {"from": lo.hour * 60 + lo.minute, "to": hi.hour * 60 + hi.minute})

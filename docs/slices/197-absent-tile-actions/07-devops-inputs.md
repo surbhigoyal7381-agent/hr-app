@@ -316,3 +316,19 @@ OPS-13: the dev CI log for ba9ba4ad says "DOM tests: 78 run, 0 not run, 0 failed
 **194 re-time of HR's list on DTC-size data** (rehmig, dev code, tick switched on for the copy only, then off; an HR Manager login; machine load about 9): Home view median 1,204 ms, first call 2,779 ms; list A median 1,190 ms; list B median 813 ms. **Still over the 500 ms budget.** 20 queries, 839 ms in the database. The two biggest: the machine-down day check reused from Data review (462 ms) and the attendance read (352 ms). No code changed.
 
 **Dev re-time of the press (section 6), 23 Dec 2026, her yes the same day. FAILED.** Four made-up "ZZ Timing" people on dev.alvoraa.co (company AllaboutHR, tick switched on for the test and off afterwards, read back 0), plus a made-up HR login. Real HTTPS requests from a Mac, dev load about 2.4. Press, no login: 1,360 ms and 3,480 ms. Press, live session: 9,084 ms and 3,909 ms. Home load after a live-session press: 3,527 ms and 3,175 ms. Read back: all four Left, relieving date 12 Dec, one Comment each, logins disabled, sessions 0, Error Log 0. **Per her rule this does not go to main.** Speed-fix strategy: `08-speed-fix-strategy.md`.
+
+**Dev re-time after the speed fix (dev-9c4ceb5), 23 Dec 2026, her word "push to dev and re-time it".** Dev load about 2.0-2.5. Read back for all 12 made-up people: Left, 12 Dec, one Comment, login off, sessions 0; 0 Error Log rows from the new code (25 rows in the hour were one deferred batch: 8 refusals from the morning's first attempt, before the made-up logins had a chosen password, and 17 "Session Stopped"). Tile switched off again, read back 0.
+
+Run 1, presses back to back (people 5-8, the same method as the morning):
+
+| Press | Morning (dev-99cfc7e) | After fix (dev-9c4ceb5) |
+|---|---|---|
+| no login, first press | 1,360 ms | 1,698 ms |
+| no login | 3,480 | 3,018 |
+| live session | 9,084 | 4,462 |
+| live session | 3,909 | 2,869 |
+| Home after a live-session press | 3,527 / 3,175 | 3,155 / 4,081 |
+
+Run 2, Home loaded twice before each press, as an HR person does (people 9-12): **1,782 / 2,017 / 2,489 / 2,220 ms, all under 2.5 s.** Home after a live-session press: **3,244 / 3,054 ms, over 2.5 s.**
+
+Reading: a press right after another press pays to rebuild the site cache the earlier press cleared (ALV-724 queues a whole-site clear on every Employee save). A single press from a warm Home passes. **The first Home load after a press still fails the rule** (about 3.1 s), and so do back-to-back presses. Decision is hers.

@@ -3468,6 +3468,12 @@ button.wp-st{cursor:pointer}
 .wp-act{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
 .wp-b:focus-visible,.wp-st:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.wp-strip,.wp-sheet{transition:none}}
+/* The HR card: the stop notice (the prototype's warning box), the saved line, and the blocked sheet's error line. */
+.wp-hl{border:1.5px solid var(--amber);background:var(--amber-lt);border-radius:var(--r);padding:12px 14px;margin-bottom:14px;display:flex;gap:10px;font-size:var(--fs-base)}
+.wp-warn{display:inline-flex;width:28px;height:28px;border-radius:50%;background:var(--amber-lt);color:var(--amber);align-items:center;justify-content:center;flex:none;font-weight:800}
+.wp-ok{color:var(--text);border-left:4px solid var(--green);padding:4px 0 4px 10px;font-size:var(--fs-sm);margin:0 0 10px}
+.wp-err{border-left:4px solid var(--amber);padding:4px 0 4px 10px;margin:8px 0 0;color:var(--text);font-size:var(--fs-sm)}
+.wp-err:empty{display:none}
 
 /* The sub-heading inside Home's "Pending for you" card, over the person's own
    open requests (AC-22). The words say the rows are not counted, so the chip

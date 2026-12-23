@@ -114,6 +114,7 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   g.press(g, "Continue"); await settle(300);
   eq(g.PERM_ASKS.length, 1, "Continue opens Chrome's box once");
   eq(g.SUBSCRIBES.length, 1, "and subscribes once");
+  yes(g.doc.activeElement === g.doc.querySelector("#wp-strip .wp-st"), "after Turn on, focus moves to the strip's own control");
   yes(g.SUBSCRIBES[0].userVisibleOnly === true && g.SUBSCRIBES[0].applicationServerKey instanceof g.window.Uint8Array
       && g.SUBSCRIBES[0].applicationServerKey.length === 65, "with the server's public key (65 bytes) and userVisibleOnly");
   const sent = g.calls("subscribe");
@@ -138,6 +139,7 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   eq(g.calls("state").filter(c => c.args && c.args.quiet === 1).length, 1, "Not now tells the server, once");
   eq([g.window.localStorage.length, g.window.sessionStorage.length], [0, 0], "AC-81: nothing at all is written to browser storage");
   yes(g.strip().startsWith("Notifications on this phone are off") && g.btns().length === 1, "the quiet line shows, with one Turn on");
+  yes(g.doc.activeElement === g.doc.querySelector("#wp-strip .wp-quiet button"), "after Not now, focus moves to the quiet line's button");
   yes(g.calls("subscribe").length === 0 && g.PERM_ASKS.length === 0, "Not now sends nothing and opens nothing");
   /* the same person, reopened: the server says quiet, so the quiet line stays */
   g.window.nfOpen(); await settle(300);
@@ -162,6 +164,8 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   g.window.Notification.permission = "denied";
   g.press(g, "Check again"); await settle(50);
   yes(/Chrome still says no\. Nothing has changed\./.test(g.strip()), "Check again with the permission still denied says so (W-20)");
+  const w20 = g.doc.querySelector("#wp-strip .wp-err");
+  yes(w20 && w20.getAttribute("role") === "status" && /Chrome still says no/.test(w20.textContent), "W-20 is announced to a screen reader (a status line)");
 
   /* ── 6. the save fails after Chrome allowed (AC-66) ── */
   g = boot({routes: {state: {ok: ON}, subscribe: "drop"}});
@@ -255,13 +259,22 @@ const ON = {on: true, mine: false, name: null, key: KEY};
   eq(g.$("org-push-last").style.display, "none", "AC-89: an HR Manager's response has no last_good, so no line is drawn");
   g.$("org-push-company").value = "Test <b>Co</b> B"; g.window.orgPushPick();
   eq(g.$("org-push-count").textContent, "41 people have turned this on", "5 or more: the number");
+  yes(g.$("org-push-count").querySelector("b") && g.$("org-push-count").style.display === "", "bold, and shown while the switch is on");
   g.$("org-push-on").checked = false; g.window.orgPushSave(); await settle(100);
   eq(g.calls("hr_save").map(c => c.args), [{company: "Test <b>Co</b> B", on: 0}], "Save sends the company and the tick, nothing else");
+  yes(g.$("org-push-title").tagName === "H2" && g.$("org-push-card").getAttribute("aria-labelledby") === "org-push-title", "the card title is a heading and names its section");
+  yes(/Saved\. Phones stop showing notifications now\./.test(g.$("org-push-msg").textContent) && g.$("org-push-msg").getAttribute("role") === "status",
+      "the saved line (W-34) sits under the tick in a live region");
+  yes(g.doc.activeElement === g.$("org-push-on"), "and focus stays on the tick");
+  eq(g.$("org-push-count").style.display, "none", "while the switch is off there is no count line");
+  g.$("org-push-company").value = "Test Co A"; g.window.orgPushPick();
+  eq(g.$("org-push-count").style.display, "none", "off for Co A: no count line either");
 
   g = boot({routes: {hr_card: card([{company: "Co", on: 1, can_edit: 1, count: 12, last_good: "2026-12-23 10:05:00"}], true)}});
   await settle(500); g.window.orgLoadPush(); await settle(150);
   yes(/Last notification that reached a phone: 2026-12-23 10:05:00/.test(g.$("org-push-last").textContent), "AC-89: a System Manager's response draws W-37");
   yes(/paused by Alvora/.test(g.$("org-push-stop").textContent) && g.$("org-push-stop").style.display !== "none", "AC-90: stop-all line shows");
+  yes(g.$("org-push-stop").querySelector(".wp-warn[aria-hidden=true]") && g.$("org-push-stop").classList.contains("wp-hl"), "in the warning box with its mark, which a screen reader skips");
   yes(!g.$("org-push-on").disabled, "and the checkbox stays usable");
   g = boot({routes: {hr_card: card([{company: "Co", on: 1, can_edit: 1, count: 12, last_good: null}])}});
   await settle(500); g.window.orgLoadPush(); await settle(150);

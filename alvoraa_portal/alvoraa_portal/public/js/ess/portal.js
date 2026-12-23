@@ -10364,10 +10364,11 @@ function wpStrip(cls, title, sub, btns, detailAct) {
   return '<section class="pf-card wp-strip ' + cls + '" aria-label="' + esc(drT("Notifications on this phone")) + '">'
     + left + (btns ? '<span class="wp-btns">' + btns + "</span>" : "") + "</section>";
 }
-function wpSheet(title, lines, btns) {
+function wpSheet(title, lines, btns, err) {
   return '<div class="wp-scrim" data-wp="close"></div><div class="wp-sheet" role="dialog" aria-modal="true" aria-labelledby="wp-sh-t">'
     + '<h2 id="wp-sh-t" tabindex="-1">' + esc(title) + "</h2>"
     + lines.map(function (l) { return "<p>" + esc(l) + "</p>"; }).join("")
+    + '<p class="wp-err" role="status">' + (err ? esc(err) : "") + "</p>"
     + '<div class="wp-act">' + btns + "</div></div>";
 }
 
@@ -10395,9 +10396,9 @@ function wpDraw(st) {
      drT("No notifications between 9 pm and 7 am. Anything new at night waits in the bell."),
      drT("Sign out removes this.")], wpBtn("turnoff", "Turn off") + wpBtn("close", "Close", "btn-primary"));
   else if (WP.sheet === "blocked") sheet = wpSheet(drT("Chrome is blocking notifications from Alvora"),
-    [drT("To turn them on, tap the icon next to the web address, then Permissions, then set Notifications to Allow. Then tap Check again.")]
-      .concat(WP.again ? [drT("Chrome still says no. Nothing has changed.")] : []),
-    wpBtn("close", "Close") + wpBtn("recheck", "Check again", "btn-primary"));
+    [drT("To turn them on, tap the icon next to the web address, then Permissions, then set Notifications to Allow. Then tap Check again.")],
+    wpBtn("close", "Close") + wpBtn("recheck", "Check again", "btn-primary"),
+    WP.again ? drT("Chrome still says no. Nothing has changed.") : "");
   else if (WP.sheet === "nosupdetail") sheet = wpSheet(drT("This browser cannot show phone notifications"),
     [drT("Everything is still in the bell. Chrome on an Android phone or a computer can show notifications.")], wpBtn("close", "Close", "btn-primary"));
   else if (WP.sheet === "iphonedetail") sheet = wpSheet(drT("To get notifications on an iPhone, first add Alvora to your Home Screen"),
@@ -10408,6 +10409,8 @@ function wpDraw(st) {
 }
 
 function wpToast(msg) { toast(drT(msg), "ok"); }
+/* After the strip is redrawn from a button the person pressed, put focus on the strip's own control, as the prototype does. */
+function wpFocus(sel) { var t = document.querySelector("#wp-strip " + sel); if (t) t.focus(); }
 
 function wpTurnOn() {
   if (WP.busy) return;
@@ -10420,7 +10423,7 @@ function wpTurnOn() {
       WP.sub = sub;
       return gpFetch(WP_API + "subscribe", {endpoint: sub.endpoint});
     }).then(function () {
-      WP.busy = 0; wpFlag(0); wpDraw("on"); wpToast("Notifications are on for this phone.");
+      WP.busy = 0; wpFlag(0); wpDraw("on"); wpFocus(".wp-st"); wpToast("Notifications are on for this phone.");
     });
   }).catch(function () {
     /* Nothing was saved, or the save failed: leave no half-made browser address behind. */
@@ -10434,13 +10437,13 @@ function wpTurnOff() {
   WP.sheet = ""; WP.sub = null;
   (ep ? gpFetch(WP_API + "unsubscribe", {endpoint: ep}).catch(function () {}) : Promise.resolve())
     .then(function () { return sub ? sub.unsubscribe().catch(function () {}) : null; })
-    .then(function () { wpFlag(1); wpDraw("quiet"); wpToast("Notifications are off for this phone."); });
+    .then(function () { wpFlag(1); wpDraw("quiet"); wpFocus(".wp-quiet button"); wpToast("Notifications are off for this phone."); });
 }
 
 function wpAct(act) {
   if (act === "explain" || act === "again") { WP.sheet = act === "again" ? "" : "explain"; if (act === "again") return wpTurnOn(); return wpDraw(WP.st); }
   if (act === "go") return wpTurnOn();
-  if (act === "notnow") { WP.sheet = ""; return wpFlag(1).then(function () { wpDraw("quiet"); }); }
+  if (act === "notnow") { WP.sheet = ""; return wpFlag(1).then(function () { wpDraw("quiet"); wpFocus(".wp-quiet button"); }); }
   if (act === "turnoff") return wpTurnOff();
   if (act === "howfix") { WP.sheet = "blocked"; WP.again = 0; return wpDraw(WP.st); }
   if (act === "recheck") {
@@ -10497,19 +10500,25 @@ function wpHrRow() {
 window.orgPushPick = function () {
   var r = wpHrRow();
   if (!r) return;
+  hmEl("org-push-msg").innerHTML = "";
   hmEl("org-push-on").checked = !!r.on;
   hmEl("org-push-title").textContent = drT("Phone notifications");
   hmEl("org-push-text").textContent = drT("People in this company can choose to get a notification on their phone or computer for what comes to their bell: notices and work waiting for them. It never shows names, pay or what it is about. Each person chooses for themselves.");
   hmEl("org-push-label").textContent = drT("Let people in this company turn on phone notifications");
   hmEl("org-push-save").textContent = drT("Save");
-  hmEl("org-push-stop").textContent = wpHr.stopped ? drT("Notifications on phones are paused by Alvora. None are shown now; everything is still in the bell. Your setting is kept.") : "";
+  /* The stop notice is the prototype's warning box: a mark that screen readers skip, then the words. */
+  hmEl("org-push-stop").innerHTML = wpHr.stopped ? '<span class="wp-warn" aria-hidden="true">!</span><span>'
+    + esc(drT("Notifications on phones are paused by Alvora. None are shown now; everything is still in the bell. Your setting is kept.")) + "</span>" : "";
   hmEl("org-push-stop").style.display = wpHr.stopped ? "" : "none";
-  hmEl("org-push-count").textContent = r.count === null || r.count === undefined
-    ? drT("Not shown: fewer than 5 people have turned this on, which is too few for a fair picture. We never show who.")
-    : drT("{0} people have turned this on", [r.count]);
+  /* While the switch is off there is no count to show (the prototype draws none). A count of 5 or more is bold. */
+  var cnt = hmEl("org-push-count");
+  cnt.style.display = r.on ? "" : "none";
+  cnt.innerHTML = r.count === null || r.count === undefined
+    ? esc(drT("Not shown: fewer than 5 people have turned this on, which is too few for a fair picture. We never show who."))
+    : "<b>" + esc(drT("{0} people have turned this on", [r.count])) + "</b>";
   /* The time of the last good send is for Alvora's System Manager only: the server sends it to nobody else. */
   var last = hmEl("org-push-last");
-  if (r.hasOwnProperty("last_good")) {
+  if (r.on && r.hasOwnProperty("last_good")) {
     last.style.display = "";
     last.textContent = r.last_good ? drT("Last notification that reached a phone: {0}", [r.last_good])
       : drT("No notification has reached a phone yet.");
@@ -10522,8 +10531,11 @@ window.orgPushSave = function () {
   btn.disabled = true;
   gpFetch(WP_API + "hr_save", {company: r.company, on: on}).then(function () {
     r.on = on;
-    toast(drT(on ? "Saved. People can now choose to turn this on."
-      : "Saved. Phones stop showing notifications now. Everything is still in the bell. If you switch this on again, people who turned it on get notifications again."), "ok");
+    orgPushPick();
+    /* The saved line sits under the tick, in a live region, and focus stays on the tick (as in the prototype). */
+    hmEl("org-push-msg").innerHTML = '<p class="wp-ok">' + esc(drT(on ? "Saved. People can now choose to turn this on."
+      : "Saved. Phones stop showing notifications now. Everything is still in the bell. If you switch this on again, people who turned it on get notifications again.")) + "</p>";
+    hmEl("org-push-on").focus();
   }).catch(function (e) { toast(e.message || drT("Could not turn on. Nothing changed."), "err"); })
     .then(function () { btn.disabled = false; });
 };

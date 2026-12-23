@@ -757,3 +757,48 @@ class QaShippedWords(FrappeTestCase):
 	def test_the_last_good_send_line_is_drawn_only_when_the_server_sent_it(self):
 		block = self._js()
 		self.assertIn('r.hasOwnProperty("last_good")', block)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# OPS-77 / SEC-13: no raw key in the two apps' source
+# ═════════════════════════════════════════════════════════════════════════════
+
+KEY_ASSIGNED = re.compile(r"""(key|secret|private)\w*["']?\s*[:=]\s*["'][A-Za-z0-9_-]{43}["']""", re.I)
+PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+
+
+def raw_key_hits(root):
+	import os
+	hits = []
+	for folder, dirs, files in os.walk(root):
+		dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "__pycache__")]
+		for name in files:
+			if not name.endswith((".py", ".json", ".js", ".html", ".txt", ".csv", ".md", ".env")):
+				continue
+			path = os.path.join(folder, name)
+			try:
+				with open(path, encoding="utf-8") as f:
+					text = f.read()
+			except (UnicodeDecodeError, OSError):
+				continue
+			if KEY_ASSIGNED.search(text) or PEM.search(text):
+				hits.append(path)
+	return hits
+
+
+class QaNoRawKeyInTheSource(FrappeTestCase):
+
+	def test_ops77_the_scan_can_fail(self):
+		import os
+		import tempfile
+		with tempfile.TemporaryDirectory() as tmp:
+			with open(os.path.join(tmp, "a.py"), "w") as f:
+				f.write('web_push_private_key = "%s"\n' % ("A" * 43))
+			with open(os.path.join(tmp, "b.txt"), "w") as f:
+				f.write("-----BEGIN " + "EC PRIVATE KEY-----\n")
+			self.assertEqual(len(raw_key_hits(tmp)), 2)
+
+	def test_ops77_no_43_character_key_value_and_no_pem_header_in_either_app(self):
+		for app in ("alvoraa_portal", "alvoraa_goals"):
+			root = frappe.get_app_path(app, "..")
+			self.assertEqual(raw_key_hits(root), [], app)

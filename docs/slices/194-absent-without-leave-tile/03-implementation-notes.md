@@ -109,6 +109,8 @@ Screens: real Home, iframes at 360 and 390 wide in a Chrome window (Chrome would
 
 **Deviation from the prototype, for her yes or no.** The prototype drew (manager, 1 person per list, 390 wide) the tile at 220-525 and the first Pending row at 594-655, above the fold. In the real page the tile starts at 312 (the live Home puts a top bar, greeting and a 138 px hero above it; the prototype had less above) and in my test case it is taller because it shows three rows. My estimate for the same 1 and 1 case is a tile of roughly 330 px and the first Pending row near 710, which is on a 844 px screen but cut off on a 760 px one. That is an estimate, not a measurement: I did not seed the 1 and 1 case. I moved "See all" onto the group line, which removed one wasted line. I did not shrink the hero any further because the spec fixes the 52 px button and the 44 px status row. If she wants Pending's first row above the fold at 390, the next lever is the hero padding or showing only two rows on a phone.
 
+**Her decision, 23 Dec 2026: "A" — keep the phone layout as built.** The first Pending row may sit partly below the fold on a 390 px phone; no change to rows or hero.
+
 One thing I saw and did not chase: the Pending card on this sparse test site shows "Something went wrong at the office". `get_inbox` is not a function I changed. I did not check why. Not checked.
 
 Tile call cost. Statements are counted with the tile's own counter.

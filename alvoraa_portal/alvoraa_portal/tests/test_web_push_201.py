@@ -224,9 +224,8 @@ def clean():
 	frappe.db.set_value("Company", COMPANY, web_push.LAST_GOOD, None)
 	frappe.cache.delete_value("alvoraa_web_push_any")
 	# a "Not now" left by an earlier run (or a failed test) must not leak into the next test
-	frappe.db.delete("DefaultValue", {"defkey": web_push.QUIET})
 	for first in P:
-		frappe.defaults.clear_cache(user(first))
+		frappe.defaults.clear_user_default(web_push.QUIET, user(first))
 	# a test that failed half-way must not leave a login off or a person left for the next one
 	for first in P:
 		frappe.db.set_value("User", user(first), "enabled", 1)

@@ -957,6 +957,8 @@ scheduler_events = {
         # site that has not switched it on; 25 emails at most per run (OPS-2).
         "*/5 * * * *": [
             "alvoraa_portal.ai_leads.intake.sweep",
+            # Slice 201: the phone-notification check. Returns before any query unless somebody has opted in.
+            "alvoraa_portal.web_push.enqueue_check",
         ],
         # Slice 043: fetch intake mailboxes every minute (Frappe fetches all mail
         # every ten). Each new email then goes to the AI at once (on_new_email).

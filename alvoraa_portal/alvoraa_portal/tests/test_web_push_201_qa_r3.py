@@ -276,3 +276,35 @@ class QaRound3Probes(CheckBase):
 			second = self.pushed()
 		self.assertEqual(first, {user("Rahul")}, "Sunil, after Ravi, was not reached")
 		self.assertEqual(second, set(), "the next run stops at Ravi again, and Sunil is never reached (stuck)")
+
+
+class QaEachLeaverHookOnItsOwn(Base):
+	"""ERPNext switches a leaver's login off, so the User hook ALSO clears the rows and "Not now" in a real save, and
+	the Employee hook's own clear can never be seen to matter there (break-tested: with only the Employee hook's
+	clear removed, the real-save test still passes). These call each hook directly so each can fail alone."""
+
+	def setUp(self):
+		super().setUp()
+		self.on()
+		self.subscribe("Rahul")
+		with as_user("Rahul"):
+			web_push.state(quiet=1)
+
+	def gone(self):
+		return (self.rows("Rahul") == [], not frappe.defaults.get_user_default(web_push.QUIET, user("Rahul")))
+
+	def test_the_employee_hook_clears_rows_and_not_now_for_a_leaver_on_its_own(self):
+		doc = frappe.get_doc("Employee", P["Rahul"])
+		doc.status = "Left"                                    # in memory only; nothing is saved
+		web_push.drop_for_leaver(doc)
+		self.assertEqual(self.gone(), (True, True))
+
+	def test_the_employee_hook_leaves_an_active_person_alone(self):
+		web_push.drop_for_leaver(frappe.get_doc("Employee", P["Rahul"]))
+		self.assertEqual(self.gone(), (False, False))
+
+	def test_the_user_hook_clears_rows_and_not_now_for_a_disabled_login_on_its_own(self):
+		doc = frappe.get_doc("User", user("Rahul"))
+		doc.enabled = 0                                        # in memory only
+		web_push.drop_for_disabled_user(doc)
+		self.assertEqual(self.gone(), (True, True))

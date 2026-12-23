@@ -223,6 +223,7 @@ def clean():
 	frappe.db.set_value("Company", OTHER, web_push.SWITCH, 0)
 	frappe.db.set_value("Company", COMPANY, web_push.LAST_GOOD, None)
 	frappe.cache.delete_value("alvoraa_web_push_any")
+	frappe.cache.delete_value(web_push.RESUME)
 	# a "Not now" left by an earlier run (or a failed test) must not leak into the next test
 	for first in P:
 		frappe.defaults.clear_user_default(web_push.QUIET, user(first))
@@ -743,6 +744,7 @@ class TestTheCheck(CheckBase):
 		result = self.run_at(10, 5)
 		self.assertEqual(self.fake.calls, [])
 		self.assertEqual(result["skipped_key"], 1)
+		self.assertEqual(self.rows("Rahul"), [], "and it is deleted for good, not kept (PRIV-7)")
 
 	def test_a_stopped_check_leaves_state_saved_per_chunk(self):
 		"""DevOps P2 (OPS-68): a job killed after the first chunk must not push the first chunk again."""
@@ -1140,7 +1142,7 @@ class TestFixRound1(CheckBase):
 		people = ("Rahul", "Ravi", "Sunil")
 		self.baseline(*people)
 		with patch.object(web_push, "count_as", side_effect=RuntimeError("part broke")), \
-				patch.object(web_push, "ERROR_STOP", 1), patch.object(web_push, "CHUNK", 1):
+				patch.object(web_push, "ERROR_STOP", 1), patch.object(web_push, "ERROR_LOOK", 1):
 			since = frappe.utils.now()
 			self.run_at(10, 5)
 		rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, pluck="name")
@@ -1157,11 +1159,11 @@ class TestFixRound1(CheckBase):
 		real = web_push._deliver
 		state = {"n": 0}
 
-		def die_on_second(rows, ttl, total):
+		def die_on_second(rows, total):
 			state["n"] += 1
 			if state["n"] == 2:
 				raise SystemExit("killed")
-			return real(rows, ttl, total)
+			return real(rows, total)
 
 		with patch.object(web_push, "_deliver", die_on_second):
 			with self.assertRaises(SystemExit):
@@ -1210,3 +1212,250 @@ class TestFixRound1(CheckBase):
 			self.assertFalse(web_push.state()["quiet"], "another login is not affected")
 		with as_user("Rahul"):
 			self.assertFalse(web_push.state(quiet=0)["quiet"], "turning it on again clears it")
+
+
+class TestFixRound2(CheckBase):
+	"""ALV-764 fix round 2 (after the architect, security and DevOps reviews). One test group per finding; each was
+	seen to fail with its fix taken out."""
+
+	def _news(self, people, name="R2-"):
+		for first in people:
+			self.notice(first, day_at(10, 1), name=name + first)
+
+	# ── M2 / D-14: one person's bad data does not stop the others; a stopped run resumes where it stopped ──
+
+	def test_m2_one_person_whose_data_throws_is_skipped_and_the_error_row_names_no_one(self):
+		people = ("Rahul", "Ravi", "Sunil")
+		self.baseline(*people)
+		self._news(people)
+		real = web_push._decide
+
+		def picky(person, *a, **k):
+			if person == user("Ravi"):
+				raise ValueError("odd data for %s %s" % (person, address("Ravi-1")))
+			return real(person, *a, **k)
+
+		since = frappe.utils.now()
+		with patch.object(web_push, "_decide", picky):
+			self.run_at(10, 5)
+		pushed = {frappe.db.get_value(SUB, web_push._name(u), "user") for u, _h in self.fake.calls}
+		self.assertEqual(pushed, {user("Rahul"), user("Sunil")}, "Sunil, sorted after Ravi, is still pushed")
+		rows = frappe.get_all("Error Log", filters={"creation": [">=", since], "method": "web_push: one person skipped"},
+		                      fields=["error", "metadata"])
+		self.assertEqual(len(rows), 1)
+		text = "%s %s" % (rows[0].error, rows[0].metadata)
+		self.assertIn("ValueError", text)
+		for secret in (user("Ravi"), address("Ravi-1"), "odd data"):
+			self.assertNotIn(secret, text)
+
+	def test_m2_a_run_that_stops_early_is_picked_up_by_the_next_run_where_it_stopped(self):
+		people = ("Rahul", "Ravi", "Sunil")
+		self.baseline(*people)
+		self._news(people)
+		real_halted = web_push._halted
+		looks = {"n": 0}
+
+		def halted(started, total):
+			looks["n"] += 1
+			if looks["n"] >= 3:                      # the third look comes just before the second person's push
+				total["halt"] = "out_of_time"
+				return True
+			return real_halted(started, total)
+
+		with patch.object(web_push, "BATCH", 1), patch.object(web_push, "_halted", halted):
+			first = self.run_at(10, 5)
+		self.assertEqual(first["halt"], "out_of_time")
+		self.assertEqual(first["pushed"], 1, "only the first person was reached")
+		order = []
+		real = web_push._decide
+
+		def spy(person, *a, **k):
+			order.append(person)
+			return real(person, *a, **k)
+
+		with patch.object(web_push, "_decide", spy):
+			self.run_at(10, 6)
+		self.assertEqual(order[0], user("Ravi"), "the next run starts at the person the last run did not reach")
+		self.assertEqual(set(order), {user("Ravi"), user("Sunil"), user("Rahul")}, "and still covers everybody")
+		self.assertIsNone(frappe.cache.get_value(web_push.RESUME), "a run that finishes clears the place")
+
+	# ── m1: a stop right after a send still saves that person ──
+
+	def test_m1_a_stop_between_two_browsers_of_one_person_does_not_push_the_person_again(self):
+		self.baseline("Rahul")
+		self.subscribe("Rahul", 2)                   # a second browser starts from the first one's state
+		self.notice("Rahul", day_at(10, 1))
+		answers = iter([201, 429])
+
+		def two_answers(url, headers):
+			self.fake.calls.append((url, dict(headers)))
+			return next(answers, 201)
+
+		with patch.object(web_push, "_post", two_answers):
+			result = self.run_at(10, 5)
+		self.assertEqual((result["halt"], len(self.fake.calls)), ("rate_limited", 2))
+		self.assertEqual({r.last_pushed for r in self.rows("Rahul")}, {day_at(10, 1)}, "the person is saved as pushed")
+		self.fake.calls.clear()
+		self.run_at(10, 10)
+		self.assertEqual(self.fake.calls, [], "the next check does not push the same news again")
+
+	def test_m1_a_stop_before_anything_reached_the_person_keeps_their_news_for_the_next_check(self):
+		self.baseline("Rahul")
+		self.notice("Rahul", day_at(10, 1))
+		self.fake.status = 429
+		self.run_at(10, 5)
+		self.fake.status = 201
+		self.run_at(10, 10)
+		self.assertEqual(len(self.fake.calls), 2, "the 429 run tried once; the next run delivers it")
+
+	# ── m2: quiet hours at each send ──
+
+	def test_m2_the_ttl_is_read_at_each_send_and_a_send_after_nine_pm_never_leaves(self):
+		self.baseline("Rahul")
+		self.subscribe("Rahul", 2)
+		self.notice("Rahul", day_at(20, 58))
+		now = {"t": day_at(20, 59, 30)}
+		sent = self.fake
+
+		def slow(url, headers):
+			sent.calls.append((url, dict(headers)))
+			now["t"] = day_at(21, 1, 30)             # the push service took two minutes
+			return 201
+
+		with patch.object(web_push, "now_datetime", lambda: now["t"]), patch.object(web_push, "_post", slow):
+			result = web_push.run_check()
+		self.assertEqual(len(sent.calls), 1, "the second browser is not sent to after 21:00")
+		self.assertEqual(sent.calls[0][1]["TTL"], "30")
+		self.assertEqual(result["halt"], "night")
+
+	# ── m3 / D-15 (part): a host list that is not a list is "not set up" ──
+
+	def test_m3_a_host_list_typed_as_a_plain_string_refuses_everything_and_deletes_nothing(self):
+		self.baseline("Rahul")
+		self.notice("Rahul", day_at(10, 1))
+		self.cfg[web_push.HOSTS] = HOST                      # what `bench set-config web_push_hosts <host>` stores
+		self.assertFalse(web_push.address_ok(address("Rahul-1")))
+		result = self.run_at(10, 5)
+		self.assertEqual((result["halt"], len(self.rows("Rahul")), self.fake.calls), ("stopped", 1, []))
+
+	def test_m3_a_real_list_with_a_misspelt_host_still_deletes_the_row_as_before(self):
+		"""The rule for a real list is NOT changed here: it waits for the user's decision (D-15)."""
+		self.baseline("Rahul")
+		self.notice("Rahul", day_at(10, 1))
+		self.cfg[web_push.HOSTS] = ["push.misspelt.test"]
+		self.run_at(10, 5)
+		self.assertEqual(self.rows("Rahul"), [])
+
+	# ── security m1: a server error in an endpoint leaves no push address in the Error Log ──
+
+	def test_sec_m1_a_server_error_in_the_endpoints_stores_no_address_and_refuses_with_the_usual_sentence(self):
+		self.on()
+		self.subscribe("Rahul")
+		addr = address("Rahul-1")
+		old_request = getattr(frappe.local, "request", None)
+		for name, call in (("state", lambda: web_push.state(endpoint=addr)),
+		                   ("subscribe", lambda: web_push.subscribe(addr)),
+		                   ("unsubscribe", lambda: web_push.unsubscribe(endpoint=addr))):
+			since = frappe.utils.now()
+			frappe.local.request = frappe._dict(method="POST", path="/api/method/alvoraa_portal.web_push." + name, referrer="")
+			frappe.form_dict["endpoint"] = addr                # what Frappe keeps from the request
+			try:
+				with as_user("Rahul"), patch.object(web_push, "_name", side_effect=RuntimeError("db said no: " + addr)):
+					with self.assertRaises(frappe.PermissionError, msg=name):
+						call()
+			finally:
+				frappe.local.request = old_request
+				frappe.form_dict.pop("endpoint", None)
+			rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, fields=["method", "error", "metadata"])
+			self.assertEqual([r.method for r in rows], ["web_push: an endpoint failed"], name)
+			self.assertNotIn(addr, "%s %s" % (rows[0].error, rows[0].metadata), name)
+			self.assertNotIn("db said no", rows[0].error, name)
+
+	def test_sec_m1_frappes_own_refusals_still_pass_through_unchanged(self):
+		since = frappe.utils.now()
+		with as_user("Rahul"), self.assertRaises(frappe.PermissionError):
+			web_push.subscribe("http://%s/x" % HOST)          # refused: not https; no Error Log row for it
+		self.assertEqual(frappe.db.count("Error Log", {"method": "web_push: an endpoint failed", "creation": [">=", since]}), 0)
+
+	# ── security m2: a bad port is "no", never an error ──
+
+	def test_sec_m2_a_bad_port_is_refused_and_one_such_row_in_the_table_cannot_stop_a_check(self):
+		for bad in ("https://%s:99999/x" % HOST, "https://%s:abc/x" % HOST, "https://%s:0/x" % HOST):
+			self.assertFalse(web_push.address_ok(bad), bad)
+		self.assertTrue(web_push.address_ok(address("fine")))
+		people = ("Rahul", "Ravi")
+		self.baseline(*people)
+		frappe.db.set_value(SUB, {"user": user("Rahul")}, "endpoint", "https://%s:99999/x" % HOST, update_modified=False)
+		self._news(people)
+		self.run_at(10, 5)
+		pushed = {frappe.db.get_value(SUB, web_push._name(u), "user") for u, _h in self.fake.calls}
+		self.assertEqual(pushed, {user("Ravi")}, "Ravi is still pushed")
+		self.assertEqual(self.rows("Rahul"), [], "the unreadable row is removed")
+
+	# ── security m5 (PRIV-7): people who stopped qualifying lose their rows; a switch merely off keeps them ──
+
+	def test_sec_m5_rows_of_people_who_no_longer_qualify_are_deleted_and_a_switched_off_company_keeps_its_rows(self):
+		people = ("Rahul", "Ravi", "Sunil", "Deepa", "Neha")
+		self.baseline(*people)
+		frappe.db.set_value("User", user("Rahul"), "enabled", 0)               # login off by a direct write
+		frappe.db.set_value("Employee", P["Ravi"], "status", "Left")           # left by a direct write
+		old_login = frappe.db.get_value("Employee", P["Sunil"], "user_id")
+		frappe.db.set_value("Employee", P["Sunil"], "user_id", None)           # record moved to no login
+		old_company = frappe.db.get_value("Employee", P["Deepa"], "company")
+		frappe.db.set_value("Employee", P["Deepa"], "company", OFF)            # her company's switch is off
+		try:
+			self.run_at(10, 5)
+			kept = {r.user for r in self.rows()}
+		finally:
+			frappe.db.set_value("Employee", P["Sunil"], "user_id", old_login)
+			frappe.db.set_value("Employee", P["Deepa"], "company", old_company)
+		self.assertEqual(kept, {user("Deepa"), user("Neha")},
+		                 "disabled, left and unlinked are gone for good; switched-off Deepa and normal Neha stay")
+		self.assertFalse(frappe.db.exists("Deleted Document", {"deleted_doctype": SUB}), "a hard delete, no copy")
+
+	# ── security m6: "Not now" is cleared when the person leaves ──
+
+	def test_sec_m6_a_leaver_and_a_disabled_login_lose_their_not_now(self):
+		self.on()
+		for first in ("Rahul", "Ravi"):
+			self.subscribe(first)
+			with as_user(first):
+				web_push.state(quiet=1)
+		doc = frappe.get_doc("User", user("Ravi"))
+		doc.enabled = 0
+		doc.save()
+		emp = frappe.get_doc("Employee", P["Rahul"])      # Ravi has people reporting to him, so he cannot be the leaver
+		emp.status = "Left"
+		emp.relieving_date = date.today()
+		emp.save()
+		try:
+			for first in ("Rahul", "Ravi"):
+				self.assertFalse(frappe.defaults.get_user_default(web_push.QUIET, user(first)), first)
+		finally:
+			doc.enabled = 1
+			doc.save()
+			frappe.db.set_value("Employee", emp.name, "status", "Active")
+
+	# ── D-16: the stop counts only this check's own rows ──
+
+	def test_d16_error_rows_made_by_other_jobs_do_not_switch_off_work_counting(self):
+		people = ("Rahul", "Ravi", "Sunil")
+		self.baseline(*people)
+
+		def fails(person):
+			for n in range(5):
+				frappe.log_error(title="some other job failed", message="other %d" % n)
+			raise RuntimeError("part broke")
+
+		since = frappe.utils.now()
+		with patch.object(web_push, "count_as", side_effect=fails), \
+				patch.object(web_push, "ERROR_STOP", 3), patch.object(web_push, "ERROR_LOOK", 2):
+			self.run_at(10, 5)
+		ours = frappe.db.count("Error Log", {"creation": [">=", since], "method": "web_push: counting waiting work failed"})
+		self.assertEqual(ours, 3, "all three people were still counted (3 of ours is not above the stop's 3)")
+
+	def test_d16_the_titles_the_stop_counts_are_the_ones_the_code_really_writes(self):
+		from alvoraa_portal import inbox_api
+		sources = {"web_push": open(web_push.__file__).read(), "inbox_api": open(inbox_api.__file__).read()}
+		for title in web_push.ERROR_TITLES:
+			self.assertTrue(any('"%s"' % title in text for text in sources.values()), title)

@@ -9,7 +9,6 @@ A test marked `expectedFailure` is a DEFECT kept here so it cannot be lost: it f
 
 import json
 import os
-import unittest
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -157,14 +156,14 @@ class QaTheAllowListDelete(CheckBase):
 
 	def test_a_mistyped_non_empty_list_deletes_the_rows_of_everyone_who_gets_news_for_good(self):
 		"""CHARACTERISATION of a hazard the spec asks for (AC-40: an off-list row is gone) and the build keeps. The
-		list is a hand-typed site-config value. One wrong host, or the list typed as a plain string instead of a list,
-		and every person who has news at the next check loses their subscription: a HARD delete (no Deleted Document,
+		list is a hand-typed site-config value. One wrong host in a real list
+		(a plain string instead of a list is "not set up" since fix round 2, and has its own test), and every person who has news at the next check loses their subscription: a HARD delete (no Deleted Document,
 		so no undo), they are never told, and they must open the portal and turn it on again. Rows of people with no
 		news at that check stay until they have some. Reported as P3 with a suggested guard (skip, do not delete, when
 		NO row in the run is on the list)."""
 		people = ("Rahul", "Ravi", "Sunil")
 		self._news(people)
-		self.cfg[web_push.HOSTS] = "push.example.test"        # a string, not a list: every address now looks off-list
+		self.cfg[web_push.HOSTS] = ["push.misspelt.test"]     # a real list with one wrong host: every address looks off-list
 		deleted_before = frappe.db.count("Deleted Document")
 		result = self.run_at(10, 5)
 		self.assertEqual(self.rows(), [], "all three subscriptions are gone")
@@ -325,12 +324,9 @@ class QaOneBadPerson(CheckBase):
 		self.run_at(10, 5)
 		self.assertEqual(len(self.fake.calls), 3)
 
-	@unittest.expectedFailure
 	def test_defect_one_person_whose_notice_filter_throws_must_not_silence_the_people_after_them(self):
-		"""DEFECT D-14 (P2, reliability). `_chunk` has no per-person catch, so one person whose own data makes the
-		notice filter raise ends the whole run at that person, on every run, every five minutes. Everyone sorted after
-		them (here Ravi) is never pushed until the data is mended; only one Error Log row per run says so (kind only).
-		Suggested fix: catch around the one person's decision, log the kind, carry on, and count it for OPS-69."""
+		"""D-14 (P2, reliability), FIXED in fix round 2. `_chunk` now catches around the one person's decision, writes
+		one Error Log row with the error kind only, and carries on. (It was an expected failure until then.)"""
 		self._news_for_three()
 		real = notices.bell_rows
 
@@ -461,26 +457,17 @@ class QaNoCommitWhileSwitched(CheckBase):
 
 class QaOps69AsWritten(CheckBase):
 
-	def test_the_stop_acts_after_a_chunk_so_one_run_can_still_write_a_whole_chunk_of_rows(self):
-		"""OPS-69 says: after each chunk, count the rows since the run began; above about 20, stop counting. The build
-		does exactly that. The consequence, measured here: with 8 people whose count fails (ERROR_STOP set to 3), ONE run writes 8 rows
-		(one chunk is 200 people), because the first look is after the chunk. At 200 people that is 200 rows a run,
-		about 34,000 a day on a 14-hour day. OPS-69's own cost line talked about 'tens of thousands a day': the cap
-		works per chunk, not per 20. P3, a decision for her: check inside the chunk if she wants a hard 20."""
+	def test_the_stop_looks_every_few_people_not_once_per_chunk(self):
+		"""D-16, FIXED in fix round 2. Before: the first look was after the chunk (200 people), so one run wrote a
+		row per person: 8 people, 8 rows. Now the look is every ERROR_LOOK people (patched to 2 here; 20 in life)."""
 		people = ("Rahul", "Ravi", "Sunil", "Deepa", "Neha", "Ritika", "Hari", "Anil")
 		self.baseline(*people)
 		with patch.object(web_push, "count_as", side_effect=RuntimeError("part broke")), \
-				patch.object(web_push, "ERROR_STOP", 3):
+				patch.object(web_push, "ERROR_STOP", 1), patch.object(web_push, "ERROR_LOOK", 2):
 			since = frappe.utils.now()
 			self.run_at(10, 5)
 		rows = frappe.get_all("Error Log", filters={"creation": [">=", since]}, pluck="name")
-		self.assertEqual(len(rows), len(people), "every person's failure wrote a row in the one chunk")
-		with patch.object(web_push, "count_as", side_effect=RuntimeError("part broke")), \
-				patch.object(web_push, "ERROR_STOP", 3):
-			since = frappe.utils.now()
-			self.run_at(10, 10)
-		again = frappe.get_all("Error Log", filters={"creation": [">=", since]}, pluck="name")
-		self.assertEqual(len(again), len(people), "and the next run writes the same again: no memory between runs")
+		self.assertEqual(len(rows), 3, "persons 1, 2 and 3 write a row; the look before person 4 stops the counting")
 
 
 # ═════════════════════════════════════════════════════════════════════════════

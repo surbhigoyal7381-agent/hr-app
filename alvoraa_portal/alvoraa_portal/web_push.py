@@ -12,6 +12,8 @@ How it runs (see the slice's impact analysis):
 """
 
 import base64
+import bisect
+import functools
 import hashlib
 import ipaddress
 import json
@@ -103,21 +105,31 @@ def public_key():
 
 # ── the one place a push leaves the server ───────────────────────────────────
 
+def _hosts():
+	"""The allow-list when it is a real, non-empty list; otherwise None, which means "not set up". A value typed as
+	a plain string (`bench set-config` without -p) is not a list: read letter by letter it would match nothing."""
+	hosts = _config().get(HOSTS)
+	return hosts if isinstance(hosts, (list, tuple)) and hosts else None
+
+
 def address_ok(endpoint):
 	"""An address is acceptable only if it is https, a name (not an IP), no port, no user and password, not
 	long, and on the allow-list. Used when a browser subscribes and again at every send."""
 	if not isinstance(endpoint, str) or len(endpoint) > 1000:
 		return False
-	parts = urlparse(endpoint)
-	host = parts.hostname
-	if parts.scheme != "https" or not host or parts.port or parts.username or parts.password:
+	try:
+		parts = urlparse(endpoint)
+		host, port = parts.hostname, parts.port    # a port such as 99999 or "abc" raises; ":0" is a port too
+	except ValueError:
+		return False
+	if parts.scheme != "https" or not host or port is not None or parts.username or parts.password:
 		return False
 	try:
 		ipaddress.ip_address(host)
 		return False
 	except ValueError:
 		pass
-	allowed = _config().get(HOSTS) or []
+	allowed = _hosts() or []
 	return any(host == h or host.endswith("." + h) for h in allowed)
 
 
@@ -222,6 +234,25 @@ def _refuse_subscribe():
 	frappe.throw(_("Could not turn on. Nothing changed."), frappe.PermissionError)
 
 
+def _no_trace(fn):
+	"""A server error inside a browser-facing endpoint must not reach Frappe's own error record: that keeps the
+	request data and the local variables, which here are the push address and the login (SEC-14). Anything that is
+	not Frappe's own refusal is withheld (the error name only) and the person gets the usual sentence."""
+	@functools.wraps(fn)
+	def wrapper(*args, **kwargs):
+		try:
+			return fn(*args, **kwargs)
+		except (frappe.PermissionError, frappe.ValidationError):
+			raise
+		except Exception as e:
+			# Frappe's error row also keeps the request's form data (the address is called "endpoint", which its own
+			# hide-list for words like "token" and "key" does not cover), so take it out before the row is made.
+			frappe.form_dict.pop("endpoint", None)
+			_withhold("web_push: an endpoint failed", e)
+			_refuse_subscribe()
+	return wrapper
+
+
 def _delete_rows(filters):
 	"""Hard delete: no Deleted Document copy of an address."""
 	frappe.db.delete(SUB, filters)
@@ -230,6 +261,7 @@ def _delete_rows(filters):
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=120)
+@_no_trace
 def state(endpoint=None, quiet=None):
 	"""What the strip needs to draw itself. Everything is about the caller; the body never names a person.
 
@@ -262,6 +294,7 @@ def state(endpoint=None, quiet=None):
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=10)
+@_no_trace
 def subscribe(endpoint):
 	"""Store the caller's browser address. The login is always the session's: nothing in the body picks it."""
 	user = _signed_in()
@@ -294,6 +327,7 @@ def subscribe(endpoint):
 
 @frappe.whitelist(methods=["POST"])
 @_limited(SELF_KEY, "user", limit=10)
+@_no_trace
 def unsubscribe(endpoint=None):
 	"""Remove the caller's row for this address. The answer is the same whether it existed or not."""
 	user = _signed_in()
@@ -451,7 +485,12 @@ BREAKER = 10                     # this many attempts with no success ends the r
 LAST_GOOD_EVERY = 30             # minutes between two writes of a company's "last good send"
 GAP_MINUTES = 15                 # no check for this long (a night, a stop, a flushed cache): start the work figures again
 ERROR_STOP = 20                  # Error Log rows made since the run began; above this the run stops counting work
+ERROR_LOOK = 20                  # look for those rows after every this many people
+ERROR_TITLES = [                 # the rows this check can make: its own, and the two inbox parts it counts through
+	"web_push: a check failed", "web_push: counting waiting work failed", "web_push: one person skipped",
+	"Loan reminders could not be read for Home", "New joiners could not be read for Home"]
 LAST_CHECK = "alvoraa_web_push_last_check"
+RESUME = "alvoraa_web_push_resume"    # the login a stopped run had reached; the next run starts there
 
 
 def daytime(moment):
@@ -533,22 +572,41 @@ def _run(started, total):
 	total["rebase"] = not last or not 0 <= (now - get_datetime(last)).total_seconds() <= GAP_MINUTES * 60
 	frappe.cache.set_value(LAST_CHECK, str(now))
 	people = sorted(frappe.get_all(SUB, pluck="user", distinct=True))
+	# A run that was stopped (out of time, a slow push service) starts the next run where it stopped, so the same
+	# logins at the end of the list are not starved run after run (OPS-25).
+	start = frappe.cache.get_value(RESUME)
+	if start:
+		k = bisect.bisect_left(people, start)
+		people = people[k:] + people[:k]
+	# `total` is a local of `run_check`, so it holds positions, never logins: Frappe's error record keeps locals.
 	for i in range(0, len(people), CHUNK):
+		total["base"] = total["next"] = i
 		if _halted(started, total):
-			return
+			break
 		_chunk(people[i:i + CHUNK], companies, started, total)
 		frappe.db.commit()    # state is saved per chunk, never while switched to a person: a kill repeats at most one chunk
 		if total["halt"]:
-			return
-		# OPS-69: a broken part writes an Error Log row for each person. Past a few rows, stop counting for this run.
-		if not total.get("no_counts") and frappe.db.count("Error Log", {"creation": [">=", total["error_rows_from"]]}) > ERROR_STOP:
-			total["no_counts"] = True
-			_log().warning("web_push stopped counting waiting work for this run: more than %d error rows", ERROR_STOP)
+			break
+	if total["halt"] and total.get("next") is not None:
+		frappe.cache.set_value(RESUME, people[total["next"]], expires_in_sec=24 * 60 * 60)
+	elif not total["halt"]:
+		frappe.cache.delete_value(RESUME)
+
+
+def _watch_errors(total):
+	"""OPS-69: a broken part writes an Error Log row for each person. Past a few rows made by this check, stop
+	counting work for this run. Only this check's own titles are counted, so another job's errors cannot switch
+	it off."""
+	if not total.get("no_counts") and frappe.db.count(
+			"Error Log", {"creation": [">=", total["error_rows_from"]], "method": ["in", ERROR_TITLES]}) > ERROR_STOP:
+		total["no_counts"] = True
+		_log().warning("web_push stopped counting waiting work for this run: more than %d error rows", ERROR_STOP)
 
 
 def _chunk(chunk, companies, started, total):
 	now = now_datetime()
 	kind_of = eligible(chunk, companies)
+	_drop_unqualified([u for u in chunk if u not in kind_of])
 	if not kind_of:
 		return
 	key_id = signing_key()[2]
@@ -567,30 +625,63 @@ def _chunk(chunk, companies, started, total):
 		recent.setdefault(r.for_user, []).append(r)
 	reached = []
 	since_look = 0       # browsers sent to since the last look at stop-all and the clock
-	for person in sorted(kind_of):
+	for place, person in enumerate(chunk):    # in the chunk's own order, so a resumed run keeps its place
+		if person not in kind_of:
+			continue
+		total["next"] = total["base"] + place
 		rows = [r for r in browsers.get(person, []) if r.key_id == key_id]
-		total["skipped_key"] += len(browsers.get(person, [])) - len(rows)
+		old = [r.name for r in browsers.get(person, []) if r.key_id != key_id]
+		if old:
+			# Made under another key (a rotation, or a copy of another site): it can never be sent to, so it goes.
+			total["skipped_key"] += len(old)
+			_delete_rows({"name": ["in", old]})
 		if not rows:
 			continue
 		total["people"] += 1
-		decision = _decide(person, kind_of[person] != "Website User", rows, recent.get(person, []), now,
-							total)
+		if total["people"] % ERROR_LOOK == 0:
+			_watch_errors(total)
+		try:
+			decision = _decide(person, kind_of[person] != "Website User", rows, recent.get(person, []), now,
+								total)
+		except Exception as e:
+			# One person's own data must not stop the run for everybody after them (OPS-25). The error kind only:
+			# no login, address or subject goes into the record.
+			_withhold("web_push: one person skipped", e)
+			continue
+		ok = False
 		if decision["push"]:
 			if since_look >= BATCH:
 				since_look = 0
 				if _halted(started, total):
 					return
 			total["pushed"] += 1
-			ok = _deliver(rows, ttl_for(now), total)
+			ok = _deliver(rows, total)
 			since_look += len(rows)
 			if ok:
 				reached.append(person)
-			if total["halt"]:
-				break
-		_save(person, rows, decision)
+		if total["halt"] and not ok:
+			break    # nothing reached this person: their state stays as it was, so the next check tries again
+		_save(person, rows, decision)    # saved BEFORE the stop, so a person with two browsers is not pushed twice
 		if decision["push"]:
 			frappe.db.commit()    # a push just left: its state is saved now, so a kill repeats at most this one person
+		if total["halt"]:
+			break
 	_note_last_good(reached, now)
+
+
+def _drop_unqualified(people):
+	"""People in this chunk who are not eligible: delete the rows of those whose login is off or deleted, or who
+	have no Active Employee record any more (a leaver saved by a direct write, a record deleted or moved to
+	another login). Rows of people who still have an Active record in a company whose switch is merely OFF are
+	kept: the HR card promises they come back when it is switched on (PRIV-7)."""
+	if not people:
+		return
+	enabled = frappe.get_all("User", filters={"name": ["in", people], "enabled": 1}, pluck="name")
+	active = set(frappe.get_all("Employee", filters={"user_id": ["in", enabled], "status": "Active"},
+	                            pluck="user_id")) if enabled else set()
+	gone = [u for u in people if u not in active]
+	if gone:
+		_delete_rows({"user": ["in", gone]})
 
 
 def _decide(person, office, rows, recent, now, total):
@@ -662,20 +753,20 @@ def _save(person, rows, decision):
 						update_modified=False)
 
 
-def _deliver(rows, ttl, total):
+def _deliver(rows, total):
 	"""One push to each of the person's browsers. True when at least one was accepted."""
 	reached = False
 	for r in rows:
 		if not address_ok(r.endpoint):
 			# Not on the list (a host taken off it since): this one row goes, the others carry on (AC-40). An
 			# empty list is "not set up", not "every address is bad": nothing is deleted and the run stops.
-			if not _config().get(HOSTS):
+			if not _hosts():
 				total["halt"] = total["halt"] or "stopped"
 				return reached
 			total["gone"] += 1
 			_delete_rows({"name": r.name})
 			continue
-		status = _attempt(r.endpoint, ttl, total)
+		status = _attempt(r.endpoint, total)
 		if status is NOT_SENT:
 			total["halt"] = total["halt"] or "stopped"
 			return reached
@@ -699,12 +790,29 @@ def _deliver(rows, ttl, total):
 	return reached
 
 
-def _attempt(endpoint, ttl, total):
-	"""One send, and one retry after a short wait for a timeout or a 5xx."""
+def _ttl_now(total):
+	"""The time left until 21:00, read at the moment of the send (a slow push service can carry a batch past
+	closing time). 0 ends the run: nothing is sent at night (PRIV-6)."""
+	now = now_datetime()
+	ttl = ttl_for(now)
+	if ttl <= 0 or not daytime(now):
+		total["halt"] = total["halt"] or "night"
+		return 0
+	return ttl
+
+
+def _attempt(endpoint, total):
+	"""One send, and one retry after a short wait for a timeout or a 5xx. The TTL is worked out again for each."""
+	ttl = _ttl_now(total)
+	if not ttl:
+		return NOT_SENT
 	total["attempts"] += 1
 	status = send(endpoint, ttl)
 	if status is not NOT_SENT and (status == NO_ANSWER or status >= 500):
 		time.sleep(RETRY_WAIT)
+		ttl = _ttl_now(total)
+		if not ttl:
+			return NOT_SENT
 		total["attempts"] += 1
 		status = send(endpoint, ttl)
 	return status
@@ -729,6 +837,7 @@ def drop_for_disabled_user(doc, method=None):
 	try:
 		if not doc.enabled:
 			_delete_rows({"user": doc.name})
+			frappe.defaults.clear_user_default(QUIET, doc.name)
 	except Exception:
 		_log().warning("web_push could not remove the rows of a disabled login")
 
@@ -740,5 +849,6 @@ def drop_for_leaver(doc, method=None):
 		if doc.user_id and doc.status != "Active" and not frappe.db.exists(
 				"Employee", {"user_id": doc.user_id, "status": "Active", "name": ["!=", doc.name]}):
 			_delete_rows({"user": doc.user_id})
+			frappe.defaults.clear_user_default(QUIET, doc.user_id)
 	except Exception:
 		_log().warning("web_push could not remove the rows of a leaver")

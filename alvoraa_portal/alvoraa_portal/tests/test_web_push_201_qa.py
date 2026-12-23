@@ -333,11 +333,11 @@ class QaKilledRun(CheckBase):
 		real = web_push._deliver
 		state = {"n": 0}
 
-		def die_on_second(rows, ttl, total):
+		def die_on_second(rows, total):
 			state["n"] += 1
 			if state["n"] == 2:
 				raise SystemExit("killed")
-			return real(rows, ttl, total)
+			return real(rows, total)
 
 		with patch.object(web_push, "CHUNK", 1), patch.object(web_push, "_deliver", die_on_second):
 			with self.assertRaises(SystemExit):
@@ -579,7 +579,8 @@ class QaTheRequest(CheckBase):
 			gone = self.subscribe("Rahul", 10 + status)
 			total = {"attempts": 0, "sent": 0, "gone": 0, "rejected": 0, "failed": 0, "halt": ""}
 			self.fake.status = status
-			web_push._deliver([frappe._dict(name=web_push._name(gone), endpoint=gone)], 60, total)
+			with patch.object(web_push, "now_datetime", return_value=day_at(10, 0)):
+				web_push._deliver([frappe._dict(name=web_push._name(gone), endpoint=gone)], total)
 			self.assertEqual(total["gone"], 1)
 			self.assertFalse(frappe.db.exists(SUB, web_push._name(gone)))
 			self.assertFalse(frappe.db.exists("Deleted Document", {"deleted_doctype": SUB}))
@@ -590,13 +591,15 @@ class QaTheRequest(CheckBase):
 		with patch.object(web_push.time, "sleep", lambda s: waits.append(s)):
 			self.fake.status = 429
 			total = {"attempts": 0, "sent": 0, "gone": 0, "rejected": 0, "failed": 0, "halt": ""}
-			web_push._deliver([frappe._dict(name="a", endpoint=address("a")), frappe._dict(name="b", endpoint=address("b"))],
-			                  60, total)
+			with patch.object(web_push, "now_datetime", return_value=day_at(10, 0)):
+				web_push._deliver([frappe._dict(name="a", endpoint=address("a")), frappe._dict(name="b", endpoint=address("b"))],
+				                  total)
 			self.assertEqual((waits, total["halt"], len(self.fake.calls)), ([], "rate_limited", 1))
 			self.fake.calls.clear()
 			self.fake.status = 503
 			total = {"attempts": 0, "sent": 0, "gone": 0, "rejected": 0, "failed": 0, "halt": ""}
-			web_push._deliver([frappe._dict(name="a", endpoint=address("a"))], 60, total)
+			with patch.object(web_push, "now_datetime", return_value=day_at(10, 0)):
+				web_push._deliver([frappe._dict(name="a", endpoint=address("a"))], total)
 			self.assertEqual((waits, total["failed"], len(self.fake.calls)), ([2], 1, 2), "one retry, then failed")
 
 	def test_a_row_on_a_host_no_longer_on_the_list_must_not_stop_everyone_after_it(self):
@@ -709,6 +712,10 @@ class QaCost(CheckBase):
 		self.assertEqual((len(spy.all), enqueue.call_count), (0, 0))
 
 	def test_the_notices_page_stays_inside_its_statement_ceiling_of_14(self):
+		# `clean()` clears the person's cache at every set-up, so the first call pays 8 cold-cache statements for the
+		# User record that a signed-in person's request never pays. Warm it, then measure.
+		with as_user("Rahul"):
+			notices.notices_feed(see_all=1)
 		with as_user("Rahul"), SqlSpy() as spy:
 			notices.notices_feed(see_all=1)
 		self.assertLessEqual(len(spy.all), 14, "%d statements" % len(spy.all))

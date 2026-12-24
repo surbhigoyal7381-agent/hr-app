@@ -848,6 +848,7 @@ def month(year=None, month=None, employee=None):
 	if is_self:
 		# Slice 103: so the day-fix form is drawn right. Display only; the document hook is the rule.
 		out["proof_fix"] = attendance_proof.proof_needed(me.company, False)
+		out["proof_away"] = attendance_proof.proof_needed(me.company, False, away=True)   # ALV-789: a timed away request
 	# Slice 084: which of the person's OWN days the employee window refuses, and
 	# their joining date when it is older than the boundary. Only on their own
 	# month: another person's month is built from a field list with no joining
@@ -1407,7 +1408,7 @@ def raise_correction(from_date, to_date=None, reason=None, explanation=None,
 
 	# Slice 103: proof asked for by the company, refused before anything is claimed or created.
 	# The document hook is the rule; this is the same answer, said first and in words.
-	if not str(file_id or "").strip() and attendance_proof.proof_needed(me.company, bool(held) or bool(away)):
+	if not str(file_id or "").strip() and attendance_proof.proof_needed(me.company, bool(held), away=bool(away)):
 		frappe.throw(attendance_proof.missing_sentence())
 
 	# Claimed before the request is created, for the same reason as a claim's
@@ -3156,8 +3157,9 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 	# which is exactly what that test is for.
 	with portal_filing():
 		doc.insert()
-	if held:
-		# Slice 104, D3: the employee is told, in this request. A failed write never undoes the filing; the
+	if held or away:
+		# Slice 104, D3 (and ALV-789, owner 24 Dec 2026, for a timed On Duty / Work From Home / Field Work /
+		# Training request): the employee is told, in this request. A failed write never undoes the filing; the
 		# morning job makes the missing row (held_reminders._repair_told).
 		try:
 			frappe.db.savepoint("held_told")

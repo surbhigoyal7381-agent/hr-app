@@ -216,6 +216,7 @@ const FIX = "Sent to HR.";
   byId(host, "ac-explain").value = "She told me by phone";
   window.acSubmit("2026-12-11"); await settle(120);
   check(txt(byId(host, "ac-refusal")) === "Add when Meera came in and when Meera left.", "W9: the manager's missing-time sentence");
+
   pick(6, 15, "PM", 9, 40, "AM");
   check(/Meera left before coming in\. Check the two times\./.test(txt(byId(host, "ac-at-says"))), "W11: the manager's out-before-in sentence");
   pick(9, 40, "AM", 6, 15, "PM");
@@ -245,6 +246,19 @@ const FIX = "Sent to HR.";
       after: { status: "Present", hours: 8.6, punches: [{ time: "09:40", m: 580 }, { time: "18:15", m: 1095 }] } } });
   const cd = doc.createElement("div"); cd.innerHTML = card;
   check(/Meera Rao · On Duty/.test(txt(cd)) && /Asks to add 9:40 AM as IN, 6:15 PM as OUT/.test(txt(cd)) && /typed by the employee, not scanned/.test(txt(cd)), "HR's card shows the reason and the typed times (drew: " + txt(cd).slice(0, 200) + ")");
+
+  // F1 (owner, 24 Dec 2026): a timed request asks for proof when EITHER proof switch is on (the page says it as the server does).
+  host = open(true, DAY); choose(host, "On Duty");
+  pick(9, 40, "AM", 6, 15, "PM");
+  byId(host, "ac-explain").value = "Client visit";
+  window.acState.data.proof_fix = false; window.acState.data.proof_away = true;
+  const beforeProof = count("raise_correction");
+  window.acSubmit("2026-12-11"); await settle(120);
+  check(count("raise_correction") === beforeProof && /Your company needs proof for this fix\./.test(txt(byId(host, "ac-refusal"))),
+        "F1: with the held-day switch on and no file, a timed request is said to need proof and nothing is sent (said: " + txt(byId(host, "ac-refusal")) + ")");
+  window.acState.data.proof_away = false;
+  window.acSubmit("2026-12-11"); await settle(250);
+  check(count("raise_correction") === beforeProof + 1, "F1 control: with neither switch on the same request is sent");
 
   console.log("### away times DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);

@@ -89,3 +89,42 @@ Not run: the ~36 other test files that mention the four reasons; a real phone.
 - **D4** a person with no shift sent times is told "No shift is set, so times cannot be added. Ask HR to set one." (14 words) instead of the short-day advice.
 - **D5** corrected above.
 - **More differences the tester found** (for the owner; none changed): (8) with several days chosen the manager's form also shows the existing long line "Several days: only reasons that put a day right are offered..." and a count of Absent days; the prototype shows only its own two lines. (9) the manager's blue line and the button for several days ("Ask HR to fix 2 days") keep the product's existing words, not the prototype's. (10) On a night shift, before the person's day sheet has loaded, a time before the shift's start is read as the next day; the prototype uses the start of the punch window. The page has no window until the day sheet arrives; the server decides in the end. (11) "First day: Fri 11 Dec 2026" shows the year: it is the existing `bkDay` helper, shared with slice 096.
+
+## Review fix round (24 Dec, after 05-review, 06-security-review, 07-devops-inputs)
+
+Fixed (each with a test seen to fail first, by name):
+
+| Finding | What changed | Test |
+|---|---|---|
+| R1 (P1) | `test_away_reason_times_alv789_qa.py` imports `get_holiday_list_for_employee` from `erpnext.setup.doctype.employee.employee`, where it is defined. `check_app_integrity.py`: 1375 checks, OK | the script itself |
+| R2 (P1) | `acAtMode` shows no boxes when the day sheet says `blocked`, so a hand-marked or final-slip day still takes the no-time request | DOM "R2: a blocked day shows no time boxes", "R2: and the no-time request still goes, with no times". Server side: the existing `test_what_was_allowed_before_is_still_allowed` (hand-marked day, no-time On Duty files) |
+| R3 | with times, the toast is skipped only when the sentence was written beside the button, so a lost connection says "We could not reach the office." | DOM "R3: a lost connection with times says so in a message" |
+| R4 / F6 | `punch_fix.final_status` is the one place that says Work From Home; the review card and `apply` both use it, and the approval log line logs the stored status | `test_the_review_card_says_the_status_the_day_is_stored_with` |
+| R5 | `acRoute` / `acRouteSync`: with the boxes showing, the grey line, the button and the sent toast use `route_punch` | DOM "R5: ..." (three checks) |
+| F2 | `_keep_away_rules_on_every_door` in `punch_fix.validate`: a timed request with one of the four reasons needs words, on the Desk, REST and import too, and on an edit. A request that already exists with no words still saves and is approved | `test_a_timed_away_request_needs_words_on_the_desk_and_rest_and_an_old_one_without_words_still_saves_and_is_approved` |
+| F3 | the same function: an edit cannot take the times off a request that had them (the no-time refusal is asked again) and cannot newly tick a half day over times. Old no-time requests still save | `test_an_edit_cannot_take_the_times_off_or_tick_a_half_day_and_an_old_no_time_request_still_saves` |
+| R12 | one `predated()` in `tests/utils.py`, narrowed to the four away reasons (the ALV-770 filing refusal for missed-punch reasons is no longer hidden). Removed the six inner `with predated():` blocks, the copied patch in `test_attendance_correction.py`, the dead tag-stripping `replace` in `acSubmit`, and the literal list of four reasons in `acPfPaint` (now `AC_AWAY4`) | the files that use it, re-run (see the report) |
+
+F2 and F3 are for the four away reasons only, as the portal rule was. A missed-punch request with a time and no words is not newly refused on the Desk.
+
+### Decided by the owner on 24 Dec 2026 and built in this round
+
+**F1 / R8, "yes, ask for proof if either switch is on".** A timed On Duty, Work From Home, Field Work or Training request asks for proof when the company's ordinary proof switch (`alvoraa_require_proof_fix`) OR its held-day switch (`alvoraa_require_proof_held`) is on. One rule, three places that now agree:
+- the server's check in `raise_correction` and the document hook (`attendance_proof.proof_needed(..., away=True)`, `_needs_proof`);
+- the form's own check, which now reads `proof_away` from the day's data when the time boxes show (it used to be skipped there);
+- the file box is drawn for every own request already; only its "required" label still follows the ordinary switch (cosmetic, not changed).
+
+Affected requests: only a timed request with one of the four away reasons, filed by the person. NOT affected: a missed-punch request (Forgot to Punch and the others, which keep the held-day switch alone), a no-time request of any reason (ordinary switch alone), and anything a manager or HR files. A manager's or HR's request has never asked for proof (it is stamped 0 for the person's own proof), so "the same rule for a manager" means the same as before: none asked. Test: `test_the_manager_door_never_asks_for_proof_whatever_the_switches_say`.
+The tester's Q34 said the ordinary switch alone did NOT ask; that was the old rule. It is rewritten to the new rule.
+
+**R6 / F5, "yes, tell the person at once with both times".** When a manager files a timed away request for a report, the person gets a notice at once. It is the same Notification Log row (type Alert, so it is never emailed) that a manager's held-day time already sends, and `notices.py` shows it in the portal by the fixed start "Your supervisor added". The sentence:
+- title: "Your supervisor added On Duty 9:40 AM and 6:15 PM for 11 Dec. HR will decide. Tell HR if this is wrong."
+- body: "Arjun Nair added On Duty 9:40 AM and 6:15 PM for 11 Dec. If this is not right, say so on the day and HR will see it."
+One time only reads "On Duty 9:40 AM". The notice is written after the request is saved, inside a savepoint; if it fails it is logged and the filing stands. No notice when the person files for themselves. The morning job (`_repair_told`) already skips a request that has a row, so it does not tell twice; if the row is missing it makes it, now with both times (the job reads the reason and the second time too). HR filing in Desk has no notice, as for a held day (HR's own filings are skipped on purpose in `_repair_told`); the owner's words covered the manager. Tests in `AwayTimesManagerDoor`.
+
+### Still open, waiting for the owner (not changed)
+
+- F4: HR editing the times of a manager-filed request and then approving it.
+- R11: "Not right" turns a Work From Home replacement into a missed-punch request, so the day ends Present.
+- R9: the manager's own approval row shows only the first time.
+- R10: night shift before the day sheet loads reads a 9:45 PM arrival as the next day.

@@ -6,11 +6,12 @@ leaves it. Every refusal has a control beside it showing the same act works wher
 """
 
 import json
+from unittest import mock
 
 import frappe
 
 from alvoraa_portal import attendance_correction as ac
-from alvoraa_portal import held_day, punch_fix
+from alvoraa_portal import held_day, held_reminders, punch_fix
 from alvoraa_portal.tests import test_bulk_fix_096 as bf
 from alvoraa_portal.tests import test_no_time_request_alv770 as nt
 from alvoraa_portal.tests import test_punch_fix_087 as base
@@ -299,6 +300,30 @@ class AwayTimes(base.PunchFixCase):
 		self.absent_day()
 		self.assertIn(EMPLOYEE_NO_TIME, self.refused(lambda: self.raise_as_employee("Other")))
 
+	def test_a_timed_away_request_asks_for_proof_when_either_switch_is_on_and_a_missed_punch_does_not_move(self):
+		"""Owner, 24 Dec 2026: proof is asked when the ordinary switch OR the held-day switch is on. A missed-punch
+		request keeps its own single switch (the proof_103 family is that control)."""
+		from alvoraa_portal import attendance_proof
+		for fix, held in ((0, 0), (1, 0), (0, 1), (1, 1)):
+			self.clear_day()
+			self.absent_day()
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, fix, update_modified=False)
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, held, update_modified=False)
+			label = "ordinary=%s held-day=%s" % (fix, held)
+			self.assertEqual(attendance_proof.proof_needed(self.h.company, False, away=True), bool(fix or held), label)
+			if fix or held:
+				with self.assertRaises(frappe.ValidationError) as cm:
+					self.raise_with_times("On Duty")
+				self.assertIn(attendance_proof.missing_sentence(), str(cm.exception), label)
+				self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}), label)
+			else:
+				self.assertTrue(self.raise_with_times("On Duty")["name"], label)
+		# the missed-punch answer is still the held-day switch alone
+		self.assertTrue(attendance_proof.proof_needed(self.h.company, True))
+		frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, 0, update_modified=False)
+		self.assertFalse(attendance_proof.proof_needed(self.h.company, True))
+		self.assertTrue(attendance_proof.proof_needed(self.h.company, False), "ordinary request: ordinary switch")
+
 	def test_an_approved_typed_away_request_cannot_be_cancelled(self):
 		att, _n = self.absent_day()
 		out = self.raise_with_times("On Duty")
@@ -389,3 +414,58 @@ class AwayTimesManagerDoor(bf.BulkCase):
 		out = self.as_boss(lambda: ac.raise_for_report(employee=self.emp, from_date=self.day, reason="On Duty",
 		                                               explanation="Client visit"))
 		self.assertTrue(out["name"])
+
+
+	# ── ALV-789 (owner, 24 Dec 2026): a manager's timed request tells the person at once, with both times ──────────
+	def notices(self, name):
+		return frappe.get_all("Notification Log", filters={"document_type": "Attendance", "document_name": name},
+		                      fields=["for_user", "subject", "description", "type"])
+
+	def test_the_manager_door_never_asks_for_proof_whatever_the_switches_say(self):
+		for fix, held in ((1, 0), (0, 1), (1, 1)):
+			frappe.db.delete(REQUEST, {"employee": self.emp})
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, fix, update_modified=False)
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, held, update_modified=False)
+			doc = frappe.get_doc(REQUEST, self.raise_for(self.emp)["name"])
+			self.assertEqual(doc.alvoraa_proof_required, 0, "ordinary=%s held-day=%s" % (fix, held))
+
+	def test_the_person_is_told_at_once_with_both_times_the_day_the_reason_and_who_filed_it(self):
+		out = self.raise_for(self.emp)
+		rows = self.notices(out["name"])
+		self.assertEqual(len(rows), 1)
+		self.assertEqual(rows[0].for_user, frappe.db.get_value("Employee", self.emp, "user_id"))
+		self.assertEqual(rows[0].type, "Alert", "Alert, so Frappe never emails it")
+		boss = frappe.db.get_value("Employee", {"user_id": self.boss_email}, "employee_name")
+		for needle in ("On Duty", "9:40 AM", "6:15 PM"):
+			self.assertIn(needle, rows[0].subject)
+		self.assertTrue(rows[0].subject.startswith(held_reminders.D3_START), "the portal shows it by this start")
+		self.assertIn(boss, rows[0].description)
+		self.assertIn("6:15 PM", rows[0].description)
+
+	def test_a_request_the_person_files_for_themselves_sends_no_notice(self):
+		frappe.set_user(frappe.db.get_value("Employee", self.emp, "user_id"))
+		try:
+			out = ac.raise_correction(self.day, reason="On Duty", explanation="Client visit",
+			                          missing_time="09:40", missing_time_2="18:15")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.notices(out["name"]), [])
+
+	def test_filing_still_succeeds_when_the_notice_cannot_be_written(self):
+		with mock.patch.object(held_reminders, "tell_employee", side_effect=RuntimeError("boom")):
+			out = self.raise_for(self.emp)
+		self.assertTrue(frappe.db.exists(REQUEST, out["name"]))
+		self.assertEqual(self.notices(out["name"]), [])
+
+	def test_the_next_morning_does_not_tell_again_and_makes_a_missing_notice_with_both_times(self):
+		out = self.raise_for(self.emp)
+		today = frappe.utils.nowdate()
+		first = self.notices(out["name"])
+		held_reminders._repair_told(self.h.company, today)   # other leftovers on this company may be told here; this request must not be
+		self.assertEqual(self.notices(out["name"]), first, "told once at filing, not again in the morning")
+		frappe.db.delete("Notification Log", {"document_type": "Attendance", "document_name": out["name"]})
+		held_reminders._repair_told(self.h.company, today)
+		rows = self.notices(out["name"])
+		self.assertEqual(len(rows), 1)
+		for needle in ("On Duty", "9:40 AM", "6:15 PM"):
+			self.assertIn(needle, rows[0].subject)

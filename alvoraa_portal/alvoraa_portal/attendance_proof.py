@@ -40,14 +40,17 @@ def needs_sentence():
 	return _("This request needs proof and has none. Decline it, or attach proof to it in Desk first.")
 
 
-def proof_needed(company, held):
+def proof_needed(company, held, away=False):
 	"""Does this company ask for proof on this kind of fix? One fresh read, never the cache.
-	An unreadable switch means yes."""
+	An unreadable switch means yes. `away` is a timed On Duty, Work From Home, Field Work or Training request
+	(ALV-789, owner, 24 Dec 2026): proof is asked when EITHER the ordinary switch or the held-day one is on."""
 	from alvoraa_portal import held_day
 
 	if not company:
 		return True
 	try:
+		if away:
+			return any(cint(v) for v in frappe.db.get_value("Company", company, [held_day.PROOF_FIX, held_day.PROOF_HELD]))
 		return bool(cint(frappe.db.get_value(
 			"Company", company, held_day.PROOF_HELD if held else held_day.PROOF_FIX)))
 	except Exception:
@@ -60,7 +63,8 @@ def _needs_proof(doc):
 
 	user_id, company = frappe.db.get_value("Employee", doc.employee, ["user_id", "company"])
 	own = bool(user_id) and (doc.get("owner") or frappe.session.user) == user_id
-	return own and proof_needed(company, punch_fix.is_punch_fix(doc))
+	timed = punch_fix.is_punch_fix(doc)
+	return own and proof_needed(company, timed, away=bool(timed and doc.reason in punch_fix.AWAY_REASONS))
 
 
 def stamp_proof_required(doc, method=None):

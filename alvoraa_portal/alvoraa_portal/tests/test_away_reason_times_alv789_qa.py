@@ -401,14 +401,13 @@ class AwayQa(base.PunchFixCase):
 		print("Q33 only a second time sent: first=%r second=%r" % (doc.alvoraa_missing_time, doc.get(punch_fix.SECOND)))
 		self.assertFalse(doc.alvoraa_missing_time or doc.get(punch_fix.SECOND), "nothing half-stored")
 
-	def test_Q34_a_timed_away_request_follows_the_missing_time_proof_switch_like_add_missing_time_and_not_the_other_one(self):
-		"""`proof_needed(company, True)` reads the held / missing-time switch, the one `punch_fix.send` reads. The no-time
-		away request read the other (typed-fix) switch. So a company with only the missing-time switch on is now asked for
-		proof on a timed On Duty request, where it was not asked before."""
+	def test_Q34_a_timed_away_request_asks_for_proof_when_either_proof_switch_is_on(self):
+		"""Owner, 24 Dec 2026 (ALV-789 F1): proof is asked when the ordinary switch OR the missing-time switch is on.
+		The first version of this test said the ordinary switch alone did not ask; that is no longer the rule."""
 		self.absent_day()
 		frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 1, update_modified=False)
-		self.assertTrue(self.file("On Duty")["name"], "the other switch alone does not stop a timed away request")
-		frappe.db.delete(REQUEST, {"employee": self.emp})
+		frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, 0, update_modified=False)
+		self.refused(lambda: self.file("On Duty"))
 		frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 0, update_modified=False)
 		frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, 1, update_modified=False)
 		text = self.refused(lambda: self.file("On Duty"))

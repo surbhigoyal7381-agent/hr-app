@@ -24,7 +24,7 @@ AS_AT = "2026-12-24"
 WRITE = re.compile(r"^\s*(insert|update|delete|replace|alter|create|drop|truncate)\b", re.I)
 
 
-class ScriptQA(Seat208):
+class ScriptBase(Seat208):
 	def setUp(self):
 		super().setUp()
 		self.script = script()
@@ -84,6 +84,8 @@ class ScriptQA(Seat208):
 		with open(os.path.join(self.out, name)) as f:
 			return json.load(f)
 
+
+class ScriptQA(ScriptBase):
 	# ── dry run ──
 
 	def test_a_dry_run_sends_no_write_to_the_database(self):
@@ -210,6 +212,7 @@ class ScriptQA(Seat208):
 		                  for n in os.listdir(self.out)
 		                  if os.stat(os.path.join(self.out, n)).st_mode & 0o077}
 		self.assertEqual(open_to_others, {})
+		self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o700)
 
 	def test_every_new_file_including_undo_is_private(self):
 		self.full_seat_and_two_unseated(leaver=True)
@@ -222,3 +225,101 @@ class ScriptQA(Seat208):
 		modes = {n: stat.S_IMODE(os.stat(os.path.join(self.out, n)).st_mode) for n in os.listdir(self.out)}
 		self.assertIn("undo.json", modes)
 		self.assertEqual({m for m in modes.values()}, {0o600}, modes)
+
+
+class ScriptQARoundTwo(ScriptBase):
+	"""The undo after the fix round: which file it takes, what order, and which site it accepts."""
+
+	def two_runs(self):
+		"""Run 1 raises the keeper seat and makes the porter seat. Run 2 adds one more person to each."""
+		self.full_seat_and_two_unseated()
+		s0 = self.state()
+		self.go()
+		self.go(apply=True)
+		first = self.load("undo.json")["run"]
+		s1 = self.state()
+		self.person("Zq208LateKeeper", self.role_a)
+		self.person("Zq208LatePorter", self.role_b)
+		frappe.db.commit()
+		self.go()
+		self.go(apply=True)
+		return first, s0, s1
+
+	def over_filled(self):
+		held = {}
+		for r in frappe.get_all(ASSIGNMENT, fields=["position", "weight", "to_date"], limit_page_length=0):
+			if not r.to_date:
+				held[r.position] = held.get(r.position, 0) + r.weight / 100.0
+		return {p: (n, frappe.db.get_value(POSITION, p, "seats")) for p, n in held.items()
+		        if n > frappe.db.get_value(POSITION, p, "seats") + 0.01}
+
+	def test_newest_first_then_the_first_run_restores_everything(self):
+		first, s0, s1 = self.two_runs()
+		self.go(undo=True)
+		self.assertEqual(self.state(), s1)
+		self.go(undo=True, run_id=first)
+		self.assertEqual(self.state(), s0)
+
+	def test_today_a_second_undo_with_no_run_named_is_refused(self):
+		"""The newest file stays after it is undone, so the first run has to be named."""
+		first, s0, s1 = self.two_runs()
+		self.go(undo=True)
+		with self.assertRaises(SystemExit):
+			self.go(undo=True)
+		self.assertEqual(self.state(), s1)
+
+	def test_undoing_the_first_run_under_a_later_one_is_refused_or_leaves_no_seat_over_full(self):
+		first, s0, s1 = self.two_runs()
+		s2 = self.state()
+		try:
+			self.go(undo=True, run_id=first)
+		except SystemExit:
+			self.assertEqual(self.state(), s2)
+			return
+		self.assertEqual(self.over_filled(), {})
+
+	def test_undo_is_refused_on_a_copy_where_the_run_never_happened_but_a_seat_count_changed(self):
+		"""A copy taken before the run, on which HR then edited one seat count."""
+		f = self.full_seat_and_two_unseated()
+		self.go()
+		self.go(apply=True)
+		saved = self.load("undo.json")
+		self.go(undo=True)                        # the site is now "as before the run"
+		frappe.db.delete("Deleted Document", {"deleted_doctype": ("in", [ASSIGNMENT, POSITION])})
+		frappe.db.set_value(POSITION, f.keeper, "seats", 5)       # an ordinary edit by HR
+		with open(os.path.join(self.out, "undo.json"), "w") as fh:
+			json.dump(saved, fh)
+		with self.assertRaises(SystemExit):
+			self.go(undo=True)
+		self.assertEqual(frappe.db.get_value(POSITION, f.keeper, "seats"), 5)
+
+	def test_today_an_ordinary_twin_with_room_is_passed_over_for_hr(self):
+		"""Two seats fit. The script picks the roomier, finds it is a manager's seat and stops there."""
+		a = self.seat("Zq208 Twin Manager", self.role_a, seats=5)
+		self.seat("Zq208 Twin Plain", self.role_a, seats=2)
+		self.pos("Zq208 Twin Child", parent=a, company=self.company)
+		who = self.person("Zq208Twin", self.role_a)
+		frappe.db.commit()
+		plan = self.go()
+		self.assertIn(who, [r["employee"] for r in plan["by_hand"]])
+		self.assertIn("only fitting seat", [r for r in plan["by_hand"] if r["employee"] == who][0]["why"])
+
+	def test_a_new_position_under_a_by_hand_manager_still_reports_to_the_managers_seat(self):
+		"""HR seats the manager later. The team's new position must not be left hanging."""
+		a = self.seat("Zq208 Lead Seat", self.role_a, seats=2)
+		self.pos("Zq208 Lead Child", parent=a, company=self.company)
+		boss = self.person("Zq208Lead", self.role_a)
+		self.person("Zq208Member", self.role_b, boss=boss)
+		frappe.db.commit()
+		plan = self.go()
+		self.assertIn(boss, [r["employee"] for r in plan["by_hand"]])
+		self.assertEqual([p["parent"] for p in plan["new_positions"]], [a])
+
+	def test_today_a_position_the_run_makes_is_filled_even_when_it_manages_another(self):
+		boss = self.person("Zq208NewBoss", self.role_b)
+		self.person("Zq208NewReport", self.role_a, boss=boss)
+		frappe.db.commit()
+		plan = self.go()
+		made = {p["title"]: p for p in plan["new_positions"]}
+		parents = {p["parent"] for p in made.values()}
+		self.assertIn(boss, [r["employee"] for r in plan["seating"] if r["position"] in parents])

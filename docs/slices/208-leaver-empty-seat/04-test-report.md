@@ -4,192 +4,148 @@ ticket: ALV-793
 artifact: 04-test-report
 author: hrms-test-automation-engineer
 date: 2026-12-24
-tested: 95a2fdc0 (branch slice/alv-793-leaver-empty-seat), product code not changed
+tested: round 2 on 3645a8b7 (round 1 on 95a2fdc0); product code not changed by me
 risk tier: 1
 ---
 
-# 208 - independent test report
+# 208 - independent test report, round 2
 
-## Verdict: **Fail** (for the DTC script and the joiner rule). The leaver part passes.
+## Verdict: **Pass with known defects** (the leaver rule and the joiner rule pass; three script defects are open)
 
-Ending a leaver's seat does what was approved, on every screen I could call. Four defects
-remain: one in seating joiners, three in the one-time DTC script.
+The four round-1 defects (D1 to D4) are fixed, and each fix was broken again and seen to fail.
+Three new problems are in the one-time script. **Three of my tests fail on this head, so CI will be
+red if it is pushed as it is** (they are in `alvoraa_portal`, which CI runs).
 
-## 1. Defects
+D7 touches the very first DTC run. Fix it, or HR must set two "Reports To" fields by hand.
+
+## 1. Open defects
 
 | Id | Level | What happens | Test (fails today) |
 |---|---|---|---|
-| D1 | **P1** | Two joiners entered ahead of time can both be put in a one-place seat | `test_two_joiners_entered_ahead_never_overfill_a_one_place_seat` |
-| D2 | **P2** | A script run that stops half way, with no leaver link ended, cannot be undone | `test_stopped_while_seating_with_no_leaver_can_be_undone`, `test_stopped_while_making_positions_with_no_leaver_can_be_undone` |
-| D3 | **P2** | A second apply from the same folder overwrites the first run's undo file | `test_a_later_run_in_the_same_folder_keeps_the_first_runs_undo_file` |
-| D4 | **P3** | A sheet that already exists with loose permissions stays readable by others | `test_the_files_are_private_even_when_the_folder_already_had_them` |
+| D5 | **P2** | Undo is accepted on a copy where the run never happened, if a seat count differs | `test_undo_is_refused_on_a_copy_where_the_run_never_happened_but_a_seat_count_changed` |
+| D6 | **P2** | Undoing an older run while a later one stands leaves a seat over full | `test_undoing_the_first_run_under_a_later_one_is_refused_or_leaves_no_seat_over_full` |
+| D7 | **P2** | A new position under a manager who is left for HR is made with no parent | `test_a_new_position_under_a_by_hand_manager_still_reports_to_the_managers_seat` |
+| D8 | P4 | The HR sheet says "the only fitting seat" even when another ordinary seat with room fits | recorded by `test_today_an_ordinary_twin_with_room_is_passed_over_for_hr` |
 
-**D1.** Cause: `_place_by_designation` (`hiring.py`) counts who is in the seat on the joining day
-only (and today). Somebody who starts later is not counted.
-Steps: one seat "Store Manager, Ambala", 1 place, empty. Enter employee A, joining in 20 days.
-Enter employee B, joining in 10 days. Both are put in the seat. From day 20 it has 2 people in
-1 place; no error and no message says so. The same happens when HR has placed somebody in
-advance with "Put them in" and a later-entered joiner starts earlier (inference from the same
-code; the test covers the two-joiner case).
+**D5.** Cause: the new undo check also accepts `raised_here` (any seat count differs from the
+file) and `made_here` (a position with the same title exists). Steps: apply on one copy of a
+site; on another copy where it never ran, change that seat's count; run `--undo` with the first
+copy's folder. It is accepted and writes the old counts over HR's figure. It needs an operator
+mistake. The engineer's own copy test was changed to use a file with no ended links, no deletes,
+no positions and the current seat counts; no real copy of a file looks like that.
 
-**D2.** Cause: `undo_run` refuses unless it finds a seated link of the run, or a history row on
-an ended link. Seat counts and new positions are committed before seating starts and leave
-neither. Steps: a company with no leaver to free; dry run; apply; make the first seat insert
-(or first position insert) fail; run `--undo`. It answers "Refused: nothing from run ... is on
-this site". The seat counts and positions stay changed. On DTC's first run the 23 ended links
-are committed first, so the check passes there; it bites a later run, or Grace.
+**D6.** Cause: `undo_run` does not look for later runs. Steps: run 1 raises a seat to 2 and seats
+somebody; run 2 seats another person in that seat; `--undo --run <run 1>`. It prints "Undone";
+the seat count goes back to 1 with 2 people in it. Undoing newest first restores everything
+exactly (tested).
 
-**D3.** Cause: `undo.json` has a fixed name. Steps: dry run, apply, dry run again (the "needs a
-look" sheet tells the operator to run it again later), apply again. `undo.json` now holds the
-second run; the first run can no longer be undone by the script.
+**D7.** Cause: a person listed for HR is left out of the script's "who sits where" map, so the
+new position made for their team finds no parent. Steps: a manager whose only fitting seat has
+positions under it, plus one report who needs a new position. The new position has no "Reports
+To". The old script (95a2fdc0) set it. At DTC size with invented people: **2 new positions (8 and
+3 people) have no parent**. They would show as separate tops on the org chart, also after HR
+seats the manager. Sheet 3 says "none yet"; nothing tells HR which seat they belong under.
 
-**D4.** Cause: `umask` only affects new files. Steps: put a file `4-people-to-seat.csv` with mode
-0644 in the out folder; dry run; it is still 0644. An existing folder also keeps its mode.
+### Round-1 defects, re-checked
 
-## 2. For the owner to decide (behaviour recorded, not counted as defects)
+| Id | Fix checked | Break seen |
+|---|---|---|
+| D1 two joiners in a one-place seat | pass | "2 not less than or equal to 1" |
+| D2 half-way run could not be undone | pass (but see D5) | "Refused: nothing from run ..." |
+| D3 later run overwrote the undo file | pass: `undo-<run id>.json`; newest first restores all; a second bare `--undo` is refused, use `--run` | first run gone from the folder |
+| D4 loose file permissions | pass: folder 0700, files 0600 | no chmod |
 
-1. **Not only HR and admins see the empty seat.** A manager (anybody within reach on the
-   Organisation chart or "my view") is sent the "Vacant" tag and the open count. This rule is
-   older than this slice, but every leaver now reaches it. The `vacancy` figure in
-   `get_children`, the Positions page and the headline figures stay HR only.
-2. **A manager's seat is filled by itself** when it is the only fit. Same for a seat with a
-   dotted line.
-3. A joiner **with** a department is not put in a seat that has **no** department; they wait in
-   the tray.
-4. The person being **covered** leaves: the cover link and the handed-over approvals carry on.
+Wrong-site and wrong-company undo is still refused (engineer's test, seen failing with the check off).
 
-## 3. Known limits, confirmed by test
+## 2. For the owner to decide
 
-- A last day of today or later writes nothing, and an ordinary save after that day does not free
-  the seat. Only a call to `free_seats` does (ALV-791, not built). **Do not ship to DTC without it.**
+1. **HR's by-hand list at DTC size is 43 of 151** (108 seated by the script). All 43 are manager
+   seats, only 3 seats: 35 people for one seat, 7 for another, 1 for the third. Those seats have 1,
+   1 and 0 free places, so **HR must raise the seat counts first** (by 34, 6 and 1) or the screen
+   refuses. Sheet 7 does not say this. Dotted-line cases are not measured: the extract has no
+   reporting lines. Invented people in the DTC shape; the real run's sheet is the true figure.
+2. **Which end of a dotted line did you mean?** Built and tested: the seat a line points **to**
+   (its holder is the dotted-line manager, `dotted_line.py` walks from -> to). My round-1 test had
+   drawn it the other way. A seat that only **has** a dotted-line manager is filled by itself.
+3. An **ended** reporting line, or a **Closed** position underneath, still keeps a seat manual for
+   ever. The feedback code does respect the line's dates.
+4. A position the run **makes** is filled by the script even when it manages another new one. At
+   DTC size there are 0 such positions. The 3 existing seats that only become manager seats in
+   this run get nobody automatically.
+5. **Old over-fill hole, not this slice's.** Confirmed on origin/dev: the job-opening route counts
+   the joining day and today, and the seat's own check counts today only. Plain example: HR puts
+   Sunita in a 1-place seat from 20 days ahead, then puts Ravi in it from today. Both are saved.
+   From day 20 it holds 2.
+6. A manager (not only HR) is sent the "Vacant" tag (older rule, round 1).
+7. A joiner with a department is not put in a seat with no department (they wait in the tray).
+
+## 3. Known limits
+
+- A last day of today or later writes nothing, and an ordinary save later does not free the seat.
+  **Do not ship to DTC without the ALV-791 job.**
 - A direct database write (`db.set_value`, as Employee Transfer does) does not free the seat.
-- From a screen, "Left with no last day" cannot happen: ERPNext refuses the save. That rule only
-  serves direct calls.
-- `free_seats` for a rehired person with an old `relieving_date`: the newer seat is spared. An
-  older link still open from before that date would be ended (documented in the code; a caller's
-  duty).
+- D4's fix sets 0600 on every file in whatever folder the operator names, not only the sheets
+  (inference from the code; not tested).
+- Two future links that do not overlap both count, so a joiner may wait in the tray although a
+  place exists (inference; the safe side).
 
-## 4. What ran
+## 4. What ran in round 2
 
-Site `qa208.localhost`, made fresh in my own stack (`a793-db` MariaDB 10.11.20, `a793-app`,
-image `alvoraa-app:dev-52f54cf`) with erpnext, hrms, alvoraa_portal, alvoraa_goals, crm, the
-`ci.yml` list and order, `throttle_user_limit` 1000. One difference from CI: I ran module by
-module with `bench run-tests --module`, and cleared my own Redis queue between modules (no
-worker runs in this stack, and the queue filled up once: "Too many queued background jobs").
+Fresh site `qa208r2.localhost` in my own stack (`a793-db`, `a793-redis`, `a793-app`), apps
+erpnext, hrms, alvoraa_portal, alvoraa_goals, crm, `throttle_user_limit` 1000, one stream, module
+by module, my Redis flushed between modules. No `docker cp`.
 
-New files (CI runs them, being in `alvoraa_portal`):
-
-| File | Tests | Result |
+| Module | Tests | Result |
 |---|---|---|
-| `alvoraa_portal/tests/test_leaver_seat_208_qa.py` | 30 | 29 pass, 1 fails (D1) |
-| `alvoraa_portal/tests/test_seat_script_alv793_qa.py` | 10 | 6 pass, 4 fail (D2 x2, D3, D4) |
+| test_leaver_seat_208_qa (mine) | 36 | 36 pass |
+| test_seat_script_alv793_qa (mine) | 17 | 14 pass, **3 fail** (D5, D6, D7) |
+| test_leaver_seat_208 | 35 | pass |
+| test_seat_script_alv793 | 13 | pass |
+| test_cover_policy | 25 | pass |
+| test_portal_security_010 | 45 + 5 | pass |
+| test_register_fill_194 | 62 | pass, 2 skipped |
+| test_metrics / test_reach / test_unseated_071 | 24 / 13 / 12 | pass |
+| test_leaver_report_089 | 47 | pass |
+| test_absent_197_call / test_org_figures_012 | 26 / 18 | pass |
 
-**CI will be red if these are pushed before D1 to D4 are fixed.** The five tests under
-`hrms/alvoraa_org_structure/tests` are not run by CI (`ci.yml` runs hrms only by doctype); none
-of my tests is there.
+Not mine: **325 tests, 0 failures, 2 skipped**. Round 1 ran a wider set (891 tests, 0 failures)
+on 95a2fdc0; the rest of it was **not** repeated on this head.
 
-**Engineer's and neighbour suites on 95a2fdc0: 891 tests, 0 failures, 5 skipped.**
+**Break tests**, 27, all in memory, each named test seen failing for its break (or, for D5, D6 and
+D7, passing with a trial fix):
 
-| Module (tests) | Module (tests) |
+| Test | Break |
 |---|---|
-| test_leaver_seat_208 (32) | test_seat_script_alv793 (13, see note) |
-| test_cover_policy (25) | test_company_scope_194 (8) |
-| test_metrics (24) | test_org_structure (33) |
-| test_reach (13) | test_register_194 (38) |
-| test_register_fill_194 (62, 2 skipped) | test_unseated_071 (12) |
-| test_positions_064 (17) | test_joiner_joined_189 (70) |
-| test_leaver_report_089 (47) | test_absent_197_call (26) |
-| test_org_figures_012 (18) | test_alv627_also_on_positions (8) |
-| test_portal_security_010 (45 + 5, goals installed) | test_hiring_064 (26) |
-| test_replacement_plan_065 (74) | test_reports_to_072 (11) |
-| test_company_scope_078 (9) | test_joiner_to_employee_082 (33) |
-| test_leavers_alv520 (8) | test_manager_scope (17) |
-| test_absent_197_note (5) | test_joiner_handover_182 (70) |
-| test_payroll_reprocess (12) | test_nav_consolidation_060 (20) |
-| test_brand_spelling_149 (19, 3 skipped) | test_payroll_flags (16) |
-| test_overtime_dated_eligibility_alv516 (26 + 10) | test_green_eligibility (7 + 10) |
-| test_people_settings_078 (22) | |
+| two_joiners_entered_ahead | joining day only again |
+| a_manager_seat_waits_for_hr, ..even_when_it_is_the_only_fit (engineer's) | manager check off |
+| dotted_line_pointing_at_it, a_seat_a_reporting_line_points_at (engineer's), reporting_line_that_has_ended | line check off |
+| dotted_line_going_out_of_it, only_reports_dotted_upward (engineer's) | line check reads the other end |
+| free_before_the_joining_day / still_held_on_the_joining_day | ended links counted / last day not counted |
+| only_report_is_closed | Closed reports ignored |
+| hr_can_still_fill_a_one_place_seat_twice | the seat check counts future links |
+| half_way x2 (seating, positions) | old undo guard |
+| later_run_keeps_the_first_undo_file | overwrite again |
+| files_are_private | no chmod |
+| newest_first, second_undo_with_no_run | oldest taken by default |
+| ordinary_twin, a_dry_run_writes_the_sheets and apply_does_all_three (engineer's) | by-hand rule off |
+| position_the_run_makes_is_filled | new positions not filled |
+| undo_refused_when_nothing_of_the_run_is_here (engineer's) | copy guard off |
+| undo_refused_for_another_site_or_company (engineer's) | site and company check off |
 
-Note: on its first run `test_seat_script_alv793` had 7 errors. That was my mess, not the slice:
-rows left on the site by my own tests and a break run that died. After deleting them, 13 of 13
-passed. It does show that this file runs the script over the whole site company, so leftovers
-from any other module can turn it red.
+The `test_today_*` tests record present behaviour; they are controls for a decision, not proof
+that the behaviour is wanted.
 
-**Other tests that save a Left employee or create one with a designation were not all run.**
-A word search finds well over 100 such files across the three apps. I ran the ones above (those
-that use positions, plus the joiner and leaver ones). Not run, among others: `alvoraa_goals`
-(whole app), the hrms doctype tests (including `test_employee_transfer`), and the other
-`alvoraa_portal` files that only mark somebody Left. The hook returns at once unless the status
-is Left, and does nothing for a person with no seat (inference from the code). CI runs the whole
-portal and goals apps.
+## 5. Measured
 
-## 5. Traceability
+**Script at DTC size** (659 employee rows, 92 positions, 376 links, invented): dry run 0.1 s, 44
+queries, **0 writes**, nothing changed; apply 3.9 s, 1866 queries; freed 23, deleted 3 links, made
+29 positions, seated 108, raised 16 seat counts by 53 places, 43 to HR; second dry run found
+nothing to do; **undo exact** (no missing, extra or changed field), 2.9 s. 456 of 499 Active
+people seated, none over capacity, no non-active person seated. Files 0600, folder 0700.
+The rehearsal data was removed from `test_site` afterwards.
 
-| Item | Tests | Result |
-|---|---|---|
-| Decision 1: Left frees all seats | `..desk_form_empties_the_seat_on_every_screen`, `..data_import_update_row..`, `..left_again..`, `..inactive_then_left..`; slice-197 press: engineer's and `test_absent_197_call` neighbours only, no new test | pass |
-| Decision 1: history kept, past dates | `..day_before_the_last_day_still_shows_them..` | pass |
-| Decision 2: future / today writes nothing | `..next_week_leaves_no_trace..`, `..today_leaves_no_trace..` (link, Version, Comment, Error Log, Deleted Document, logger) | pass |
-| Decision 2: `free_seats` contract | `..direct_database_write..`, `..until_something_calls_free_seats`, `..rehired_person..`; engineer's `test_a_second_run_changes_nothing` | pass |
-| Decision 3: one fitting seat only | company, department (x2), two seats, inactive, Data Import, HR User with no right | pass |
-| Decision 3: never over capacity | `..two_joiners_entered_ahead..` | **fail (D1)** |
-| Decision 4: who sees it | `..ordinary_employee_gets_no_vacancy..`, `..manager_who_is_not_hr_does_see..` | see section 2 |
-| Decision 5: script | dry run sends no write; refused on new data; second apply; undo every field; half-way x3; files x2; full-size rehearsal | **D2, D3, D4** |
-| Cover and approvals | three tests in `TestCoverAndApprovals` | pass |
-| Replacement can be seated | `..replacement_is_refused_while_the_leaver_sits..` | pass |
-| SEC-1 not callable | `..none_of_the_seat_functions_can_be_called_from_a_browser` (`/api/method` handler and `run_doc_method`; no live HTTP request) | pass |
-| SEC-2 joiner rule | company test; engineer's asserts on approvals | pass |
-| SEC-3 bypass ceiling | `test_portal_security_010` | pass |
-| PRIV-1 | the two "no trace" tests | pass |
-| PRIV-2 logs carry ids only | engineer's `test_a_fault_in_the_hook..` | pass |
-| PRIV-3 files private | `..every_new_file_including_undo_is_private` pass; `..folder_already_had_them` | **fail (D4)** |
-| SEC-4 who changed it | engineer's version-row and run-id tests | pass |
-
-## 6. Break tests
-
-Each new test was seen failing once, by name, with a break made in memory only (no file was
-edited). Controls, not proof: `test_desk_refuses_left_with_no_last_day` (ERPNext's rule),
-`test_today_a_manager_who_is_not_hr..`, `test_today_a_manager_seat..`, `..dotted_line..`,
-`..person_being_covered..` (they record present behaviour).
-
-| Test | Break | Seen |
-|---|---|---|
-| desk_form_empties..., replacement_is_refused..., data_import_update..., inactive_then_left | the leaver hook does nothing | failed |
-| day_before_the_last_day | link ended 40 days early | failed |
-| ordinary_employee_gets_no_vacancy | everybody may open Positions | failed |
-| manager_who_is_not_hr | no flags | failed |
-| data_import_insert_already_left | `free_seats` raises | failed |
-| direct_database_write | `free_seats` does nothing | failed |
-| desk_refuses_left_with_no_last_day | ERPNext check off | failed |
-| next_week_leaves_no_trace / today_leaves_no_trace | future date / today written | failed |
-| until_something_calls_free_seats | hook runs on every save | failed |
-| left_again | ended links ended again | failed |
-| rehired_person | delete for anybody | failed |
-| none_of_the_seat_functions | `free_seats` whitelisted | failed |
-| covering_person_leaves | no hand-back | failed |
-| cover_that_began_after | raw delete, no `on_trash` | failed |
-| person_being_covered | the cover is ended too | failed |
-| hr_user_with_no_right | insert without the bypass | failed |
-| data_import_row_for_a_joiner, manager_seat, dotted_line | joiner rule off | failed |
-| seat_of_another_company | company not filtered | failed |
-| no_department_and_two_seats | first of several taken | failed |
-| joiner_with_a_department | department ignored | failed |
-| inactive_new_record | status not checked | failed |
-| ordinary_save_costs_no_extra_query | hook runs on every save | failed |
-| marking_left_clears_no_more_cache | `free_seats` clears the site cache | failed |
-| dry_run_sends_no_write | a write added to the dry run | failed |
-| apply_refused_after_new_person, second_apply | plan fingerprint ignored | failed |
-| undo_puts_every_field_back, stopped_after_a_leaver | end dates not restored | failed |
-| every_new_file_is_private | no private umask | failed |
-| D1, D2 (x2), D3, D4 tests | fail on the real code; pass with a trial fix applied in memory | seen both ways |
-
-The trial fixes only show the tests can pass. They are not proposed code.
-
-## 7. Measured
-
-Fresh site, one run to warm up, then the middle of five. Queries are counted `db.sql` calls.
-"Before" is this code with the two new hooks switched off. The Mac was busy with other
-sessions, so read the milliseconds as rough.
+**Screen actions** (measured in round 1, **not re-measured**; the joiner route now does up to two
+more lookups when one seat fits):
 
 | Action | Queries before / after | ms before / after | Site cache clears |
 |---|---|---|---|
@@ -200,27 +156,31 @@ sessions, so read the milliseconds as rough.
 | New joiner, one seat fits | 20 / 35 | 43 / 74 | 0 / 0 |
 | New joiner, no seat fits | 22 / 24 | 49 / 55 | 0 / 0 |
 
-About 6 queries per extra seat. No cache is cleared (ALV-724).
+No cache is cleared by the new hooks (ALV-724).
 
-**Script at DTC size** (invented people in the shape of the 24 Dec extract: 659 employee rows,
-92 positions, 376 links): dry run 0.1 s, 29 queries, 0 writes; apply 6.8 s, 2278 queries; undo
-6.7 s. It freed 23 and deleted 3 links, made 29 positions, seated 151, raised 19 seat counts by
-91 places; 499 of 499 Active people seated, none over capacity, no existing position changed
-except its seat count, second dry run found nothing, undo left no missing, extra or changed
-field. Files 0600, folder 0700. The rows were loaded straight into the database (not through
-the screens), because the real register already holds states the screens would refuse.
+## 6. Traceability
 
-## 8. Not automated, not run
+| Item | Result on 3645a8b7 |
+|---|---|
+| Decision 1: Left frees all seats, history kept | pass |
+| Decision 2: future or today writes nothing | pass |
+| Decision 3: joiner takes the one fitting seat, never over capacity | pass (D1 fixed) |
+| Owner 24 Dec: manager and dotted-line seats by hand | joiner: pass. Script: seats nobody there, but D7 |
+| Decision 4: who sees it | section 2, point 6 |
+| Decision 5: script | dry run, apply, undo of one run pass; **D5, D6, D7** |
+| Cover, approvals, replacement | pass |
+| SEC-1, SEC-2, SEC-3, SEC-4, PRIV-1, PRIV-2 | pass |
+| PRIV-3 files private | pass (D4 fixed) |
 
-- **No browser check.** Every screen was tested through the endpoint it calls; nothing was
-  looked at. The wall-chart print was not run.
-- Slice-197 "Mark left" got no new test of its own for a seat (it saves the Employee, so the hook
-  runs: inference; `test_absent_197_call` covers the press without seats).
-- No live HTTP or REST request; the handler was called in-process.
-- Data Import was driven through the importer's insert and update step, not a file upload.
+## 7. Not automated, not run
+
+- **No browser check**, no wall-chart print, no live HTTP request, no Data Import file upload.
+- The slice-197 "Mark left" press has no test of its own for a seat.
+- The other test files that mark somebody Left or use a designation, and the whole
+  `alvoraa_goals` suite, were not run.
+- Not rebased on origin/dev (f8ad2925), so nothing here tests the merged result.
 - Grace, and whether its site has the org-structure feature: not checked.
-- A name starting with "=" would be read as a formula when a sheet is opened in Excel
-  (inference from the code; not tested).
+- A name starting with "=" opened in Excel: not tested.
 
 ## 9. Manual tests (for after this is on a test site; today it is only on a local machine)
 
@@ -254,7 +214,7 @@ You should see: the box "Seats vacant" counts this seat.
 You should see: the person is **still** in the seat. This is expected for now: a nightly check
 (another piece of work) will empty it after the day.
 
-**M4. A joiner takes the one seat that fits.** Desk, HR User. Needs the empty seat from M1. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+**M4. A joiner takes the one seat that fits.** Desk, HR User. Needs the empty seat from M1, with no seat reporting to it and no reporting line pointing at it. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
 1. `<site>/app/employee/new`. First Name `Yara Testperson`, Company, Gender, Date of Birth, Date of
    Joining today. Tab **Joining**: **Designation** = the seat's job role, **Branch** = the seat's
    branch, leave Department empty (the seat must have no other twin). Click **Save**.
@@ -267,12 +227,13 @@ shows Yara and no "open".
 3. Portal: **Positions**, click the tile **IN NO SEAT**.
 You should see: the tray "In no seat" lists Wim with "Place in seat".
 
-**M6. Two joiners ahead of time (defect D1 until fixed).** Desk, HR Manager. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+**M6. Two joiners ahead of time.** Desk, HR Manager. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
 1. One empty seat with 1 place, a job role and branch no other seat has.
 2. Add `Vera Testperson` with that designation and branch, Date of Joining 20 days from today.
 3. Add `Uma Testperson` the same way, 10 days from today.
 4. Portal: **Positions**, open the seat.
-It is a Fail if both were put in the seat (the message after step 3 says "Uma Testperson is now in the seat ...").
+You should see: Vera is in the seat; Uma is not (no "now in the seat" message after step 3).
+It is a Fail if both were put in the seat.
 
 **M7. An ordinary employee sees no Positions page.** Portal, an Employee with no reports. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
 1. Sign in at `<site>/hrms-employee`. Look at the left menu.
@@ -281,5 +242,22 @@ You should see: no **Positions** item. On **Organisation** the leaver's name app
 **M8. Inactive keeps the seat.** Desk, HR Manager. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
 1. Set a seated invented person's Status to `Inactive`. Save.
 You should see: on **Positions** they are still in the seat.
+
+**M9. A manager's seat waits for HR.** Desk and portal, HR Manager. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+1. Make an empty 1-place seat `Zed Lead` with a job role and branch no other seat has (setup step 2).
+2. Desk: `<site>/app/alvoraa-position/new`. **Position Title** `Zed Junior`, pick **Company**,
+   **Reports To** = `Zed Lead`. Click **Save**.
+3. Desk: `<site>/app/employee/new`, add `Tova Testperson` with that designation and branch. Save.
+4. Portal: **Management > Positions**, click the tile **IN NO SEAT**.
+You should see: Tova in the tray, and `Zed Lead` still open.
+It is a Fail if Tova was put in `Zed Lead`.
+
+**M10. A dotted-line manager's seat waits for HR.** Desk, HR Manager. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+1. Make two empty seats with different job roles: `Zed Guide` and `Zed Learner`.
+2. Desk: `<site>/app/alvoraa-reporting-line/new`. First **From** = `Zed Learner`, **To** = `Zed Guide`,
+   **Type** `Functional`. Click **Save**.
+3. Add `Sela Testperson` with `Zed Guide`'s designation and branch. Add `Rudo Testperson` with
+   `Zed Learner`'s.
+You should see: Sela is **not** put in a seat. Rudo **is** put in `Zed Learner`.
 
 No screenshots: nothing was opened in a browser.

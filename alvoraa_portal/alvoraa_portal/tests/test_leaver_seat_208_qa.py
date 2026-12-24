@@ -483,3 +483,50 @@ class TestCostAndCache(QA208):
 
 		self.assertTrue(seat)
 		self.assertEqual(clears(1, 0), clears(1, 1))
+
+
+class TestRoundTwoJoiners(QA208):
+	"""Edges of the two fixes: who counts as "already in the seat", and which seats wait for HR."""
+
+	def seat(self, title, seats=1):
+		return self.pos(title, seats=seats, designation=self.role, branch=self.here)
+
+	def joiner(self, name="Zq208Joiner", joined=None):
+		return self.emp(name, designation=self.role, branch=self.here, joined=joined or nowdate())
+
+	def test_a_place_that_is_free_before_the_joining_day_is_not_counted(self):
+		seat = self.seat("QA R2 Free 208")
+		gone = self.emp("Zq208Gone")
+		self.assign(gone, seat.name, to_date=add_days(nowdate(), 5))
+		self.assertEqual([r.position for r in self.links(self.joiner(joined=add_days(nowdate(), 6)))], [seat.name])
+
+	def test_a_place_still_held_on_the_joining_day_is_counted(self):
+		seat = self.seat("QA R2 Held 208")
+		self.assign(self.emp("Zq208Sitting"), seat.name, to_date=add_days(nowdate(), 5))
+		self.assertEqual(self.links(self.joiner(joined=add_days(nowdate(), 5))), [])
+
+	def test_today_a_reporting_line_that_has_ended_still_keeps_the_seat_for_hr(self):
+		"""Dates on the line are not read. The dotted-line feedback code does read them."""
+		seat = self.seat("QA R2 Ended Line 208")
+		below = self.pos("QA R2 Below 208", designation=self.other_role, branch=self.here)
+		frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": below.name,
+		                "to_position": seat.name, "line_type": "Functional", "from_date": "2024-01-01",
+		                "to_date": "2024-12-31"}).insert(ignore_permissions=True)
+		self.assertEqual(self.links(self.joiner()), [])
+
+	def test_today_a_seat_whose_only_report_is_closed_still_waits_for_hr(self):
+		seat = self.seat("QA R2 Closed Child 208")
+		self.pos("QA R2 Gone Child 208", parent=seat.name, designation=self.other_role, branch=self.here,
+		         status="Closed")
+		self.assertEqual(self.links(self.joiner()), [])
+
+	def test_today_hr_can_still_fill_a_one_place_seat_twice_by_hand(self):
+		"""Old, on origin/dev too: the over-fill check counts who is in the seat TODAY only."""
+		seat = self.seat("QA R2 By Hand 208")
+		later, now = self.emp("Zq208Later"), self.emp("Zq208Now")
+		hr = self.hr_user("scope194.qa208r2@example.com")
+		frappe.get_doc("User", hr).add_roles("HR Manager")
+		self.as_user(hr, register.assign_person, position=seat.name, employee=later,
+		             from_date=add_days(nowdate(), 20))
+		self.as_user(hr, register.assign_person, position=seat.name, employee=now)
+		self.assertEqual(len(api._people_in(seat.name, add_days(nowdate(), 25))), 2)

@@ -264,3 +264,9 @@ Drivers: the script (undo and the review sheets) and its fixture; the review rou
 - Delivery of `scripts/` to the production host.
 - `metrics._vacancies` flags in detail.
 - Production data after the extract of this morning.
+
+## 11. Decisions - APPROVED by the owner, 24 Dec 2026
+
+The owner said "approve this approach with the recommended answers". All ten decisions in section 4 are approved as recommended:
+1 yes · 2 not by the hook (only the 10 DTC Inactive rows in the one-time step, after she reads them) · 3 yes · 4 yes (raise seats) · 5 yes (department stays in the DTC key) · 6 yes (phase 2) · 7 yes · 8 yes · 9 yes · 10 no.
+This approves the build on the local instance only. No push, no deploy, no production data change.

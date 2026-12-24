@@ -523,6 +523,12 @@ def validate(doc, method=None):
 		frappe.throw(_("A second time needs a first time. Add the first time too."))
 	if doc.is_new() and not doc.docstatus:
 		refuse_no_time_on_no_punch_day(doc, "filing")
+	if (before is not None and not doc.docstatus and doc.reason != before.reason and held_day._has_time(before)
+			and (doc.reason in AWAY_REASONS or before.reason in AWAY_REASONS)):
+		# ALV-789 (security N1): the rules above look at the four away reasons, so changing the reason of a request
+		# that carries times would walk round them in two edits. Nothing in the product changes the reason of a
+		# saved request (a correction makes a new one), so it is refused like a changed time.
+		frappe.throw(_("The reason cannot be changed on a request that has times. Take it back and send a new one."))
 	if not doc.docstatus and doc.reason in AWAY_REASONS:
 		_keep_away_rules_on_every_door(doc, before)
 	if doc.docstatus or not is_punch_fix(doc):

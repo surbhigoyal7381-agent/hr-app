@@ -216,6 +216,30 @@ class AwayTimes(base.PunchFixCase):
 		old.save(ignore_permissions=True)
 		self.assertEqual(frappe.db.get_value(REQUEST, old.name, "explanation"), "Visiting a client, Noida")
 
+	def test_the_reason_of_a_request_with_times_cannot_be_changed_in_two_edits(self):
+		"""Security N1 / architect N3: On Duty -> Other (clearing the times) -> On Duty would get past the rules."""
+		self.absent_day()
+		name = self.raise_with_times("On Duty")["name"]
+		words = "The reason cannot be changed on a request that has times."
+		frappe.set_user(self.emp_user)
+		try:
+			for new in ("Other", "Forgot to Punch In", "Field Work"):
+				doc = frappe.get_doc(REQUEST, name)
+				doc.reason = new
+				self.refused(lambda: doc.save(ignore_permissions=True), words)
+			doc = frappe.get_doc(REQUEST, name)
+			doc.reason = "Other"
+			doc.alvoraa_missing_time = None
+			doc.set(punch_fix.SECOND, None)
+			self.refused(lambda: doc.save(ignore_permissions=True), words)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "reason"), "On Duty")
+		# control: the same words changed, reason kept, still saves
+		doc = frappe.get_doc(REQUEST, name)
+		doc.explanation = "Visiting a client, Noida"
+		doc.save(ignore_permissions=True)
+
 	# ── times are a must on a one-day no-scan Absent day ─────────────────
 	def test_no_time_away_request_is_refused_on_a_one_day_no_scan_absent_day_at_the_employee_door_in_exact_words(self):
 		self.absent_day()
@@ -456,6 +480,17 @@ class AwayTimesManagerDoor(bf.BulkCase):
 			out = self.raise_for(self.emp)
 		self.assertTrue(frappe.db.exists(REQUEST, out["name"]))
 		self.assertEqual(self.notices(out["name"]), [])
+
+	def test_a_failed_notice_leaves_a_log_row_with_no_times_names_or_words(self):
+		"""Security N2: the row holds the kind of error and the request name, nothing the person said or was told."""
+		with mock.patch.object(held_reminders, "tell_employee", side_effect=RuntimeError("Meera 09:40 Client visit")):
+			out = self.raise_for(self.emp)
+		rows = frappe.get_all("Error Log", filters={"reference_doctype": REQUEST, "reference_name": out["name"]},
+		                      fields=["method", "error"])
+		self.assertEqual(len(rows), 1)
+		self.assertIn("RuntimeError", rows[0].error)
+		for private in ("09:40", "Client visit", "Meera", "Arjun"):
+			self.assertNotIn(private, rows[0].error)
 
 	def test_the_next_morning_does_not_tell_again_and_makes_a_missing_notice_with_both_times(self):
 		out = self.raise_for(self.emp)

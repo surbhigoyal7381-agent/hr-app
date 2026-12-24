@@ -8268,6 +8268,9 @@ function acAtRender() {
   if (!box) return;
   acRouteSync();
   var mode = acAtMode(), name = acAtName(), mgr = !acAT.self;
+  /* ALV-789: with the time boxes showing, the file box says what Send will say: a company that asks proof on either switch asks it for a timed request. */
+  var fs = EV["ac-file"], need = !!(acAT.self && acState.data && (mode === "boxes" ? acState.data.proof_away : acState.data.proof_fix));
+  if (fs && fs.required !== need) { fs.required = need; if (fs.state === "empty") evPaint("ac-file", "empty"); }
   if (mode === "none") { box.innerHTML = ""; return; }
   if (mode === "many") {
     box.innerHTML = '<div class="ac-you" id="ac-at-many" role="status">' + gpEsc(drT("No times for several days. They may stay held.")) + "<br>"
@@ -8372,6 +8375,8 @@ window.acSubmit = async function (date) {
   }
   acSending = true;
   showLoad();
+  var oldLine = document.getElementById("ac-refusal");   /* an old red line must not pass for the answer to THIS send (a lost connection writes nothing) */
+  if (oldLine) { oldLine.textContent = ""; oldLine.style.display = "none"; }
   try {
     if (other) {
       var rb = {employee: other, from_date: date, to_date: last, reason: reason, explanation: explain};

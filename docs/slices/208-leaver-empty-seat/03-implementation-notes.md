@@ -148,9 +148,18 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 - **D3 (P2), a later run overwrote the first undo file.** The first run keeps `undo.json`; a later run in the same folder writes `undo-<run id>.json`. `--undo` takes the newest by start time, or `--run <id>`.
 - **D4 (P3), existing sheets stayed 0644.** The script sets the folder to 0700 and every file already in it to 0600 before it writes.
 
+## Decided: HR seats manager and dotted-line seats by hand (owner, 24 Dec 2026)
+
+Her words: "yes, HR seats manager and dotted-line seats by hand". How a seat is told, read from the code:
+- **Manager seat:** another Alvoraa Position has `reports_to_position` pointing at it (any child, whatever its status). The solid-line tree field; nothing guessed.
+- **Dotted-line seat:** an `Alvoraa Reporting Line` has `to_position` pointing at it (any `line_type`, dates not checked; wider is the safe side). This is the seat whose holder owes feedback (`dotted_line.dotted_line_managers` walks `from_position` to `to_position`). A seat that only has a line going OUT of it is ordinary. The tester's old test drew the line that way round.
+- Joiner door (`_place_by_designation`): when exactly one seat fits and it is one of these, the joiner goes to the "In no seat" tray. About 5 lines.
+- Script: such a person is not seated; listed on new sheet `7-hr-to-seat-by-hand.csv` with the reason, and counted in `summary.txt`. Judged on the tree before the run. Positions the run itself makes are not blocked (they are made for these people).
+- Tests changed: in `test_leaver_seat_208_qa.py` `test_today_a_manager_seat_is_filled_by_itself` became `test_a_manager_seat_waits_for_hr`, and `test_today_a_seat_with_a_dotted_line_is_filled_by_itself` became `test_a_seat_with_a_dotted_line_pointing_at_it_waits_for_hr` (line the right way round), with a control `test_a_seat_with_a_dotted_line_going_out_of_it_is_filled_by_itself`. They recorded the old behaviour; the decision changed, so the tests were wrong now. New: two joiner tests and a control in `test_leaver_seat_208.py`, and by-hand asserts in `test_seat_script_alv793.py` (fixture gains two people, a manager seat with a child, and a seat with a line pointing at it).
+
 ## Open decisions, waiting for the owner (nothing changed)
 
-1. Whether a manager's seat and a dotted-line seat may be filled by themselves when only one fits (the "send those to the tray" option is about 3 lines).
+1. (Decided, see below.) Manager seats and dotted-line seats.
 2. Who sees the "Vacant" tag. Older rule: a manager within reach of the seat is sent it; the `vacancy` figure, the Positions page and the headline figures stay HR only.
 3. The department rule for joiners: a joiner with a department is not put in a seat with no department; they wait in the tray.
 4. Old, not changed: the job-opening route and the doctype's over-fill check still count the joining day and today only (see D1).

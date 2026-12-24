@@ -129,6 +129,18 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 2. No approval is moved or given by seating or by ending a link; ending a link hands a cover's approvals back, as `end_assignment` already did.
 3. Companies that set `alvoraa_org_managers_see_all` already show every seat to those managers; seating a person there changes who is drawn, not who may see.
 
+## Security review round (06-security-review.md: ship with fixes, no blocker)
+
+- SF1: the script sets `umask 077`; files are 0600 and the folder 0700. `summary.txt` says the sheets hold real names and proposes deleting them 30 days after the run (a proposal; the owner has not decided).
+- SF2: `plan.json` carries the run id and operator; `undo.json` carries run id, operator and start time.
+- SF3: the script's delete of never-held links is no longer permanent (Deleted Documents keeps a copy). Undo still restores from `undo.json`.
+- SF4: `_end` writes the Version row after the approvals are handed back, so the row shows them.
+- SF5: undo is refused unless the run's seat links, or a history row on an ended link since the run started, are on this site.
+- `free_seats` docstring warns the ALV-791 job that it ends seats for Active people too (the 24 Dec DTC extract has 2 Active people with a past last day; count only).
+- `01c-security-privacy-requirements.md` written from the reviewer's table; SEC-1, SEC-2, PRIV-1 and PRIV-2 got the missing tests or asserts.
+- Joiner auto-seat is unchanged. Owner has not answered whether manager and dotted-line seats should wait for HR. Not accepted yet, so **not for DTC production** until she answers. The "send those to the tray" option is about 3 lines in `_place_by_designation` (skip when a position reports to the seat or a reporting line points at it) plus two small tests.
+- Break tests: 8 breaks (SF1 to SF5, SEC-1, SEC-2, PRIV-2), each failed the expected test.
+
 ## NFR notes
 
 - The hook runs in a savepoint: a fault part-way rolls back that person's seat changes, logs the id only, and the Employee save still succeeds.

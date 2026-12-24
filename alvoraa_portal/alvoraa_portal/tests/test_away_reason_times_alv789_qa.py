@@ -263,7 +263,7 @@ class AwayQa(base.PunchFixCase):
 
 	def test_Q20_a_day_off_with_times_files_and_either_approves_with_real_hours_or_is_refused_cleanly(self):
 		# The list the employee really resolves to (the company's), with this day added as a day off. Rolled back with the test.
-		from hrms.hr.utils import get_holiday_list_for_employee
+		from erpnext.setup.doctype.employee.employee import get_holiday_list_for_employee
 		hl = frappe.get_doc("Holiday List", get_holiday_list_for_employee(self.emp, raise_exception=False))
 		hl.append("holidays", {"holiday_date": self.day, "description": "Day off"})
 		hl.save(ignore_permissions=True)

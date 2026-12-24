@@ -185,18 +185,26 @@ class Qa(base.PunchFixCase):
 			self.refused(lambda: self.as_user(self.emp_user, data_import), FILING)
 		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}))
 
-	def test_QA4_a_request_with_a_half_day_or_work_away_reason_files_as_before_and_is_approved(self):
-		self.absent_day()
+	def test_QA4_a_half_day_and_a_request_already_waiting_with_a_work_away_reason_file_and_are_approved_as_before(self):
+		"""ALV-789: a one-day, whole-day request with a work-away reason and no time is refused at filing on this kind
+		of day. A half day (it cannot carry times) files as before, and one that was already waiting is approved."""
 		for reason in ("On Duty", "Work From Home", "Field Work", "Training"):
 			frappe.db.delete(REQUEST, {"employee": self.emp})
 			frappe.db.delete(ATT, {"employee": self.emp, "attendance_date": self.day})
 			self.absent_day()
 			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 0, update_modified=False)
+			frappe.set_user(self.emp_user)
 			try:
-				out = self.raise_as_employee(reason, "Visiting a client")
+				half = ac.raise_correction(self.day, reason=reason, explanation="Half day away", half_day=1,
+				                           half_day_date=self.day)
 			except frappe.ValidationError as e:
-				self.fail("%s was refused: %s" % (reason, e))
-			self.decide(out["name"])
+				self.fail("%s half day was refused: %s" % (reason, e))
+			finally:
+				frappe.set_user("Administrator")
+			self.assertTrue(half["name"], reason)
+			frappe.db.delete(REQUEST, {"employee": self.emp})
+			name = self.desk_doc("Administrator", reason=reason, predate=True)
+			self.decide(name)
 			self.assertTrue(frappe.db.get_value(ATT, {"employee": self.emp, "attendance_date": self.day}, "status"), reason)
 
 	def test_QA5_the_desk_hole_is_closed_hr_system_manager_administrator_rest_and_import_cannot_approve_a_no_time_request(self):

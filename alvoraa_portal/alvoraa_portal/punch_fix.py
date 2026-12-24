@@ -523,9 +523,8 @@ def validate(doc, method=None):
 		frappe.throw(_("A second time needs a first time. Add the first time too."))
 	if doc.is_new() and not doc.docstatus:
 		refuse_no_time_on_no_punch_day(doc, "filing")
-		# ALV-789 (owner, 24 Dec): a half day is not judged from typed times. Said on every door.
-		if doc.reason in AWAY_REASONS and held_day._has_time(doc) and cint(doc.half_day):
-			frappe.throw(_("A half day cannot have times. Remove one of them."))
+	if not doc.docstatus and doc.reason in AWAY_REASONS:
+		_keep_away_rules_on_every_door(doc, before)
 	if doc.docstatus or not is_punch_fix(doc):
 		return
 
@@ -572,6 +571,25 @@ def validate(doc, method=None):
 	elif len(counted(doc.employee, doc.from_date, ticked)) == 0:
 		frappe.throw(_("A day cannot be left with no punches. Add a punch too."))
 	# Nothing in a refusal names a person or quotes the note.
+
+
+def _keep_away_rules_on_every_door(doc, before):
+	"""ALV-789 (owner, 24 Dec): for the four away reasons, on every door (portal, Desk, REST, import), on a new
+	request and on an edit of a draft:
+	- a request with times needs a written reason ("a reason on every timed request");
+	- a half day is not judged from typed times;
+	- an edit cannot take the times off a request that had them, on a day that needs them.
+	A request that already exists keeps saving: the reason is asked on an edit only if it had one, and the other two
+	only when the edit itself makes the fault, so nothing already waiting gets stuck."""
+	timed = held_day._has_time(doc)
+	had_times = before is not None and held_day._has_time(before)
+	if timed and not (doc.get("explanation") or "").strip() and (
+			before is None or (before.get("explanation") or "").strip()):
+		frappe.throw(_("Say why, so HR can decide. A reason is needed on every request."))
+	if timed and cint(doc.half_day) and not (had_times and cint(before.get("half_day"))):
+		frappe.throw(_("A half day cannot have times. Remove one of them."))
+	if had_times and not timed:
+		refuse_no_time_on_no_punch_day(doc, "filing")
 
 
 def _hr_on_a_no_scan_day(doc):
@@ -1165,7 +1183,7 @@ def card(row, ctx=None):
 	shown = ([{"time": _hhmm(x.time), "m": _mins(x.time, date), "added": False} for x in logs]
 	         + [{"time": _hhmm(a[0]), "m": _mins(a[0], date), "added": True} for a in (add or [])]
 	         + [{"time": p["time"], "m": p["m"], "added": False, "aside": True} for p in out["now"]["punches"] if p["ticked"]])
-	out["after"] = {"status": after["status"], "hours": flt(after["hours"], 2), "late": after["late"],
+	out["after"] = {"status": final_status(doc.get("reason"), after["status"]), "hours": flt(after["hours"], 2), "late": after["late"],
 	                "still_held": after["status"] == held_day.HELD,
 	                "punches": sorted(shown, key=lambda x: x["m"])}
 	return out
@@ -1178,6 +1196,13 @@ def card(row, ctx=None):
 # day that can take times, at filing, the times are a must. A range, a half day, a day that cannot take times and an
 # approval keep what they always did, so nothing already waiting gets stuck.
 AWAY_REASONS = ("Work From Home", "On Duty", "Field Work", "Training")
+
+
+def final_status(reason, status):
+	"""ALV-789 (owner, 24 Dec): a Work From Home request keeps the status Work From Home, so the figures that count
+	those days (org figures, HR dashboard, trends) do not lose them. Only a day judged Present becomes it. One answer,
+	used by the review card and by `apply`, so the word HR approves is the word stored."""
+	return "Work From Home" if reason == "Work From Home" and status == "Present" else status
 
 
 def _no_time_on_no_punch_day(doc, at="filing"):
@@ -1887,9 +1912,7 @@ def apply(doc, method=None):
 	if any(actual[k] != expected[k] for k in ("status", "hours", "late", "early", "count")):
 		frappe.throw(_("The day did not come out as the review card showed, so nothing was changed. "
 		               "Open the card again."))
-	# ALV-789 (owner, 24 Dec): a Work From Home request keeps the status Work From Home, so the figures that count
-	# those days (org figures, HR dashboard, trends) do not lose them. Only a day judged Present becomes it.
-	status = "Work From Home" if doc.reason == "Work From Home" and actual["status"] == "Present" else actual["status"]
+	status = final_status(doc.reason, actual["status"])
 	result = (status, actual["hours"], actual["late"], actual["early"],
 	          actual["in_time"], actual["out_time"])
 	if was_held:
@@ -1905,7 +1928,7 @@ def apply(doc, method=None):
 	frappe.flags.held_slip = held_day.refresh_draft_slip(doc.employee, row.attendance_date)
 	access.security_logger().warning(
 		"punch_fix approved request=%s attendance=%s approver=%s outcome=%s", doc.name, row.name, user,
-		actual["status"])
+		status)
 
 
 def _write_day(row, outcome_tuple):

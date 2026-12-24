@@ -149,6 +149,72 @@ class AwayTimes(base.PunchFixCase):
 		att.submit()
 		self.refused(lambda: self.raise_with_times("On Duty"), "No shift is set, so times cannot be added. Ask HR to set one.")
 
+	def test_the_review_card_says_the_status_the_day_is_stored_with(self):
+		"""Reviewer R4 / security F6: HR must approve the word that is stored. Work From Home stays Work From Home."""
+		for reason, want in (("Work From Home", "Work From Home"), ("On Duty", "Present")):
+			self.clear_day()
+			att, _n = self.absent_day()
+			name = self.raise_with_times(reason)["name"]
+			card = punch_fix.card(frappe.get_doc(REQUEST, name).as_dict())
+			self.assertEqual(card["after"]["status"], want, reason)
+			self.decide(name)
+			self.assertEqual(frappe.db.get_value(ATT, att, "status"), card["after"]["status"], reason)
+
+	def _desk_timed(self, explanation, user=None):
+		frame = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+		                        "reason": "Field Work", "explanation": explanation, "alvoraa_missing_time": "09:30",
+		                        punch_fix.SECOND: "17:45", "alvoraa_review_status": "Waiting"})
+		frappe.set_user(user or self.hr)
+		try:
+			return frame.insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_a_timed_away_request_needs_words_on_the_desk_and_rest_and_an_old_one_without_words_still_saves_and_is_approved(self):
+		"""Security F2 (owner 24 Dec: the reason stays required on every timed request)."""
+		self.absent_day()
+		words = "A reason is needed on every request."
+		self.refused(lambda: self._desk_timed("  "), words)
+		self.refused(lambda: self._desk_timed("", user=self.emp_user), words)
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}))
+		# a request that already exists with no words (made before this check) still saves and is approved
+		doc = self._desk_timed("Delivery round")
+		frappe.db.set_value(REQUEST, doc.name, "explanation", "", update_modified=False)
+		old = frappe.get_doc(REQUEST, doc.name)
+		old.save(ignore_permissions=True)
+		self.decide(doc.name, by="Administrator")
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "docstatus"), 1)
+		# and one that had words cannot have them taken out afterwards
+		self.clear_day()
+		self.absent_day()
+		doc = self._desk_timed("Delivery round")
+		doc.explanation = ""
+		self.refused(lambda: doc.save(ignore_permissions=True), words)
+
+	def test_an_edit_cannot_take_the_times_off_or_tick_a_half_day_and_an_old_no_time_request_still_saves(self):
+		"""Security F3."""
+		self.absent_day()
+		name = self.raise_with_times("On Duty")["name"]
+		frappe.set_user(self.emp_user)
+		try:
+			doc = frappe.get_doc(REQUEST, name)
+			doc.alvoraa_missing_time = None
+			doc.set(punch_fix.SECOND, None)
+			self.refused(lambda: doc.save(ignore_permissions=True), "This day has no punches")
+			doc = frappe.get_doc(REQUEST, name)
+			doc.half_day = 1
+			doc.half_day_date = self.day
+			self.refused(lambda: doc.save(ignore_permissions=True), "A half day cannot have times")
+		finally:
+			frappe.set_user("Administrator")
+		# control: a request filed with no time before the rule, edited in some other way, still saves
+		self.clear_day()
+		self.absent_day()
+		old = frappe.get_doc(REQUEST, self.old_request(reason="On Duty", explanation="Visiting a client"))
+		old.explanation = "Visiting a client, Noida"
+		old.save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value(REQUEST, old.name, "explanation"), "Visiting a client, Noida")
+
 	# ── times are a must on a one-day no-scan Absent day ─────────────────
 	def test_no_time_away_request_is_refused_on_a_one_day_no_scan_absent_day_at_the_employee_door_in_exact_words(self):
 		self.absent_day()

@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import frappe
 
 
@@ -159,3 +161,14 @@ def today_is(date):
 	start, began = get_datetime("%s 12:00:00" % date), datetime.datetime.now()
 	return patch("frappe.utils.data.now_datetime",
 	             side_effect=lambda: start + (datetime.datetime.now() - began))
+
+
+def predated():
+	"""ALV-770/789: a one-day request for one of the four away reasons (On Duty, Work From Home, Field Work, Training)
+	with no time, on an Absent day with no scan, is refused at filing. A test that is about something else files such
+	a request as one that predates the rule: only that filing refusal is switched off, for those four reasons only,
+	and the approval check stays real. Use as `with predated():` or start it in setUp with `addCleanup(stop)`."""
+	from alvoraa_portal import punch_fix
+	real = punch_fix.refuse_no_time_on_no_punch_day
+	return patch.object(punch_fix, "refuse_no_time_on_no_punch_day",
+	                    lambda d, at: None if at == "filing" and d.reason in punch_fix.AWAY_REASONS else real(d, at))

@@ -75,7 +75,16 @@ def build_plan(frappe, company, as_at, skip=()):
 		if str(a.from_date) <= as_at and (not a.to_date or str(a.to_date) >= as_at)]
 
 	plan = {"company": company, "as_at": as_at, "leavers": [], "deletes": [], "new_positions": [],
-	        "seating": [], "raises": [], "look": []}
+	        "seating": [], "raises": [], "look": [], "by_hand": []}
+	# Seats HR fills by hand (owner, 24 Dec 2026): a manager's seat (another position reports to it)
+	# and a seat a reporting line points at. Judged on the tree as it is before this run.
+	hand_seats = {}
+	for p in positions.values():
+		if p.reports_to_position in positions:
+			hand_seats.setdefault(p.reports_to_position, "a manager's seat: other positions report to it")
+	for to in frappe.get_all("Alvoraa Reporting Line", filters={"to_position": ("in", list(positions) or [""])},
+	                         pluck="to_position"):
+		hand_seats.setdefault(to, "a reporting line points at it, so its holder owes dotted-line feedback")
 
 	# 1. Leavers' links.
 	ending = set()
@@ -161,6 +170,10 @@ def build_plan(frappe, company, as_at, skip=()):
 				plan["look"].append({"employee": name, "why": "{0} positions match and none has room. "
 				                     "Choose one by hand.".format(len(have))})
 				continue
+		if target.name in hand_seats:
+			plan["by_hand"].append({"employee": name, "position": target.name, "why": "HR to seat by hand: "
+			                        "the only fitting seat is " + hand_seats[target.name] + "."})
+			continue
 		planned[target.name] = planned.get(target.name, 0) + 1
 		where[name] = ("existing", target.name)
 
@@ -298,6 +311,10 @@ def write_sheets(frappe, plan, out_dir):
 	     ["Name", "Employee ID", "Why they are left alone"],
 	     [[n.get(r["employee"], ""), r["employee"], r["why"]] for r in plan["look"]])
 
+	_csv(os.path.join(out_dir, "7-hr-to-seat-by-hand.csv"),
+	     ["Name", "Employee ID", "Seat", "Why they are not seated by this run"],
+	     [[n.get(r["employee"], ""), r["employee"], r["position"], r["why"]] for r in plan["by_hand"]])
+
 	with open(os.path.join(out_dir, "summary.txt"), "w") as f:
 		f.write("Leavers freed: {0} ({1} left, {2} marked Inactive)\n".format(
 			len(plan["leavers"]), sum(1 for r in plan["leavers"] if r["status"] == "Left"),
@@ -308,6 +325,7 @@ def write_sheets(frappe, plan, out_dir):
 		f.write("Seat counts raised: {0} positions, {1} places\n".format(
 			len(plan["raises"]), int(sum(r["to"] - r["from"] for r in plan["raises"]))))
 		f.write("Left alone, needs a look: {0}\n".format(len(plan["look"])))
+		f.write("HR to seat by hand (manager and dotted-line seats): {0}\n".format(len(plan["by_hand"])))
 		f.write("Plan fingerprint: {0}\n".format(plan["hash"]))
 		f.write("These sheets hold real names. Proposed, awaiting the owner's decision: delete them "
 		        "30 days after the run.\n")

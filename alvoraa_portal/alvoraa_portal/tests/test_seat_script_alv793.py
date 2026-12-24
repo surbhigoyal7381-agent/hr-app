@@ -88,6 +88,8 @@ class TestTheSeatScript(Seat208):
 		self.u5 = p("U5NoRole208", None, self.sales, n)
 		self.u6 = p("U6Cash208", self.cashier, self.accounts, n, self.u3)
 		self.future = p("Future208", self.clerk, self.sales, s)
+		self.hand_a = p("HandA208", self.clerk, self.accounts, n)      # only fit is a manager's seat
+		self.hand_b = p("HandB208", self.clerk, self.accounts, s)      # only fit has a line pointing at it
 
 		self.pm = self.seat("Manager Sales North 208", self.manager, self.sales, n, 2)
 		self.pc = self.seat("Cashier Sales North 208", self.cashier, self.sales, n, 2)
@@ -99,6 +101,12 @@ class TestTheSeatScript(Seat208):
 			self.assign(who, where)
 		self.assign(self.early, self.pl, from_date="2026-10-14")
 		self.assign(self.future, self.pl)
+		self.pmgr = self.seat("Clerk Accounts North 208", self.clerk, self.accounts, n, 1)
+		self.pos("Under Clerk Accounts 208", parent=self.pmgr, seats=1, company=COMPANY)
+		self.pdot = self.seat("Clerk Accounts South 208", self.clerk, self.accounts, s, 1)
+		line = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": self.pl,
+		                       "to_position": self.pdot, "line_type": "Functional"}).insert(ignore_permissions=True)
+		self._cleanup.append(("Alvoraa Reporting Line", line.name))
 		# Anil's link already carries an end date still to come; undo must give back exactly this.
 		frappe.db.set_value(ASSIGNMENT, {"employee": self.anil}, "to_date", "2026-12-30")
 		frappe.db.set_value("Employee", self.future, {"status": "Left", "relieving_date": "2027-01-15"})
@@ -133,6 +141,14 @@ class TestTheSeatScript(Seat208):
 		# a last day still to come is not written; the person goes on the needs-a-look sheet
 		self.assertNotIn(self.future, [r["employee"] for r in plan["leavers"]])
 		self.assertIn(self.future, [r["employee"] for r in plan["look"]])
+		# manager and dotted-line seats: listed for HR, with the reason, and not in the seating list
+		hand = {r["employee"]: r for r in plan["by_hand"]}
+		self.assertEqual(set(hand) & {self.hand_a, self.hand_b}, {self.hand_a, self.hand_b})
+		self.assertIn("manager's seat", hand[self.hand_a]["why"])
+		self.assertIn("reporting line", hand[self.hand_b]["why"])
+		self.assertFalse({self.hand_a, self.hand_b} & {r["employee"] for r in plan["seating"]})
+		sheet = open(os.path.join(self.out, "7-hr-to-seat-by-hand.csv"), encoding="utf-8-sig").read()
+		self.assertIn(self.hand_a, sheet)
 
 	def test_apply_is_refused_without_a_dry_run_and_when_the_plan_has_moved(self):
 		with self.assertRaises(SystemExit):
@@ -152,6 +168,9 @@ class TestTheSeatScript(Seat208):
 		self.assertEqual(str(link(self.idle)[0].to_date), "2026-12-23")
 		self.assertEqual(link(self.early), [])
 		self.assertEqual(link(self.future)[0].to_date, None)
+		# owner, 24 Dec 2026: manager and dotted-line seats are for HR; the ordinary seat is still filled
+		self.assertEqual(link(self.hand_a), [])
+		self.assertEqual(link(self.hand_b), [])
 		# 3. the unseated
 		self.assertEqual([r.position for r in link(self.u1)], [self.pc])
 		self.assertEqual([r.position for r in link(self.u2)], [self.pt2])

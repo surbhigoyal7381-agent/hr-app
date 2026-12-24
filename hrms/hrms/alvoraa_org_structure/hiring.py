@@ -265,7 +265,8 @@ def _place_by_designation(doc):
 	The seat must be in the person's company, Active, in effect on the joining
 	day, with the same designation and the same branch - and the same
 	department when the person has one (a joiner made by the slice-182 handover
-	has none). With exactly ONE such seat that has room, they go in it. With
+	has none). With exactly ONE such seat that has room, they go in it, unless it is
+	a manager's seat or a dotted-line seat: those wait for HR. With
 	none, or with several, nothing happens: they wait in the "In no seat" tray
 	and HR taps Place. A seat with no limit (0 places) is never chosen by
 	guess. Silent when nothing is done, because this runs for every Employee.
@@ -301,6 +302,12 @@ def _place_by_designation(doc):
 	if len(room) != 1:
 		return
 	seat = room[0]
+	# A manager's seat (another position reports to it) or a seat a reporting line points at
+	# (its holder owes dotted-line feedback) is for HR to fill by hand, even when it is the
+	# only fit (owner, 24 Dec 2026).
+	if (frappe.db.exists(register.POSITION, {"reports_to_position": seat.name})
+			or frappe.db.exists("Alvoraa Reporting Line", {"to_position": seat.name})):
+		return
 	where = seat.position_title + (" · " + seat.branch if seat.branch else "")
 	_seat(doc, seat.name, where, joins, "Seated on joining by designation and branch (ALV-793)",
 	      f"seat {seat.name}, by designation")

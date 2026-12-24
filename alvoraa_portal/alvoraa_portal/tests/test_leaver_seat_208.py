@@ -347,6 +347,29 @@ class TestAJoinerTakesTheOneSeatThatFits(Seat208):
 		self.assertFalse(any(frappe.db.get_value("Employee", sunita,
 		                                         ["reports_to", "leave_approver", "expense_approver"])))
 
+	def test_a_manager_seat_waits_for_hr_even_when_it_is_the_only_fit(self):
+		"""Owner, 24 Dec 2026: HR seats manager seats by hand."""
+		boss = self.seat("Store Manager Boss 208")
+		self.pos("Under Boss 208", parent=boss.name, designation=self.other_role, branch=self.there)
+		self.assertEqual(self.links(self.joiner()), [])
+
+	def test_a_seat_a_reporting_line_points_at_waits_for_hr(self):
+		seat = self.seat("Store Manager Dotted 208")
+		below = self.pos("Below Dotted 208", designation=self.other_role, branch=self.there)
+		line = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": below.name,
+		                       "to_position": seat.name, "line_type": "Functional"}).insert(ignore_permissions=True)
+		self._cleanup.append(("Alvoraa Reporting Line", line.name))
+		self.assertEqual(self.links(self.joiner()), [])
+
+	def test_a_seat_that_only_reports_dotted_upward_is_an_ordinary_seat(self):
+		"""Control: the line points AWAY from this seat, so nobody owes it feedback."""
+		seat = self.seat("Store Manager Upward 208")
+		above = self.pos("Above Upward 208", designation=self.other_role, branch=self.there)
+		line = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": seat.name,
+		                       "to_position": above.name, "line_type": "Functional"}).insert(ignore_permissions=True)
+		self._cleanup.append(("Alvoraa Reporting Line", line.name))
+		self.assertEqual([r.position for r in self.links(self.joiner())], [seat.name])
+
 	def test_two_seats_with_room_leave_them_in_the_tray(self):
 		self.seat("Store Manager Ambala A 208")
 		self.seat("Store Manager Ambala B 208")

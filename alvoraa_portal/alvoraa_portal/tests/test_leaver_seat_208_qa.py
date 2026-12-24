@@ -378,16 +378,28 @@ class TestJoiners(QA208):
 		self.seat("QA SM Ambala 208")
 		self.assertEqual(self.links(self.joiner(department=self.dept("Zq208 Sales"))), [])
 
-	def test_today_a_manager_seat_is_filled_by_itself(self):
-		"""Open with the owner. Today the only fitting seat is taken even when others report to it."""
+	def test_a_manager_seat_waits_for_hr(self):
+		"""Owner, 24 Dec 2026: HR seats manager seats by hand. Was `..is_filled_by_itself` (changed
+		because the decision changed, not to make it pass)."""
 		boss = self.seat("QA SM Boss 208")
 		under = self.pos("QA Under 208", parent=boss.name, designation=self.other_role, branch=self.here)
 		self.assign(self.emp("Zq208Under"), under.name)
-		self.assertEqual([r.position for r in self.links(self.joiner())], [boss.name])
+		self.assertEqual(self.links(self.joiner()), [])
 
-	def test_today_a_seat_with_a_dotted_line_is_filled_by_itself(self):
-		"""Open with the owner."""
+	def test_a_seat_with_a_dotted_line_pointing_at_it_waits_for_hr(self):
+		"""Owner, 24 Dec 2026. The old test drew the line the other way round (the seat as `from`),
+		which is an ordinary seat; kept below as a control. The risk is the seat a line points AT:
+		its holder owes the feedback (`dotted_line.dotted_line_managers`)."""
 		seat = self.seat("QA SM Dotted 208")
+		below = self.pos("QA Function Report 208", designation=self.other_role, branch=self.here)
+		line = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": below.name,
+		                       "to_position": seat.name, "line_type": "Functional",
+		                       "from_date": "2026-01-01"}).insert(ignore_permissions=True)
+		self.assertTrue(line.name)
+		self.assertEqual(self.links(self.joiner()), [])
+
+	def test_a_seat_with_a_dotted_line_going_out_of_it_is_filled_by_itself(self):
+		seat = self.seat("QA SM Out 208")
 		boss = self.pos("QA Function Head 208", designation=self.other_role, branch=self.here)
 		line = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": seat.name,
 		                       "to_position": boss.name, "line_type": "Functional",

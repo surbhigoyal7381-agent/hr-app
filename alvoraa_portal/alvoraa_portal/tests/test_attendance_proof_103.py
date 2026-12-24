@@ -6,6 +6,8 @@ an HR Manager. The two Company switches are set per test; the 085/087 fixtures d
 touch them, so a new test company starts with both ticked (the default).
 """
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests.utils import FrappeTestCase  # noqa: F401  (the base class comes from 087)
 
@@ -24,6 +26,13 @@ MISSING = ("Your company needs proof for this fix. "
 
 def setUpModule():
 	base.setUpModule()
+
+
+def predated():
+	"""ALV-770/789: a no-time request on a one-day no-scan Absent day is refused at filing. These tests are about
+	the proof rule, not that refusal, so they file as a request that predates it: only the filing check is off."""
+	real = punch_fix.refuse_no_time_on_no_punch_day
+	return patch.object(punch_fix, "refuse_no_time_on_no_punch_day", lambda d, at: None if at == "filing" else real(d, at))
 
 
 class ProofCase(base.PunchFixCase):
@@ -57,7 +66,8 @@ class ProofCase(base.PunchFixCase):
 			                      "to_date": day, "reason": "Forgot to Punch In" if time else "Work From Home",
 			                      "explanation": "test", "alvoraa_missing_time": time,
 			                      "alvoraa_review_status": "Waiting"})
-			doc.insert()
+			with predated():
+				doc.insert()
 			return doc.name
 		finally:
 			frappe.set_user("Administrator")
@@ -82,7 +92,8 @@ class ProofCase(base.PunchFixCase):
 		day = self.ord_day()
 		frappe.set_user(self.emp_user)
 		try:
-			return ac.raise_correction(day, reason="On Duty", explanation="x", **kw)   # ALV-770: a no-time missed punch on a no-scan day is refused; the proof rule does not read the reason
+			with predated():
+				return ac.raise_correction(day, reason="On Duty", explanation="x", **kw)
 		finally:
 			frappe.set_user("Administrator")
 
@@ -159,7 +170,9 @@ class Stamp(ProofCase):
 		try:
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": day, "to_date": day,
 			                      "reason": "Work From Home", "explanation": "x", STAMP: 0,
-			                      "alvoraa_proof_verified_by": self.hr}).insert()
+			                      "alvoraa_proof_verified_by": self.hr})
+			with predated():
+				doc.insert()
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(self.stamp(doc.name), 1)
@@ -189,14 +202,15 @@ class Stamp(ProofCase):
 		try:
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "company": self.h.other_company,
 			                      "from_date": day, "to_date": day, "reason": "Work From Home",
-			                      "explanation": "x"}).insert()
+			                      "explanation": "x"})
+			with predated():
+				doc.insert()
 		finally:
 			frappe.set_user("Administrator")
 		self.assertEqual(self.stamp(doc.name), 1)
 
 	def test_ac26_an_unreadable_switch_stamps_one(self):
 		self.switches(0, 0)    # off: only a failed read can explain a 1
-		from unittest.mock import patch
 		with patch.object(attendance_proof, "proof_needed", side_effect=RuntimeError("no")):
 			name = self.own()
 		self.assertEqual(self.stamp(name), 1)
@@ -423,7 +437,6 @@ class Approvals(ProofCase):
 					n[0] += 1
 				return real(doctype, *a, **k)
 
-			from unittest.mock import patch
 			with patch.object(frappe, "get_all", counting):
 				self.rows()
 			return n[0]

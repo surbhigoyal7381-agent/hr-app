@@ -7219,6 +7219,7 @@ function acPfPaint() {
   el.innerHTML = html;
   /* ALV-770: on a no-scan Absent day the server refuses every reason but work away from the office, so the "Tell HR" list offers
      only those. Not when the sheet is locked (HR marked the day by hand): there the form is the only way to ask. */
+  acAtRender();   /* ALV-789: the day sheet is in, so the boxes can use the server's own no-scan answer and window */
   if (d.no_punch && !locked) {
     var rs = document.getElementById("ac-reason");
     if (rs) Array.prototype.slice.call(rs.options).forEach(function (o) {
@@ -8134,6 +8135,7 @@ function actSent(c) {
 function acCancelBtn(date) { return '<button class="btn btn-outline" onclick="acToggle(&quot;' + date + '&quot;)">Cancel</button>'; }
 
 function acForm(x) {
+  acAT = acAtNew(x);
   var rt = acState.data && acState.data.is_self !== false ? acState.data.route : null,
       lv = acState.again === x.date && x.request ? x.request.level : null;
   var opts = (acState.reasons || []).map(function (r) {
@@ -8151,6 +8153,8 @@ function acForm(x) {
     + (acState.data && acState.data.is_self === false ? bkLastBox("ac", x.date) : "")
     + '<p class="ac-help" id="ac-reason-help">Pick the one that matches. '
     + "It decides what the day becomes if HR agrees.</p>"
+    /* ALV-789: the two times, for the four away reasons on a one-day no-scan Absent day (acAtRender fills it). */
+    + '<div id="ac-times"></div>'
     /* ALV-432: filing for somebody else needs a written reason (ALV-418,
        counsel 21 Nov) and the server refuses one without it - so the form says
        so. A person's own request is unchanged: the reason picked above is enough. */
@@ -8184,6 +8188,92 @@ window.acReasonHelp = function () {
   help.innerHTML = r
     ? gpEsc(r.help) + " <b>The day would be marked " + gpEsc(r.becomes) + ".</b>"
     : "Pick the one that matches. It decides what the day becomes if HR agrees.";
+  acAtRender();
+};
+
+/* ALV-789 (owner, 24 Dec 2026): On Duty, Work From Home, Field Work and Training take the two times of the day, on a
+   one-day request for a day with no scan, as a missed punch does. Drawn inside this form, as prototype-v1. The server is
+   the authority on every rule (shift, window, one day, no future time, direct report); this says the same things first,
+   in words beside the button. Nothing here is a permission. */
+var AC_AWAY4 = ["Work From Home", "On Duty", "Field Work", "Training"];
+var acAT = {};
+function acAtNew(x) {
+  return {day: x, self: !(acState.data && acState.data.is_self === false), h: null, m: null, ap: "AM", h2: null, m2: null, ap2: "AM"};
+}
+/* "none", "boxes" (the two times) or "many" (a manager's several days: no times, a short note instead). */
+function acAtMode() {
+  var x = acAT.day, sel = document.getElementById("ac-reason");
+  if (!x || !sel || AC_AWAY4.indexOf(sel.value) < 0) return "none";
+  var scans = (x.punches || []).filter(function (p) { return !p.set_aside; });
+  if (x.status !== "Absent" || !x.attendance || scans.length || !x.shift || !x.shift_starts || x.leave_type) return "none";
+  /* The person's own day sheet is the better witness once it has loaded: it says "no scan" by the server's own rule. */
+  if (acAT.self && acPf && acPf.date === x.date && acPf.data && !acPf.data.no_punch) return "none";
+  if (!acAT.self) { var last = (document.getElementById("ac-last") || {}).value || x.date; if (last > x.date) return "many"; }
+  return "boxes";
+}
+function acAtName() { return acAT.self ? "" : actFirst(acState.data && acState.data.employee_name); }
+/* The two picked times in minutes (null while one is empty). On a night shift a time before the shift's start is after midnight. */
+function acAtPicked() {
+  var x = acAT.day, out = [], night = pfMin(x.shift_starts) > pfMin(x.shift_ends), pd = acPf && acPf.date === x.date ? acPf.data : null;
+  var from = pd && pd.window ? pd.window.from : pfMin(x.shift_starts);
+  [0, 1].forEach(function (i) {
+    var t = ptChosen(i ? "2" : "", acAT);
+    if (t !== null && night && t < from) t += 1440;
+    out.push(t);
+  });
+  return out;
+}
+function acAtVerdict() {
+  var ts = acAtPicked(), x = acAT.day, name = acAtName(), mgr = !acAT.self, pd = acPf && acPf.date === x.date ? acPf.data : null;
+  if (ts[0] === null || ts[1] === null) return {text: "", bad: false, ok: false};
+  if (Math.abs(ts[0] - ts[1]) < 5) {
+    return {text: mgr ? drT("The two times are the same. Pick when {0} came in, and when {0} left.", [name])
+                      : drT("The two times are the same. Pick when you came in, and when you left."), bad: true, ok: false};
+  }
+  if (!mgr && pd && pd.window) {
+    for (var i = 0; i < 2; i++) {
+      if (ts[i] < pd.window.from || ts[i] > pd.window.to) {
+        return {text: drT("{0} is outside the shift\u2019s punch window, which runs {1} to {2}. Enter the time you really came in or left.",
+          [ptFmt(ts[i]), ptFmt(pd.window.from), ptFmt(pd.window.to % 1440)]), bad: true, ok: false};
+      }
+    }
+  }
+  /* A manager's night shift: the screen does not know the punch window, so the server judges the order. */
+  var night = pfMin(x.shift_starts) > pfMin(x.shift_ends);
+  if (ts[1] < ts[0] && !(mgr && night)) {
+    return {text: mgr ? drT("{0} left before coming in. Check the two times.", [name]) : drT("You left before you came in. Check the two times."), bad: true, ok: false};
+  }
+  var t = mgr
+    ? gpEsc(drT("{0} came at", [name])) + " <b>" + ptFmt(ts[0]) + "</b>. " + gpEsc(drT("It will be {0}\u2019s", [name])) + " <b>IN</b>. "
+      + gpEsc(drT("{0} left at", [name])) + " <b>" + ptFmt(ts[1]) + "</b>. " + gpEsc(drT("It will be {0}\u2019s", [name])) + " <b>OUT</b>."
+    : gpEsc(drT("You came at")) + " <b>" + ptFmt(ts[0]) + "</b>. " + gpEsc(drT("It will be your")) + " <b>IN</b>. "
+      + gpEsc(drT("You left at")) + " <b>" + ptFmt(ts[1]) + "</b>. " + gpEsc(drT("It will be your")) + " <b>OUT</b>.";
+  if (ts[1] >= 1440) t += " " + gpEsc(drT("{0} is on the next day.", [ptFmt(ts[1])]));
+  return {text: t, bad: false, ok: true};
+}
+function acAtRender() {
+  var box = document.getElementById("ac-times");
+  if (!box) return;
+  var mode = acAtMode(), name = acAtName(), mgr = !acAT.self;
+  if (mode === "none") { box.innerHTML = ""; return; }
+  if (mode === "many") {
+    box.innerHTML = '<div class="ac-you" id="ac-at-many" role="status">' + gpEsc(drT("No times for several days. They may stay held.")) + "<br>"
+      + gpEsc(drT("For hours, send one day at a time.")) + "</div>";
+    return;
+  }
+  var v = acAtVerdict(), req = '<span class="pfx-req">' + gpEsc(drT("Required")) + "</span>";
+  box.innerHTML = '<p class="pfx-q first" id="ac-at-q1">' + gpEsc(mgr ? drT("When did {0} come in?", [name]) : drT("When did you come in?")) + req + "</p>"
+    + '<div role="group" aria-labelledby="ac-at-q1">' + pfxPicker("", acAT, "acAtPick(&quot;") + "</div>"
+    + '<p class="pfx-q" id="ac-at-q2">' + gpEsc(mgr ? drT("When did {0} leave?", [name]) : drT("When did you leave?")) + req + "</p>"
+    + '<div role="group" aria-labelledby="ac-at-q2">' + pfxPicker("2", acAT, "acAtPick(&quot;") + "</div>"
+    + '<p class="ac-help">' + gpEsc(mgr ? drT("HR sees these as times you typed for {0}, not scans.", [name]) : drT("HR sees these as times you typed, not scans.")) + "</p>"
+    + '<div id="ac-at-says" class="pfx-says2' + (v.bad ? " bad" : "") + (v.text ? "" : " empty") + '" role="' + (v.bad ? "alert" : "status") + '" aria-live="polite">' + v.text + "</div>";
+}
+window.acAtPick = function (key, v) {
+  acAT[key] = key.slice(0, 2) === "ap" ? v : (v === "" ? null : +v);
+  var v2 = acAtVerdict(), says = document.getElementById("ac-at-says"), r = document.getElementById("ac-refusal");
+  if (says) { says.innerHTML = v2.text; says.className = "pfx-says2" + (v2.bad ? " bad" : "") + (v2.text ? "" : " empty"); says.setAttribute("role", v2.bad ? "alert" : "status"); }
+  if (r) { r.textContent = ""; r.style.display = "none"; }
 };
 
 /* ONE REQUEST PER PRESS.
@@ -8241,7 +8331,7 @@ window.acSubmit = async function (date) {
   if (!last) return;
   /* Slice 103: the same answer the server gives, said first and left beside the button. The server
      refuses it too; this only saves the trip. */
-  if (!other && acState.data && acState.data.proof_fix) {
+  if (!other && acState.data && acState.data.proof_fix && acAtMode() !== "boxes") {   /* with times the server's punch-fix proof rule applies, and it says so beside the button */
     var pst = EV["ac-file"] || {}, pbox = document.getElementById("ac-refusal");
     if (!window.evFileId("ac-file") && pbox) {
       pbox.textContent = (pst.state === "sending" || pst.state === "shrinking")
@@ -8252,18 +8342,33 @@ window.acSubmit = async function (date) {
       return;
     }
   }
+  /* ALV-789: the two times. Send is never greyed: a missing or wrong time is said in words beside the button, focus
+     moves there, and nothing is sent. Only the two times and the reason leave this page, never In or Out. */
+  var times = null;
+  if (acAtMode() === "boxes") {
+    var tv = acAtVerdict(), ab = document.getElementById("ac-refusal"), nm = acAtName();
+    var say = tv.ok ? "" : tv.bad ? tv.text
+      : other ? drT("Add when {0} came in and when {0} left.", [nm]) : drT("Add when you came in and when you left.");
+    if (say) {
+      if (ab) { ab.textContent = say.replace(/<[^>]+>/g, ""); ab.style.display = ""; ab.focus(); }
+      return;
+    }
+    times = {missing_time: pfHH(ptChosen("", acAT)), missing_time_2: pfHH(ptChosen("2", acAT))};
+  }
   acSending = true;
   showLoad();
   try {
     if (other) {
       var rb = {employee: other, from_date: date, to_date: last, reason: reason, explanation: explain};
       if (actTold("ac")) rb.told_in_person = 1;   /* Slice 191: only ever sent as 1 */
+      if (times) { rb.missing_time = times.missing_time; rb.missing_time_2 = times.missing_time_2; }
       await acApi("raise_for_report", rb);
     } else {
       /* Slice 081: whatever the person chose to attach, or nothing at all.
          A request sent with no file says nothing about it. */
-      await acApi("raise_correction", {from_date: date, reason: reason, explanation: explain,
-        file_id: window.evFileId("ac-file")});
+      var ob = {from_date: date, reason: reason, explanation: explain, file_id: window.evFileId("ac-file")};
+      if (times) { ob.missing_time = times.missing_time; ob.missing_time_2 = times.missing_time_2; }
+      await acApi("raise_correction", ob);
     }
     hideLoad();
     var sentRt = !other && acState.data ? acState.data.route : null;
@@ -8280,7 +8385,7 @@ window.acSubmit = async function (date) {
       box.textContent = (/Nothing was sent\.\s*$/.test(e.message) ? "" : drT("Nothing was sent.") + " ") + e.message;
       box.style.display = "";
     }
-    toast(e.message || "Could not send that.", "err");
+    if (!times) toast(e.message || "Could not send that.", "err");   /* ALV-789: with times, the sentence beside the button is the message */
   } finally {
     acSending = false;
   }
@@ -22061,6 +22166,7 @@ window.bkLast = function (p, first) {
     sev.hidden = !(n > 1 && !err);
     sev.textContent = drT("Covers {0} days, {1} to {2}.", [n, bkDay(first), bkDay(last)]) + bkCounts(p, first, last) + " " + drT("Several days: only reasons that put a day right are offered. A reason that lowers a day, or needs its own words, is for one day at a time.");
   }
+  if (p === "ac") acAtRender();   /* ALV-789: several days take the times away and show the short note */
   var one = bkEl(p + "-one");
   if (one) one.textContent = actCtx[p] ? actLine(p, first, n > 1 && !err ? last : first)
     : n > 1 && !err ? drT("HR decides once, for all {0} days. Your name goes on the request.", [n])

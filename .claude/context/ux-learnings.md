@@ -325,6 +325,11 @@ Items learned the hard way. Add these to the standard pre-handoff check.
 ---
 
 ## Feedback log — newest first
+### 24 Dec 2026 · Slice 207 (ALV-789) times on On Duty, Work From Home, Field Work, Training · own findings (status: heard, applied in prototype-v1, not yet shown to Surbhi)
+- **Teaches:** (1) Before drawing a state the brief lists ("several days", "half day"), read which form can reach it. The employee's Tell HR form files one day only (`portal.js:8265`), so "several days" is the manager's form alone; the phone form has no half-day box, so that refusal has no screen. (2) HR's card already showed the reason and "typed ..., not scanned", so the HR state needed no design: read the card before drawing one. (3) The existing missed-punch picker sorts two times silently; with "came in / left" labels that would record the opposite of what was typed, so an out-before-in sentence is proposed (decision 2). (4) A second fix sheet (`next-time.js`) exists on a preview page; check which page is live before counting doors.
+- **Checklist items (heard):** for each state in a brief, name the form that can reach it. For a picker with named boxes, ask what happens when they are swapped.
+- **Applied to:** `docs/slices/207-away-reason-times/01b-ux-design.md`, `prototype-v1`. Looked once at 3 scenes in headless Chrome (390 px). Not run: dark, 200% text, keyboard script, a phone.
+
 
 | Date | Source | What was said | What it teaches | What changed | Status |
 |---|---|---|---|---|---|

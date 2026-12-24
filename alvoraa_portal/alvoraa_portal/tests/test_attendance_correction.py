@@ -11,7 +11,10 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, nowdate
 
+from unittest import mock
+
 from alvoraa_portal import attendance_correction as ac
+from alvoraa_portal import punch_fix
 from alvoraa_portal.tests.utils import ensure_gender, today_is
 
 SHIFT = "AC Test Shift"          # 09:00-18:00, nine hours
@@ -198,6 +201,13 @@ class CorrectionCase(FrappeTestCase):
 	_slot = 0
 
 	def setUp(self):
+		# ALV-789: these tests are about other rules. A one-day request with no time on a no-scan Absent day is now
+		# refused at filing for everyone, so they file as a request that predates that: only the filing check is off.
+		real = punch_fix.refuse_no_time_on_no_punch_day
+		patcher = mock.patch.object(punch_fix, "refuse_no_time_on_no_punch_day",
+		                            lambda d, at: None if at == "filing" else real(d, at))
+		patcher.start()
+		self.addCleanup(patcher.stop)
 		self.company = _company()
 		# Slice 103: proof is on by default; these tests are about other rules.
 		frappe.db.set_value("Company", self.company, {"alvoraa_require_proof_fix": 0,

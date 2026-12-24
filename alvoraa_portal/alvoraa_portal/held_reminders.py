@@ -226,7 +226,15 @@ def tell_employee(req):
 	if not user or frappe.db.exists("Notification Log", {"document_type": ROW_DOCTYPE, "document_name": req["name"]}):
 		return False
 	from frappe.utils import get_time
+	from alvoraa_portal import punch_fix
 	when = get_time(req["alvoraa_missing_time"]).strftime("%I:%M %p").lstrip("0")
+	if req.get("reason") in punch_fix.AWAY_REASONS:
+		# ALV-789 (owner, 24 Dec 2026): a timed On Duty, Work From Home, Field Work or Training request says its
+		# reason and BOTH times, so what the person reads is what HR will see.
+		second = req.get(punch_fix.SECOND)
+		if second:
+			when = _("{0} and {1}").format(when, get_time(second).strftime("%I:%M %p").lstrip("0"))
+		when = _(req["reason"]) + " " + when
 	day = getdate(req["from_date"])
 	who = frappe.db.get_value("Employee", {"user_id": req["owner"]}, "employee_name") or _("Your supervisor")
 	line = D3_START + _("{0} for {1}. HR will decide. Tell HR if this is wrong.").format(when, _short(day))
@@ -238,10 +246,12 @@ def tell_employee(req):
 def _repair_told(company, today):
 	"""The morning job makes the D3 row a failed write left out (AC-44): requests of the last 3 days that carry a
 	time somebody else added, with no row. HR's own filings are not told here (held_day._filed_by_hr)."""
+	from alvoraa_portal import punch_fix
 	reqs = frappe.get_all("Attendance Request", filters={"company": company, "docstatus": ("<", 2),
 	                      "alvoraa_missing_time": ("is", "set"), "creation": (">=", add_days(today, -3)),
 	                      "alvoraa_review_status": ("not in", ["Declined", "Withdrawn"])},
-	                      fields=["name", "employee", "owner", "alvoraa_missing_time", "from_date"], limit_page_length=0)
+	                      fields=["name", "employee", "owner", "alvoraa_missing_time", "from_date", "reason"]
+	                      + ([punch_fix.SECOND] if punch_fix.second_ready() else []), limit_page_length=0)
 	if not reqs:
 		return 0
 	user_of = dict(frappe.get_all("Employee", filters={"name": ("in", list({r.employee for r in reqs}))},

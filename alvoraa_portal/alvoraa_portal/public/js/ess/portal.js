@@ -8344,7 +8344,7 @@ window.acSubmit = async function (date) {
   if (!last) return;
   /* Slice 103: the same answer the server gives, said first and left beside the button. The server
      refuses it too; this only saves the trip. */
-  if (!other && acState.data && acState.data.proof_fix && acAtMode() !== "boxes") {   /* with times the server's punch-fix proof rule applies, and it says so beside the button */
+  if (!other && acState.data && (acAtMode() === "boxes" ? acState.data.proof_away : acState.data.proof_fix)) {   /* with times, a company that asks proof on either switch asks it here too (ALV-789) */
     var pst = EV["ac-file"] || {}, pbox = document.getElementById("ac-refusal");
     if (!window.evFileId("ac-file") && pbox) {
       pbox.textContent = (pst.state === "sending" || pst.state === "shrinking")

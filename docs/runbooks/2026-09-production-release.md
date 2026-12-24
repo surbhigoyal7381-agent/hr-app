@@ -416,56 +416,74 @@ docker exec -it compose-backend-1 bench --site <site> restore <dump>.sql.gz \
   --with-private-files <files>.tar --with-public-files <files>.tar
 ```
 
-#### STOP — plain `bench restore` does NOT work today (ALV-720)
+#### Restoring a dump on the server — `bench restore` works again (ALV-720)
 
-**It fails on the first few lines and restores zero tables.** Proven on dev 18 Dec 2026:
-exit 1, 0 of 1038 tables. Re-checked on production 20 Dec 2026 — the problem is still
-there, and the backup taken that morning still carries it.
-
-**Why.** The backup is written by the **11.8** client that ships in our image; the server
-is **10.8.8**. The newer client writes this line near the top of every dump:
+**History, so the old note is not quoted back.** Until 24 Dec 2026 this section said a
+plain restore could not work. That was true at the time: the backup is written by the
+**11.8** client in our image, and the server was pinned to **10.8.8**. The newer client
+writes this line near the top of every dump:
 
 ```
 /*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;
 ```
 
-`/*M!100616 ... */` means "run this if the server is 10.6.16 or newer". Our server reports
-10.8.8, so by number it qualifies — but `NOTE_VERBOSITY` was added to the 10.6 and 10.11
-branches **after** the 10.8 branch had already ended at 10.8.8. The server therefore
-accepts the test and then does not know the variable, and the restore stops dead with
-`Unknown system variable 'NOTE_VERBOSITY'`.
+`/*M!100616 ... */` means "run this if the server is 10.6.16 or newer". 10.8.8 qualified
+by number, but the variable was added to the 10.6 and 10.11 branches **after** the 10.8
+branch had already ended — so the server accepted the test, did not know the variable,
+and the restore stopped dead on `Unknown system variable 'NOTE_VERBOSITY'`, with zero
+tables restored. Every dump option was tried on 20 Dec 2026; all of them wrote the line.
 
-No backup option avoids it. Plain, `--skip-comments` and `--compatible=mysql323` were all
-tried against production on 20 Dec 2026: every one still writes the line.
+**That is fixed at the root.** Both servers now run **MariaDB 10.11.20**, which has
+`note_verbosity`. Checked on 24 Dec 2026 on both: `select @@note_verbosity` answers
+`basic,explain`. The line reads fine, and nothing has to be stripped out of a dump.
 
-**Use this instead. Run it from the BACKEND container, not the mariadb container.**
+**Proven, not assumed** — on production's own 10.11.20 server, 24 Dec 2026, restoring
+unfiltered into a throwaway database:
+
+| Dump | Tables restored | Result |
+|---|---|---|
+| `tft.alvoraa.co`, same day | 1,061 | exit 0 |
+| `dtc.alvoraa.co`, same day | 1,042 (659 employees, 85,786 punches) | exit 0, 2 min 26 s |
+| a deliberately truncated dump | 2 | correctly failed the check |
+
+Both dumps still contained the `NOTE_VERBOSITY` lines. Both scratch databases were
+dropped afterwards and checked gone.
+
+**So use the ordinary command. Run it from the BACKEND container, not the mariadb one.**
 
 ```
-# read the database name and password for the site first
+# read the database name for the site first
 docker exec compose-backend-1 bash -c \
   "cd /home/frappe/frappe-bench/sites && python3 -c \
-   \"import json;c=json.load(open('<site>/site_config.json'));print(c['db_name'],c['db_password'])\""
+   \"import json;print(json.load(open('<site>/site_config.json'))['db_name'])\""
 
-# then restore, dropping only the one line the server cannot read
+# then restore.  MYSQL_PWD keeps the password out of the argument list, where
+# anyone running 'ps' on the box could read it.
 docker exec -i compose-backend-1 bash -c \
-  "gzip -dc '<path to dump>.sql.gz' | grep -v NOTE_VERBOSITY \
-   | mariadb -h mariadb -u<db_name> -p<db_password> <db_name>"
+  "export MYSQL_PWD=\$(python3 -c \"import json;print(json.load(open('/home/frappe/frappe-bench/sites/<site>/site_config.json'))['db_password'])\"); \
+   gzip -dc '<path to dump>.sql.gz' | mariadb -h mariadb -u<db_name> <db_name>"
 ```
 
-Proven on dev: exit 0, **1038 tables restored, no errors**. `grep -v` removes only the
-`SET` line and its matching reset at the end of the file; nothing else in the dump
-mentions `NOTE_VERBOSITY`.
+**⚠ A local bench is a different story.** The Mac bench `hrlocal-mariadb` still runs
+**10.8.8** (checked 24 Dec 2026). Restoring a server dump there still fails the old way,
+and still needs the old workaround — pipe the dump through `grep -v NOTE_VERBOSITY`
+before `mariadb`. Do not carry the old filter back into anything that runs on the server,
+and do not drop it from a local restore.
 
 **Files are not covered by this.** The command above restores the database only. Restore
 the private and public file archives separately, the way `bench restore` would have, and
 remember `site_config.json` still has to come from the config tarball (see the note
 below).
 
-**This is a workaround, not a fix.** The fix is to move the server off MariaDB 10.8, which
-has had no security fixes since **20 May 2023**, to 10.11 LTS, supported to February 2028.
-Until that happens, **never write "restore from the pre-deploy backup" in a release plan
-without pointing at this section** — the plain command reads as if it works, and it does
-not.
+**The underlying fix is done.** The server was moved off MariaDB 10.8 — which had had no
+security fixes since **20 May 2023** — to **10.11.20 LTS**, supported to February 2028.
+dev and CI moved on 21 Dec 2026, production on 23 Dec 2026 (release `55aff4c2`).
+
+**Still never write "restore from the pre-deploy backup" in a release plan without
+checking it.** Being able to restore is not the same as having restored. Every deploy now
+rehearses it automatically — `scripts/prove_backup_restores.sh` restores that run's
+smallest fresh dump into a throwaway database and stops the deploy if too few tables come
+back. Before a release you are nervous about, rehearse the dump you would actually use.
 
 **`bench restore` does not restore `site_config.json`.** The encryption key lives there.
 Keep the config tarball beside the dump or the restored site cannot decrypt its own

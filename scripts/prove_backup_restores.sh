@@ -5,11 +5,18 @@
 #   docker compose exec -T backend bash -s < scripts/prove_backup_restores.sh
 #
 # Why this exists.  The deploy's backup step calls its output "the rollback
-# point".  For months that was not true: our image's MariaDB 11.8 client writes
-# a NOTE_VERBOSITY line that the 10.8 server cannot read, so a plain restore of
-# our own dump stopped at line 23 and restored ZERO tables.  Nobody knew,
-# because nobody had ever restored one.  It was found by reading, not by
-# failing.
+# point".  For months that was not true: our image's MariaDB 11.8 client wrote
+# a NOTE_VERBOSITY line that the then-pinned 10.8 server could not read, so a
+# plain restore of our own dump stopped at line 23 and restored ZERO tables.
+# Nobody knew, because nobody had ever restored one.  It was found by reading,
+# not by failing.
+#
+# That particular fault is now fixed at the root: dev and production both run
+# MariaDB 10.11.20, which has note_verbosity, so the line reads fine and this
+# script no longer strips anything.  Proven on 24 Dec 2026 against production's
+# own 10.11.20 server: tft.alvoraa.co restored unfiltered (1061 tables) and
+# dtc.alvoraa.co restored unfiltered (1042 tables, 85786 punches), and a
+# deliberately truncated dump restored 2 tables and failed this check.
 #
 # So the backup is now rehearsed on every deploy, before anything changes.  The
 # smallest dump this run just wrote is restored into a throwaway database and
@@ -43,14 +50,11 @@ trap cleanup EXIT
 
 $MY -e "CREATE DATABASE \`$SCRATCH\`"
 
-# NOTE_VERBOSITY is filtered out because the dump client is newer than the
-# server - ALV-720, and section 3.2 of docs/runbooks/2026-09-production-release.md,
-# which documents this same command as the rollback step.
-#
-# WHEN THE SERVER MOVES TO 10.11 LTS: delete the filter on the next line first.
-# If this check still passes without it, the workaround is no longer needed
-# anywhere, and the runbook section can go too.
-gzip -dc "$DUMP" | grep -v NOTE_VERBOSITY | $MY "$SCRATCH"
+# The dump goes in whole, with nothing stripped out of it.  Until 24 Dec 2026
+# this line filtered out a NOTE_VERBOSITY line that the old 10.8 server could
+# not read - see the history note in the header.  Both servers now run 10.11.20
+# and read it fine, so the filter is gone and the rehearsal tests the real file.
+gzip -dc "$DUMP" | $MY "$SCRATCH"
 
 N=$($MY -N -B -e "select count(*) from information_schema.tables where table_schema='$SCRATCH'")
 echo "tables restored: $N"

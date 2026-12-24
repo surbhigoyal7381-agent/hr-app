@@ -351,13 +351,20 @@ jobs:
       # Now every deploy rehearses it BEFORE anything changes: the smallest dump
       # this run just wrote is restored into a throwaway database and its tables
       # counted. Too few and the deploy stops with the old code still live.
-      # The reasoning, and what to delete after the server upgrade, are in the
-      # script itself.
+      # The reasoning is in the script itself.
       #
       # Proven on the dev stack 20 Dec 2026: 1242 tables, exit 0. Then broken on
-      # purpose by removing the filter - exit 1 on "Unknown system variable
-      # 'NOTE_VERBOSITY'", which is the failure this step exists to catch. No
-      # scratch database was left behind either time.
+      # purpose by removing the NOTE_VERBOSITY filter the script carried at the
+      # time - exit 1 on "Unknown system variable 'NOTE_VERBOSITY'", which is the
+      # failure this step exists to catch. No scratch database was left behind
+      # either time.
+      #
+      # That filter is GONE as of 24 Dec 2026: both servers run MariaDB 10.11.20,
+      # which reads the line, so the script now restores the dump whole. Re-proven
+      # against production's own server that day - tft 1061 tables and dtc 1042
+      # tables, both unfiltered, both exit 0, and a truncated dump correctly failed
+      # at 2 tables. Do not put the filter back; a local bench on 10.8 still needs
+      # it, but nothing that runs here does.
       - name: Prove the backup can be restored
         run: |
           set -euo pipefail

@@ -633,6 +633,8 @@ def _keep_to_what_can_be_added(doc, row, types, aside):
 		               "time. A short day takes two: when you came back and when you left."))
 	if len(types) == 1:
 		return
+	if not (row and row.shift):
+		frappe.throw(_("No shift is set, so times cannot be added. Ask HR to set one."))
 	if not empty and (not can_be_short(row) or not short_day(
 			[_mins(x.time, doc.from_date) for x in logs], _shift_minutes(row.shift, doc.from_date))):
 		frappe.throw(_("Two times can be added only to a short day: one worked at least {0} hours under "

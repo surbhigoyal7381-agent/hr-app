@@ -134,6 +134,14 @@ class TestEndpointFailureLog(Base):
 		start = os.path.getsize(path) if os.path.exists(path) else 0
 		old_level, old_loggers = frappe.log_level, dict(frappe.loggers)
 		frappe.log_level, frappe.loggers = logging.ERROR, {}        # a site that sets no log level: Frappe's own ERROR
+		# Emptying Frappe's list makes it build the logger again, and Frappe adds a file handler each time it builds one.
+		# Python keeps the logger itself, so an earlier test in the same run that wrote to this log leaves its handler
+		# on it and the line is written twice (CI, 24 Dec 2026). A fresh server process starts with none: so do we.
+		for name, old in list(logging.Logger.manager.loggerDict.items()):
+			if name.startswith("web_push-") and isinstance(old, logging.Logger):
+				for handler in list(old.handlers):
+					old.removeHandler(handler)
+					handler.close()
 		self.addCleanup(lambda: (setattr(frappe, "log_level", old_level), frappe.loggers.update(old_loggers)))
 		since = frappe.utils.now()
 		with as_user("Rahul"), patch.object(web_push, "_name", side_effect=EndpointBoom201("db said no " + addr)):

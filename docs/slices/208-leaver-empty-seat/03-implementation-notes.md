@@ -33,7 +33,8 @@ No new DocType, field, endpoint, scheduled job, cache or index. No reader of sea
 
 **Final contract for the other session's nightly job:**
 `hrms.alvoraa_org_structure.register.free_seats(employee, last_day=None)` returns `{"ended": n, "deleted": n, "waiting_until": date or None}`.
-- A link that began after the last day is deleted only when the employee's status is Left. For anyone else it is left alone, so a stale relieving date after a rehire cannot remove a seat.
+- With no `last_day`, the employee's own `relieving_date` is used when one is set; with neither, the last day is yesterday (they are out from today).
+- A link that began after the last day is deleted only when the employee's status is Left. For anyone else it is left alone, so a stale relieving date after a rehire cannot remove a seat. The delete is not permanent: the link goes to Deleted Documents (review S7).
 - A last day later than today writes nothing and comes back as `waiting_until` (until the switch is turned on).
 - A link already ending on or before the last day is left alone, so a second call changes nothing.
 - It does not decide whether the person has really gone. The caller does.
@@ -73,12 +74,12 @@ Also for the owner: a last day equal to today is written now (it is not a future
 
 ## Test runs
 
-Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `test_site` made fresh with erpnext, hrms and alvoraa_portal. **alvoraa_goals is not installed on it.** Run at the code of commits up to `f90ea130` before the final rebase onto `e272696d` (two ALV-790/201 commits that touch none of my files). **Not re-run after the rebase.**
+Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `test_site` made fresh with erpnext, hrms and alvoraa_portal. **alvoraa_goals is not installed on it.** Run on the head after the review fixes, which is rebased on `origin/dev` at `e272696d`. The rebase brought in **four** commits (`3dee3e6e`, `e1848b43`, `b7d41e08`, `e272696d`); none touches my files (checked with `git diff --stat`).
 
 | Module | Result |
 |---|---|
-| `alvoraa_portal.tests.test_leaver_seat_208` (new) | 28 run, OK |
-| `alvoraa_portal.tests.test_seat_script_alv793` (new) | 7 run, OK |
+| `alvoraa_portal.tests.test_leaver_seat_208` (new) | 30 run, OK |
+| `alvoraa_portal.tests.test_seat_script_alv793` (new) | 9 run, OK |
 | `hrms...tests.test_company_scope_194` | 8, OK |
 | `hrms...tests.test_cover_policy` | 25, OK |
 | `hrms...tests.test_metrics` | 24, OK |
@@ -93,11 +94,15 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 | `test_absent_197_call` | 26, OK |
 | `test_org_figures_012` | 18, OK |
 | `test_alv627_also_on_positions` | 8, OK |
-| `test_portal_security_010` | 45 run, **13 errors** |
+| `test_portal_security_010` | 45 run, **13 errors** (goals app missing); the 5-test class beside it, OK after raising the `register.py` bypass ceiling 4 to 5 (see below) |
 
 **The two red results, and why I say they are not from this change:**
 - `test_register_fill_194.test_the_seat_reports_the_soonest_last_day`: `AssertionError: '2026-12-31' != '2026-11-01'`. The test stores 1 Nov 2026 as a future last day; the screen only counts last days from today (24 Dec) on. Date rot. Proven by running it alone and reading its code. **Not run on a clean `origin/dev`**, so "not mine" is read from the code, not from a control run.
 - `test_portal_security_010`: all 13 errors are `No module named 'frappe.core.doctype.individual_goal'`, the goals app that my site does not have. Environment gap, read from the 13 tracebacks (I opened the first two in full). Not re-run with alvoraa_goals installed.
+
+**A real catch by an existing test:** `test_sec16_ignore_permissions_does_not_grow` failed with `5 not less than or equal to 4 : hrms/alvoraa_org_structure/register.py`: `free_seats` added a fifth `ignore_permissions`. I raised the ceiling to 5 with a comment saying why (the never-held delete, for a Left person, by an HR User with no right on positions). This is a security-ceiling change for the security engineer to accept.
+
+**Review round, 7 breaks (S2 to S7), each seen failing for its own reason:** relieving date ignored; no rollback in the hook; permanent delete back; future last day written by the script; undo restoring `None`; apply not refused on another site or company; undo not refused on another site or company.
 
 **Break tests (each new test seen failing for its own reason once; a break was made on the committed code and undone):**
 - Part 1 and 2, 11 breaks: pin test (hook does nothing), delegation restore today, never-held delete, extends-instead-of-shortens, Inactive frees, permission check on the hook path, first-pick-of-several, room check, fallback not called, branch ignored, hook error raises. All failed the expected test. One did **not** at first: removing the room check passed, because the doctype refuses a full seat anyway. Added `test_a_full_seat_beside_one_with_room_leaves_only_the_one_with_room`; the break then failed it.
@@ -122,8 +127,16 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 | Data integrity | leavers counted as filling seats | improves | History kept (to_date, not delete) except never-held links; Version row now written; undo file. Residual: `is_group` on a parent that gets its first new child is set by Frappe and not undone. |
 | Compliance / privacy | leaver name and photo stayed on charts | improves | Leaver gone from charts the next day. Sheets hold real names and are refused inside the repo; no name goes to a log (ids only). The future-date switch is the privacy item. |
 
+## For the security engineer's acceptance (review S8)
+
+1. No new reach beyond `reports_to`: a seated joiner is seated by the same designation, branch and company the person already has, and approvals do not move.
+2. No approval is moved or given by seating or by ending a link; ending a link hands a cover's approvals back, as `end_assignment` already did.
+3. Companies that set `alvoraa_org_managers_see_all` already show every seat to those managers; seating a person there changes who is drawn, not who may see.
+
 ## NFR notes
 
+- The hook runs in a savepoint: a fault part-way rolls back that person's seat changes, logs the id only, and the Employee save still succeeds.
+- The script writes `site` and `company` into `plan.json` and `undo.json` and refuses apply or undo on a mismatch. It refuses to write a future end date (those people are on the "needs a look" sheet). Undo restores each link's own earlier `to_date`.
 - Hook early exit before any query: proven by reading (`doc.status != "Left"` then `has_value_changed`).
 - Sensitive data: the script's sheets hold names and Employee IDs. `--out-dir` is refused if inside the repo; test proves it. No sheet is written by tests outside a temp folder removed in tearDown.
 - Tests use made-up names only. `/Users/mac/hrlocal-data/dtc-positions-2026-12-24/raw.json` was used to shape the fixture (what kinds of cases exist) and nothing was copied from it into the repo.

@@ -157,6 +157,15 @@ Her words: "yes, HR seats manager and dotted-line seats by hand". How a seat is 
 - Script: such a person is not seated; listed on new sheet `7-hr-to-seat-by-hand.csv` with the reason, and counted in `summary.txt`. Judged on the tree before the run. Positions the run itself makes are not blocked (they are made for these people).
 - Tests changed: in `test_leaver_seat_208_qa.py` `test_today_a_manager_seat_is_filled_by_itself` became `test_a_manager_seat_waits_for_hr`, and `test_today_a_seat_with_a_dotted_line_is_filled_by_itself` became `test_a_seat_with_a_dotted_line_pointing_at_it_waits_for_hr` (line the right way round), with a control `test_a_seat_with_a_dotted_line_going_out_of_it_is_filled_by_itself`. They recorded the old behaviour; the decision changed, so the tests were wrong now. New: two joiner tests and a control in `test_leaver_seat_208.py`, and by-hand asserts in `test_seat_script_alv793.py` (fixture gains two people, a manager seat with a child, and a seat with a line pointing at it).
 
+## Round 2 of the independent test (D5 to D8, and the by-hand sheet)
+
+- **D7:** a manager left for HR still counts as sitting in the seat they would fit, so the new positions made for their team report to it. Each manager has exactly one such seat, so it is never ambiguous.
+- **D6:** `--undo --run <older>` is refused while a later run from the same folder still stands (its marks are on the site). The message says to undo the newest first.
+- **D5:** undo needs a real mark of the run on this site: a seat link carrying the run tag, or a note (a Comment) carrying it. The run now writes such a note on every link it ends, every seat count it raises and every position it makes. A link it deleted that is still gone and sits in Deleted Documents also counts. A seat count that merely differs, or a position of the same title, no longer counts. Undo removes the run's notes with the rest. My copy test now uses the real, untouched undo file on a site where the run was undone.
+- **D8, what the code did:** with several matching seats the script picks the roomiest. If that one is a manager's or dotted-line seat the person goes to the by-hand sheet, even if a plainer seat has room. I kept that and corrected the wording ("2 seats fit; the one with most room, X, is a manager's seat"). Whether such a person should rather go to the plainer seat is a question for the owner. The joiner door sends two fitting seats to the tray.
+- **By-hand sheet** now says the seat's places, free places now, how many people wait for it, and by how many HR must raise it first.
+- Tests changed: the tester's `test_today_an_ordinary_twin_with_room_is_passed_over_for_hr` asserted the old wording; it now asserts "2 seats fit".
+
 ## Open decisions, waiting for the owner (nothing changed)
 
 1. (Decided, see below.) Manager seats and dotted-line seats.

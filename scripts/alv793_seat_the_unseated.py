@@ -26,7 +26,9 @@ not freed and not seated. The dry run and the apply must be given the same file.
 Never run it against production without the owner's yes on the sheets. Run it with the bench's
 own python from the bench folder; never pipe it into `bench console`.
 
-The sheets hold real names. --out-dir must be outside the repository (the script refuses
+The sheets hold real names. Proposed (the owner has not decided): delete them, the plan file and
+the extract they came from 30 days after the run. Files are written readable by their owner only
+(umask 077). --out-dir must be outside the repository (the script refuses
 otherwise), and nothing it writes goes to a log. The undo file is written and flushed BEFORE any
 change. Changes go in chunks of 50, committed per chunk. Safe to run twice: a second dry run
 finds nothing to do.
@@ -307,6 +309,8 @@ def write_sheets(frappe, plan, out_dir):
 			len(plan["raises"]), int(sum(r["to"] - r["from"] for r in plan["raises"]))))
 		f.write("Left alone, needs a look: {0}\n".format(len(plan["look"])))
 		f.write("Plan fingerprint: {0}\n".format(plan["hash"]))
+		f.write("These sheets hold real names. Proposed, awaiting the owner's decision: delete them "
+		        "30 days after the run.\n")
 
 
 # ── apply and undo ───────────────────────────────────────────────────────────
@@ -322,7 +326,7 @@ def snapshot(frappe, company):
 	                                fields=["name"] + list(POSITION_FIELDS), limit_page_length=0)}
 
 
-def apply_plan(frappe, plan, out_dir, run_id):
+def apply_plan(frappe, plan, out_dir, run_id, operator=None):
 	from frappe.utils import add_days
 
 	from hrms.alvoraa_org_structure import register
@@ -331,7 +335,8 @@ def apply_plan(frappe, plan, out_dir, run_id):
 	seats_before = {r["position"]: r["from"] for r in plan["raises"]}
 	deleted_rows = [frappe.get_doc("Alvoraa Position Assignment", r["link"]).as_dict()
 	                for r in plan["deletes"]]
-	undo = {"run": run_id, "company": plan["company"], "site": frappe.local.site,
+	undo = {"run": run_id, "operator": operator, "started": str(frappe.utils.now()),
+	        "company": plan["company"], "site": frappe.local.site,
 	        "ended": [{"link": r["link"], "to_date_before": r["to_date_before"], "to_date": r["end_date"]}
 	                  for r in plan["leavers"]],
 	        "deleted": json.loads(json.dumps(deleted_rows, default=str)),
@@ -351,8 +356,8 @@ def apply_plan(frappe, plan, out_dir, run_id):
 		frappe.db.commit()
 		done += len(batch)
 	for r in plan["deletes"]:
-		frappe.delete_doc("Alvoraa Position Assignment", r["link"], force=True, ignore_permissions=True,
-		                  delete_permanently=True)
+		# Not permanent: Deleted Documents keeps a copy besides undo.json (security review SF3).
+		frappe.delete_doc("Alvoraa Position Assignment", r["link"], force=True, ignore_permissions=True)
 	frappe.db.commit()
 	for r in plan["raises"]:
 		frappe.db.set_value("Alvoraa Position", r["position"], "seats", r["to"])
@@ -400,6 +405,17 @@ def undo_run(frappe, out_dir, company):
 	if undo.get("site") != frappe.local.site or undo.get("company") != company:
 		sys.exit("Refused: this undo file was written for another site or company. Use the undo file "
 		         "from the run you mean to undo.")
+	# A copy of the same site keeps the same name, so the check above would pass there. The run's own
+	# seat links (found by its run id) or a history row written on an ended link since the run
+	# started exist only on the site where it ran.
+	seated_here = frappe.db.exists("Alvoraa Position Assignment", {"reason": ("like", TAG + run + "%")})
+	ended_here = bool(undo["ended"]) and frappe.db.exists("Version", {
+		"ref_doctype": "Alvoraa Position Assignment",
+		"docname": ("in", [r["link"] for r in undo["ended"]]),
+		"creation": (">=", undo["started"])})
+	if not (seated_here or ended_here):
+		sys.exit("Refused: nothing from run {0} is on this site, so this undo file is from another copy "
+		         "of it. Use the undo file from the run you mean to undo.".format(run))
 	for name in frappe.get_all("Alvoraa Position Assignment",
 	                           filters={"reason": ("like", TAG + run + "%")}, pluck="name"):
 		frappe.delete_doc("Alvoraa Position Assignment", name, force=True, ignore_permissions=True,
@@ -436,6 +452,7 @@ def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=N
 	repo = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 	if out_dir.startswith(repo + os.sep) or out_dir == repo:
 		sys.exit("Refused: the sheets hold real names. Keep --out-dir outside the repository.")
+	os.umask(0o077)       # sheets and undo file hold real names: readable by their owner only
 	os.makedirs(out_dir, exist_ok=True)
 
 	import frappe
@@ -461,7 +478,9 @@ def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=N
 		if not apply:
 			write_sheets(frappe, plan, out_dir)
 			with open(plan_path, "w") as f:
-				json.dump({"hash": plan["hash"], "site": frappe.local.site, "company": company}, f)
+				json.dump({"hash": plan["hash"], "site": frappe.local.site, "company": company,
+				           "run": frappe.generate_hash(length=8),
+				           "operator": operator or getpass.getuser()}, f)
 			print("Dry run: nothing was changed. Sheets are in " + out_dir + ". Add --apply to do it.")
 			return plan
 		if not os.path.exists(plan_path):
@@ -475,9 +494,10 @@ def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=N
 		if expected != plan["hash"]:
 			sys.exit("Refused: the plan is not the one the sheets showed (the data changed, or the skip "
 			         "file differs). Run the dry run again and read the sheets.")
-		run_id = frappe.generate_hash(length=8)
-		print("Run id {0}, operator {1}.".format(run_id, operator or getpass.getuser()))
-		out = apply_plan(frappe, plan, out_dir, run_id)
+		run_id = saved["run"]
+		operator = operator or getpass.getuser()
+		print("Run id {0}, operator {1}.".format(run_id, operator))
+		out = apply_plan(frappe, plan, out_dir, run_id, operator)
 		print("Done: {0}. Undo file: {1}".format(out, os.path.join(out_dir, UNDO_FILE)))
 		out["plan"] = plan
 		return out

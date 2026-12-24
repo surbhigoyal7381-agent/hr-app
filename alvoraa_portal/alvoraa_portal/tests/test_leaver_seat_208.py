@@ -137,12 +137,36 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		the assignment, and gives away a notice the chart hides."""
 		seat = self.pos("Store Manager Ambala 208", seats=1)
 		anil = self.emp("Anil208")
-		self.assign(anil, seat.name)
+		link = self.assign(anil, seat.name)
 		future = add_days(nowdate(), 10)
+		rows = lambda: (
+			frappe.db.count("Version", {"ref_doctype": ASSIGNMENT, "docname": link.name}),
+			frappe.db.count("Comment", {"reference_doctype": ASSIGNMENT, "reference_name": link.name}),
+			frappe.db.count("Error Log"))
+		before = rows()
 		self.leave(anil, future)
 		self.assertIsNone(self.links(anil)[0].to_date)
 		self.assertEqual(register.free_seats(anil, future),
 		                 {"ended": 0, "deleted": 0, "waiting_until": future})
+		# PRIV-1: the date is written nowhere, not in a history, comment or error row either
+		self.assertEqual(rows(), before)
+
+	def test_handing_approvals_back_is_in_the_version_row(self):
+		"""Security review SF4: the Version row is written after the hand-back, so it covers it."""
+		boss_seat = self.pos("Boss Seat 208", seats=1)
+		team_seat = self.pos("Team Seat 208", parent=boss_seat.name, seats=1)
+		acting, under = self.emp("Acting208"), self.emp("Under208")
+		self.assign(under, team_seat.name)
+		link = self.assign(acting, boss_seat.name, assignment_type="Acting", to_date=add_days(nowdate(), 30))
+		link.append("delegated_approvals", {"employee": under, "previous_leave_approver": "",
+		                                    "previous_expense_approver": ""})
+		link.db_update()
+		for row in link.delegated_approvals:
+			row.db_update()
+		self.leave(acting, add_days(nowdate(), -1))
+		versions = frappe.get_all("Version", filters={"ref_doctype": ASSIGNMENT, "docname": link.name},
+		                          pluck="data")
+		self.assertTrue(any("delegated_approvals" in v for v in versions), versions)
 
 	def test_a_last_day_of_today_writes_nothing_either(self):
 		"""Owner's cut-off is "strictly before today": the seat is emptied by the nightly check."""
@@ -229,6 +253,17 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 			self.leave(anil, "2026-12-20")
 		self.assertEqual(frappe.db.get_value("Employee", anil, "status"), "Left")
 		self.assertEqual(logged(), before + 1)
+		# PRIV-2: the log line carries the id and the error's class, never its text
+		logged_line = frappe.get_all("Error Log", filters={"method": "Leaver's seats not ended"},
+		                             fields=["error"], order_by="creation desc", limit=1)[0].error
+		self.assertIn("Employee {0}: RuntimeError".format(anil), logged_line)
+		self.assertNotIn("boom", logged_line)
+
+	def test_the_seat_functions_cannot_be_called_from_the_client(self):
+		"""SEC-1: not whitelisted, so /api/method refuses them."""
+		for fn in (register.free_seats, register._end, register.free_seats_of_leaver):
+			self.assertNotIn(fn, frappe.whitelisted, fn.__name__)
+		self.assertIn(register.end_assignment, frappe.whitelisted)       # the checked route stays
 
 	def test_a_fault_part_way_leaves_no_link_half_ended(self):
 		"""Two links; the second throws. The first must not stay ended, and the save still works."""
@@ -307,6 +342,10 @@ class TestAJoinerTakesTheOneSeatThatFits(Seat208):
 		links = self.links(sunita)
 		self.assertEqual([r.position for r in links], [seat.name])
 		self.assertEqual(links[0].weight, 100)
+		# SEC-2: seating gives no approvals and no manager
+		self.assertFalse(frappe.db.get_value(ASSIGNMENT, links[0].name, "delegate_authority"))
+		self.assertFalse(any(frappe.db.get_value("Employee", sunita,
+		                                         ["reports_to", "leave_approver", "expense_approver"])))
 
 	def test_two_seats_with_room_leave_them_in_the_tray(self):
 		self.seat("Store Manager Ambala A 208")

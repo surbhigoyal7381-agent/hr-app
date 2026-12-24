@@ -895,7 +895,7 @@ class TestSec16IgnorePermissionsCeiling(FrappeTestCase):
 		# assignment insert, for an HR User who may hire but may not place people
 		# by hand; every assignment rule still runs. The opening is closed as the
 		# user, with none. The rest of the org-structure code is held at 0.
-		# Slice 208 (SEC-7): 5. The fifth is in `free_seats`: deleting a link that
+		# Slice 208 (ALV-793): 5. The fifth is in `free_seats`: deleting a link that
 		# began after a Left person's last day (they never held it), done by the
 		# Employee save for an HR User who has no right on positions. Reached
 		# only for a person whose status is Left. The delete goes to Deleted Documents.

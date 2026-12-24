@@ -960,7 +960,6 @@ def _end(a, out_from):
 	# `_check_position_not_overfilled`, which refuses to end a link because OTHER
 	# people over-fill the seat - the opposite of what ending it is for.
 	a.db_set("to_date", last_day)
-	a.save_version()
 
 	# GIVE THE APPROVALS BACK. Cover borrows the leave and expense approvals of
 	# the team being covered, and handing them back is half of ending it.
@@ -980,6 +979,10 @@ def _end(a, out_from):
 	if a.get("delegated_approvals") and str(last_day) < str(nowdate()):
 		restored = len(a.delegated_approvals)
 		a.restore_delegation()
+
+	# Written LAST, so the row also shows the approvals that were handed back
+	# (security review SF4); `restore_delegation` leaves no history of its own.
+	a.save_version()
 
 	return {"name": a.name, "to_date": str(last_day), "out_from": str(out_from),
 	        "approvals_handed_back": restored}
@@ -1036,6 +1039,12 @@ def free_seats(employee, last_day=None):
 	from today, that is, the last day is yesterday. Every kind of link goes: part
 	weight, acting, additional charge, a second seat. A link already ending on
 	or before that day is left alone, so running it twice changes nothing.
+
+	WARNING FOR THE NIGHTLY JOB (ALV-791): this ends seats for ANY employee it is
+	given, Active ones too. It trusts the caller about who has gone, so the caller
+	must select people carefully: the 24 Dec 2026 DTC extract has 2 Active people
+	with a past last day, and a job that selects on the date alone would end their
+	seats.
 
 	WHO MAY CALL IT, AND WITH WHAT. Safe to call for a person who is NOT Left
 	(a nightly job, say, with a `relieving_date` that has passed):

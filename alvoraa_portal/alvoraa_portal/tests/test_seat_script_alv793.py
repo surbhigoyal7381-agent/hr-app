@@ -222,3 +222,47 @@ class TestTheSeatScript(Seat208):
 			with self.assertRaises(SystemExit):
 				self.go(undo=True)
 			self.assertEqual(self.rows(), after, key)
+
+	def test_the_files_are_readable_by_their_owner_only(self):
+		old = os.umask(0o022)
+		try:
+			self.go()
+		finally:
+			os.umask(old)
+		modes = [os.stat(os.path.join(self.out, n)).st_mode & 0o077
+		         for n in ("1-leavers-to-free.csv", "6-needs-a-look.csv", "plan.json", "summary.txt")]
+		self.assertEqual(modes, [0, 0, 0, 0])
+		self.assertIn("30 days", open(os.path.join(self.out, "summary.txt")).read())
+
+	def test_the_run_id_and_the_operator_are_kept(self):
+		import json
+
+		self.go(operator="Test Operator")
+		plan = json.load(open(os.path.join(self.out, "plan.json")))
+		self.go(apply=True, operator="Test Operator")
+		undo = json.load(open(os.path.join(self.out, "undo.json")))
+		self.assertEqual((undo["run"], undo["operator"]), (plan["run"], "Test Operator"))
+		self.assertEqual(plan["operator"], "Test Operator")
+		self.assertTrue(undo["started"])
+
+	def test_a_deleted_link_is_kept_in_deleted_documents(self):
+		link = frappe.db.get_value(ASSIGNMENT, {"employee": self.early})
+		self.go()
+		self.go(apply=True)
+		self.assertFalse(frappe.db.exists(ASSIGNMENT, link))
+		self.assertTrue(frappe.db.exists("Deleted Document",
+		                                 {"deleted_doctype": ASSIGNMENT, "deleted_name": link}))
+
+	def test_undo_is_refused_when_nothing_of_the_run_is_on_this_site(self):
+		"""An undo file from a copy of the same site: same name, same company, but not this site's run."""
+		import json
+
+		self.go()
+		self.go(apply=True)
+		path = os.path.join(self.out, "undo.json")
+		saved = json.load(open(path))
+		json.dump(dict(saved, run="zzzzzzzz", started="2999-01-01 00:00:00"), open(path, "w"))
+		after = self.rows()
+		with self.assertRaises(SystemExit):
+			self.go(undo=True)
+		self.assertEqual(self.rows(), after)

@@ -635,6 +635,8 @@ TENANT_DOCTYPES = [
     "Alvoraa Register Notice Page",
     # Slice 088c: who changed whose punch, and why. Same reasoning: tenant-side, HR-only.
     "Alvoraa Punch Change",
+    # Slice 201: a browser address a person turned phone notifications on for. The tenant's own record, closed to every role.
+    "Alvoraa Push Subscription",
 ]
 
 REQUIRED = [k for k, v in FEATURES.items() if v.get("required")]

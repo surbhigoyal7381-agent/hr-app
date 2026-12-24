@@ -123,27 +123,9 @@ def notices_feed(see_all=0):
 		         "document_type": ["in", [grooming.MARK, grooming.REVIEW]]},
 		fields=["name", "document_type", "document_name"], limit_page_length=0)
 
-	# A ToDo-typed row is listed only when it is a leaver outcome line (r2-3):
-	# Frappe writes ToDo rows of its own (mentions, shares, rules) and those
-	# are not this page's to show.
+	# The filter and the gate live in `bell_rows`, shared with the phone push (slice 201).
 	capped = len(rows) >= READ_CAP
-	leaver = _leaver_lines(user)
-	rows = [r for r in rows if r.document_type != LEAVER or r.name in leaver]
-	rows = [r for r in rows if r.document_type != ADVANCE or _is_advance_notice(r)]
-	rows = [r for r in rows if r.document_type != HELD or _is_held_notice(r)]
-	rows = [r for r in rows if r.document_type != CHECKIN or goal_checkins.is_checkin_notice(r)]
-	rows = [r for r in rows if r.document_type != WAIVER or r.type == "Alert"]
-	# An announcement row is the person's own copy: nothing more to gate.
-	alerts = [r for r in rows if r.document_type not in OWN_COPY]
-	# ONE gate call for both sets. `_readable` asks a fixed number of queries
-	# whatever the row count - longer IN lists, not more queries - and it keys
-	# on (doctype, name), so the overlap between the two sets costs nothing.
-	gate = alerts + open_alerts
-	allowed = grooming._readable(user, gate) if gate else set()
-	shown = [r for r in rows if r.document_type in OWN_COPY
-	         or (r.document_type, r.document_name) in allowed]
-	# Pinned first (announcements, then the held-day reminder), then newest first (the sort keeps creation order inside each).
-	shown.sort(key=lambda r: 0 if r.document_type == ANNOUNCEMENT else 1 if r.document_type == HELD else 2)
+	shown, leaver, allowed = bell_rows(user, rows, open_alerts)
 	unread = [r for r in shown if not r.read]
 
 	unread_total = (
@@ -184,6 +166,37 @@ def notices_feed(see_all=0):
 			**({"body": r.description} if r.document_type == HELD and r.description else {}),
 		} for r in chosen],
 	}
+
+
+def bell_rows(user, rows, open_alerts):
+	"""Which of `rows` the bell shows `user`, sorted pinned first: (shown, leaver, allowed).
+
+	Slice 201: this was the middle of `notices_feed`, moved here unchanged so the page and the phone push
+	ask ONE function "would your bell show this?" and can never drift apart. `rows` are the person's own
+	Notification Log rows (the caller read them with `for_user` named); `open_alerts` are their unread
+	grooming rows. Same calls in the same order as before the move.
+	"""
+	# A ToDo-typed row is listed only when it is a leaver outcome line (r2-3):
+	# Frappe writes ToDo rows of its own (mentions, shares, rules) and those
+	# are not this page's to show.
+	leaver = _leaver_lines(user)
+	rows = [r for r in rows if r.document_type != LEAVER or r.name in leaver]
+	rows = [r for r in rows if r.document_type != ADVANCE or _is_advance_notice(r)]
+	rows = [r for r in rows if r.document_type != HELD or _is_held_notice(r)]
+	rows = [r for r in rows if r.document_type != CHECKIN or goal_checkins.is_checkin_notice(r)]
+	rows = [r for r in rows if r.document_type != WAIVER or r.type == "Alert"]
+	# An announcement row is the person's own copy: nothing more to gate.
+	alerts = [r for r in rows if r.document_type not in OWN_COPY]
+	# ONE gate call for both sets. `_readable` asks a fixed number of queries
+	# whatever the row count - longer IN lists, not more queries - and it keys
+	# on (doctype, name), so the overlap between the two sets costs nothing.
+	gate = alerts + open_alerts
+	allowed = grooming._readable(user, gate) if gate else set()
+	shown = [r for r in rows if r.document_type in OWN_COPY
+	         or (r.document_type, r.document_name) in allowed]
+	# Pinned first (announcements, then the held-day reminder), then newest first (the sort keeps creation order inside each).
+	shown.sort(key=lambda r: 0 if r.document_type == ANNOUNCEMENT else 1 if r.document_type == HELD else 2)
+	return shown, leaver, allowed
 
 
 def _held_link(r):

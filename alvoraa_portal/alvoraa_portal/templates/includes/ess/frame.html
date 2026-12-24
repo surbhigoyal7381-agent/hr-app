@@ -215,7 +215,7 @@
             do it, or the promise "the next person on a shared handset starts
             clean" is only true of whichever one they happened to use. -#}
         <a role="menuitem" href="/logout"
-           onclick="try{localStorage.removeItem('sb-pinned')}catch(e){}">{{ _("Log out") }}</a>
+           onclick="try{localStorage.removeItem('sb-pinned')}catch(e){}; return window.wpSignOut ? window.wpSignOut(event) : true;">{{ _("Log out") }}</a>
       </div>
       {#- ALV-222: a sign-out you can see, without opening anything.
 
@@ -241,7 +241,7 @@
           private-browsing modes, and a sign-out must never be the thing that
           fails. -#}
       <a class="mob-signout" href="/logout"
-         onclick="try{localStorage.removeItem('sb-pinned')}catch(e){}">{{ _("Sign out") }}</a>
+         onclick="try{localStorage.removeItem('sb-pinned')}catch(e){}; return window.wpSignOut ? window.wpSignOut(event) : true;">{{ _("Sign out") }}</a>
     </header>
 
     <!-- Panels -->

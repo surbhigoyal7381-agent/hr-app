@@ -9471,6 +9471,7 @@ document.addEventListener("keydown", function (e) {
   var first = f[0], last = f[f.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, ov, first, last);
 });
 
 /* ── Pending for you ──────────────────────────────────────────────────── */
@@ -9997,10 +9998,11 @@ function ntOpenOne(n) {
    decision taken here moves Home's card and the badge with it. The chips
    filter the rows already in the browser: pressing one sends nothing.
 
-   Nothing on this page is written to localStorage, sessionStorage, IndexedDB
+   Nothing about a notice on this page is written to localStorage, sessionStorage, IndexedDB
    or the Cache API. 441 DTC staff logins share factory handsets and this page
    holds 30 days of one named person's HR messages, so what it knows lives in
-   one variable that dies with the page.
+   one variable that dies with the page. The "Not now" flag of the phone-notification
+   strip (slice 201) is kept on the server, not here (see the wp block below).
 
    No timer, and never one. See ntBellBoot for the arithmetic.
 */
@@ -10011,6 +10013,7 @@ var NF = {chip: "all", workIn: 0, notesIn: 0, workBad: 0, notesBad: 0, busy: 0};
 function nfOpen() {
   NF.chip = "all";
   nfLoad();
+  wpOpen();   /* slice 201: the phone-notification strip */
 }
 
 function nfLoad() {
@@ -10269,6 +10272,274 @@ function nfHomeTheBell() {
    chip and the bell are computed by this one function. Nothing else needs it:
    every caller inside this file reaches it directly. */
 window.ntWorkOwed = ntWorkOwed;
+
+/* ── Phone notifications on the Notifications page (slice 201) ────────────
+   Prefix wp. One strip above the chips, and the HR card and the night hint further down. Every word
+   is from the agreed table (prototype v4, W-1 to W-46) through drT(); a word not in that table does not go in.
+
+   The push carries nothing, so nothing here ever asks the server what a push said. The server decides
+   whether this person may turn it on (`state`); the page only draws.
+
+   Nothing on this page is stored in the browser (PRIV-8). The "Not now" flag lives on the server, under the
+   person's own login, and comes back in the answer to `state`. */
+var WP_API = "alvoraa_portal.web_push.";
+var WP = {st: "", name: "", key: "", sub: null, sheet: "", busy: 0, again: 0};
+
+function wpSupported() {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+function wpIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone; }
+function wpUser() { return (window.frappe && frappe.session && frappe.session.user) || ""; }
+
+/* "Not now": kept on the server under the person's own login (state, quiet). Nothing is stored in this browser. */
+function wpFlag(set) {
+  return gpFetch(WP_API + "state", {quiet: set}).catch(function () {});
+}
+
+function wpB64(text) {
+  var pad = "=".repeat((4 - text.length % 4) % 4);
+  var raw = atob((text + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  var out = new Uint8Array(raw.length);
+  for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function wpReg() {
+  return navigator.serviceWorker.getRegistration().then(function (r) { return r || navigator.serviceWorker.ready; });
+}
+function wpSub() {
+  return wpReg().then(function (r) { return r && r.pushManager ? r.pushManager.getSubscription() : null; });
+}
+
+/* Called once when the portal starts (SEC-12, AC-80). On a shared phone the next person's first load removes the
+   earlier person's push address, whichever page they open first. A browser with no subscription asks nothing:
+   getSubscription is local. Draws nothing and says nothing. */
+window.wpStart = function () {
+  if (myHrApp || !wpSupported()) return;
+  try {   /* a browser that throws at once on the service-worker call must not break the portal's start */
+    wpSub().then(function (sub) {
+      if (!sub) return null;
+      return gpFetch(WP_API + "state", {endpoint: sub.endpoint}).then(function (s) {
+        return s && !s.mine ? sub.unsubscribe().catch(function () {}) : null;
+      });
+    }).catch(function () {});
+  } catch (e) {}
+};
+
+/* Called when the Notifications page opens. Draws nothing until the server says this person may turn it on. */
+window.wpOpen = function () {
+  var box = hmEl("wp-strip");
+  if (!box) return;
+  box.innerHTML = "";
+  if (myHrApp) return;                               /* AC-73: inside the phone app nothing is drawn or said */
+  if (wpIos() && !("PushManager" in window)) { gpFetch(WP_API + "state", {}).then(function (s) {
+    if (s && s.on) wpDraw("iphone");
+  }, function () {}); return; }
+  if (!wpSupported()) { gpFetch(WP_API + "state", {}).then(function (s) {
+    if (s && s.on) wpDraw("nosup");
+  }, function () {}); return; }
+  wpSub().then(function (sub) {
+    WP.sub = sub;
+    return gpFetch(WP_API + "state", {endpoint: sub ? sub.endpoint : null});
+  }).then(function (s) {
+    if (!s || !s.on) { box.innerHTML = ""; return; }   /* AC-72: switch off, or not eligible: nothing drawn */
+    WP.name = s.name || ""; WP.key = s.key || "";
+    if (WP.sub && s.mine) return wpDraw("on");
+    /* A browser still holding somebody else's address, or one the server dropped: let it go quietly (AC-75, AC-80). */
+    var drop = WP.sub ? WP.sub.unsubscribe().catch(function () {}) : Promise.resolve();
+    return drop.then(function () {
+      WP.sub = null;
+      if (Notification.permission === "denied") return wpDraw("blocked");
+      return wpDraw(s.quiet ? "quiet" : "ask");
+    });
+  }).catch(function () { box.innerHTML = ""; });
+};
+
+function wpBtn(act, label, cls) {
+  return '<button type="button" class="btn ' + (cls || "btn-outline") + ' wp-b" data-wp="' + act + '"'
+    + (WP.busy ? " disabled" : "") + ">" + esc(drT(label)) + "</button>";
+}
+function wpStrip(cls, title, sub, btns, detailAct) {
+  var left = detailAct
+    ? '<button type="button" class="wp-st" data-wp="' + detailAct + '" aria-haspopup="dialog"><span>' + esc(title)
+      + '<span class="wp-chev" aria-hidden="true">\u203A</span></span>' + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</button>"
+    : '<div class="wp-st"><span>' + esc(title) + "</span>" + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</div>";
+  return '<section class="pf-card wp-strip ' + cls + '" aria-label="' + esc(drT("Notifications on this phone")) + '">'
+    + left + (btns ? '<span class="wp-btns">' + btns + "</span>" : "") + "</section>";
+}
+function wpSheet(title, lines, btns, err) {
+  return '<div class="wp-scrim" data-wp="close"></div><div class="wp-sheet" role="dialog" aria-modal="true" aria-labelledby="wp-sh-t">'
+    + '<h2 id="wp-sh-t" tabindex="-1">' + esc(title) + "</h2>"
+    + lines.map(function (l) { return "<p>" + esc(l) + "</p>"; }).join("")
+    + '<p class="wp-err" role="status">' + (err ? esc(err) : "") + "</p>"
+    + '<div class="wp-act">' + btns + "</div></div>";
+}
+
+function wpDraw(st) {
+  var box = hmEl("wp-strip");
+  if (!box) return;
+  WP.st = st;
+  var h = "", name = WP.name;
+  if (st === "ask") h = wpStrip("", drT("Get notifications on this phone"), "", wpBtn("notnow", "Not now", "btn-t") + wpBtn("explain", "Turn on", "btn-primary"));
+  else if (st === "busy") h = wpStrip("", drT("Get notifications on this phone"), "", '<button type="button" class="btn btn-primary wp-b" disabled>' + esc(drT("Turning on…")) + "</button>");
+  else if (st === "on") h = wpStrip("good", drT("On for this phone, for {0}", [name]), drT("Sign out removes this."), wpBtn("turnoff", "Turn off"), "ondetail");
+  else if (st === "fail") h = wpStrip("warn", drT("Could not turn on. Nothing changed."), "", wpBtn("again", "Try again", "btn-primary"));
+  else if (st === "quiet") h = '<div class="wp-quiet"><span>' + esc(drT("Notifications on this phone are off")) + "</span>" + wpBtn("explain", "Turn on") + "</div>";
+  else if (st === "blocked") h = wpStrip("warn", drT("Chrome is blocking notifications from Alvora"), "", wpBtn("howfix", "How to fix"));
+  else if (st === "nosup") h = wpStrip("warn", drT("This browser cannot show phone notifications"), "", "", "nosupdetail");
+  else if (st === "iphone") h = wpStrip("warn", drT("To get notifications on an iPhone, first add Alvora to your Home Screen"), "", "", "iphonedetail");
+  var sheet = "";
+  if (WP.sheet === "explain") sheet = wpSheet(drT("Get notifications on this phone?"),
+    [drT("This phone will show a notification when something new comes to your bell, such as a notice or work waiting for you."),
+     drT("It never shows your pay, anyone’s name, a reason, or what it is about."),
+     drT("The notification only says “You have something new.” You can turn it off on the Notifications page at any time.")],
+    wpBtn("notnow", "Not now") + wpBtn("go", "Continue", "btn-primary"));
+  else if (WP.sheet === "ondetail") sheet = wpSheet(drT("On for this phone, for {0}", [name]),
+    [drT("This phone shows a notification when something new comes to your bell. Everything is also in the bell."),
+     drT("No notifications between 9 pm and 7 am. Anything new at night waits in the bell."),
+     drT("Sign out removes this.")], wpBtn("turnoff", "Turn off") + wpBtn("close", "Close", "btn-primary"));
+  else if (WP.sheet === "blocked") sheet = wpSheet(drT("Chrome is blocking notifications from Alvora"),
+    [drT("To turn them on, tap the icon next to the web address, then Permissions, then set Notifications to Allow. Then tap Check again.")],
+    wpBtn("close", "Close") + wpBtn("recheck", "Check again", "btn-primary"),
+    WP.again ? drT("Chrome still says no. Nothing has changed.") : "");
+  else if (WP.sheet === "nosupdetail") sheet = wpSheet(drT("This browser cannot show phone notifications"),
+    [drT("Everything is still in the bell. Chrome on an Android phone or a computer can show notifications.")], wpBtn("close", "Close", "btn-primary"));
+  else if (WP.sheet === "iphonedetail") sheet = wpSheet(drT("To get notifications on an iPhone, first add Alvora to your Home Screen"),
+    [drT("In Safari, tap Share, then Add to Home Screen. Open Alvora from the new icon, then come back to this page.")], wpBtn("close", "Close", "btn-primary"));
+  box.innerHTML = h + sheet;
+  var t = hmEl("wp-sh-t");
+  if (t) t.focus();
+}
+
+function wpToast(msg) { toast(drT(msg), "ok"); }
+/* After the strip is redrawn from a button the person pressed, put focus on the strip's own control, as the prototype does. */
+function wpFocus(sel) { var t = document.querySelector("#wp-strip " + sel); if (t) t.focus(); }
+
+function wpTurnOn() {
+  if (WP.busy) return;
+  WP.busy = 1; WP.sheet = ""; wpDraw("busy");
+  Notification.requestPermission().then(function (perm) {
+    if (perm !== "granted") { WP.busy = 0; return wpDraw(perm === "denied" ? "blocked" : "ask"); }
+    return wpReg().then(function (reg) {
+      return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: wpB64(WP.key)});
+    }).then(function (sub) {
+      WP.sub = sub;
+      return gpFetch(WP_API + "subscribe", {endpoint: sub.endpoint});
+    }).then(function () {
+      WP.busy = 0; wpFlag(0); wpDraw("on"); wpFocus(".wp-st"); wpToast("Notifications are on for this phone.");
+    });
+  }).catch(function () {
+    /* Nothing was saved, or the save failed: leave no half-made browser address behind. */
+    var undo = WP.sub ? WP.sub.unsubscribe().catch(function () {}) : Promise.resolve();
+    undo.then(function () { WP.sub = null; WP.busy = 0; wpDraw("fail"); });
+  });
+}
+
+/* Turning off has two steps: the server forgets this phone's address, and the browser gives the address up. Either one
+   is enough to stop notices reaching this phone. Only when BOTH failed is the phone still on, and the person is told so. */
+function wpTurnOff() {
+  var sub = WP.sub, ep = sub ? sub.endpoint : null, failed = 0;
+  WP.sheet = ""; WP.sub = null;
+  (ep ? gpFetch(WP_API + "unsubscribe", {endpoint: ep}).catch(function () { failed++; }) : Promise.resolve())
+    .then(function () { return sub ? sub.unsubscribe().then(function (ok) { if (ok === false) failed++; }, function () { failed++; }) : null; })
+    .then(function () {
+      if (sub && failed === 2) { WP.sub = sub; wpDraw("on"); wpFocus(".wp-st"); toast(drT("Could not turn off. Nothing changed."), "err"); return; }
+      wpFlag(1); wpDraw("quiet"); wpFocus(".wp-quiet button"); wpToast("Notifications are off for this phone.");
+    });
+}
+
+function wpAct(act) {
+  if (act === "explain" || act === "again") { WP.sheet = act === "again" ? "" : "explain"; if (act === "again") return wpTurnOn(); return wpDraw(WP.st); }
+  if (act === "go") return wpTurnOn();
+  if (act === "notnow") { WP.sheet = ""; return wpFlag(1).then(function () { wpDraw("quiet"); wpFocus(".wp-quiet button"); }); }
+  if (act === "turnoff") return wpTurnOff();
+  if (act === "howfix") { WP.sheet = "blocked"; WP.again = 0; return wpDraw(WP.st); }
+  if (act === "recheck") {
+    if (Notification.permission === "denied") { WP.again = 1; return wpDraw(WP.st); }
+    WP.sheet = ""; return wpTurnOn();
+  }
+  if (act === "close") { WP.sheet = ""; return wpDraw(WP.st); }
+  if (act === "ondetail" || act === "nosupdetail" || act === "iphonedetail") { WP.sheet = act; return wpDraw(WP.st); }
+}
+document.addEventListener("click", function (ev) {
+  var t = ev.target && ev.target.closest ? ev.target.closest("#wp-strip [data-wp]") : null;
+  if (t) wpAct(t.getAttribute("data-wp"));
+});
+document.addEventListener("keydown", function (ev) {
+  if (ev.key === "Escape" && WP.sheet) { WP.sheet = ""; wpDraw(WP.st); }
+});
+
+/* Both sign-out links call this first (AC-77, AC-78): this browser's address is removed, and the person is
+   signed out after at most about two seconds whatever the network does. */
+window.wpSignOut = function (ev) {
+  if (!wpSupported()) return true;
+  var link = ev.currentTarget, href = link && link.href;
+  if (!href) return true;
+  ev.preventDefault();
+  var go = function () { window.location.href = href; };
+  var drop = wpSub().then(function (sub) {
+    if (!sub) return null;
+    var ep = sub.endpoint;
+    return gpFetch(WP_API + "unsubscribe", {endpoint: ep}).catch(function () {})
+      .then(function () { return sub.unsubscribe().catch(function () {}); });
+  }).catch(function () {});
+  Promise.race([drop, new Promise(function (r) { setTimeout(r, 2000); })]).then(go, go);
+  return false;
+};
+
+/* ── the HR card in Organisation settings (W-29 to W-40) ── */
+var wpHr = {rows: [], stopped: false};
+window.orgLoadPush = function () {
+  var card = hmEl("org-push-card");
+  gpFetch(WP_API + "hr_card", {}).then(function (d) {
+    wpHr.rows = (d && d.companies) || []; wpHr.stopped = !!(d && d.stopped);
+    if (!wpHr.rows.length) { if (card) card.style.display = "none"; return; }
+    var sel = hmEl("org-push-company");
+    sel.innerHTML = wpHr.rows.map(function (r) { return '<option value="' + esc(r.company) + '">' + esc(r.company) + "</option>"; }).join("");
+    hmEl("org-push-company-field").style.display = wpHr.rows.length > 1 ? "" : "none";
+    orgPushPick();
+    card.style.display = "";
+  }, function () { if (card) card.style.display = "none"; });
+};
+function wpHrRow() {
+  var name = (hmEl("org-push-company") || {}).value;
+  return wpHr.rows.filter(function (r) { return r.company === name; })[0];
+}
+window.orgPushPick = function () {
+  var r = wpHrRow();
+  if (!r) return;
+  hmEl("org-push-msg").innerHTML = "";
+  hmEl("org-push-on").checked = !!r.on;
+  hmEl("org-push-title").textContent = drT("Phone notifications");
+  hmEl("org-push-text").textContent = drT("People in this company can choose to get a notification on their phone or computer for what comes to their bell: notices and work waiting for them. It never shows names, pay or what it is about. Each person chooses for themselves.");
+  hmEl("org-push-label").textContent = drT("Let people in this company turn on phone notifications");
+  hmEl("org-push-save").textContent = drT("Save");
+  /* The stop notice is the prototype's warning box: a mark that screen readers skip, then the words. */
+  hmEl("org-push-stop").innerHTML = wpHr.stopped ? '<span class="wp-warn" aria-hidden="true">!</span><span>'
+    + esc(drT("Notifications on phones are paused by Alvora. None are shown now; everything is still in the bell. Your setting is kept.")) + "</span>" : "";
+  hmEl("org-push-stop").style.display = wpHr.stopped ? "" : "none";
+  /* While the switch is off there is no count to show (the prototype draws none). A count of 5 or more is bold. */
+  var cnt = hmEl("org-push-count");
+  cnt.style.display = r.on ? "" : "none";
+  cnt.innerHTML = r.count === null || r.count === undefined
+    ? esc(drT("Not shown: fewer than 5 people have turned this on, which is too few for a fair picture. We never show who."))
+    : "<b>" + esc(drT("{0} people have turned this on", [r.count])) + "</b>";
+};
+window.orgPushSave = function () {
+  var r = wpHrRow();
+  if (!r) return;
+  var btn = hmEl("org-push-save"), on = hmEl("org-push-on").checked ? 1 : 0;
+  btn.disabled = true;
+  gpFetch(WP_API + "hr_save", {company: r.company, on: on}).then(function () {
+    r.on = on;
+    orgPushPick();
+    /* The saved line sits under the tick, in a live region, and focus stays on the tick (as in the prototype). */
+    hmEl("org-push-msg").innerHTML = '<p class="wp-ok">' + esc(drT(on ? "Saved. People can now choose to turn this on."
+      : "Saved. Phones stop showing notifications now. Everything is still in the bell. If you switch this on again, people who turned it on get notifications again.")) + "</p>";
+    hmEl("org-push-on").focus();
+  }).catch(function (e) { toast(e && e.server && e.message ? e.message : drT(on ? "Could not turn on. Nothing changed." : "Could not turn off. Nothing changed."), "err"); })
+    .then(function () { btn.disabled = false; });
+};
 
 /* ── Birthdays and anniversaries, My profile, the switch (slice 076, Part C)
    Prefixes bd / mp / bs. The server decides who is listed: own branch, Active,
@@ -12165,6 +12436,7 @@ document.addEventListener("keydown", function (e) {
   var first = able[0], last = able[able.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, OCS.dlg, first, last);
 });
 
 /* Organisation settings: the switch. Off asks first; on is one tap. */
@@ -12676,6 +12948,7 @@ function ncPaint() {
       + '<input type="time" id="nc-time" class="gp-input" value="' + esc(NC.time) + '"></div></div>'
       + '<div class="gp-hint nc-sub">' + esc(drT("It goes out at about this time, up to 4 minutes later.")) + '</div>' + ncErr("when");
   }
+  h += '<div class="gp-hint nc-sub" id="nc-night" role="status" aria-live="polite">' + wpNightHint() + '</div>';
   h += '</fieldset>';
   if (r.email_active) {
     h += '<div class="gp-field"><label class="nc-opt"><input type="checkbox" id="nc-email"' + (NC.email ? " checked" : "") + '><span>'
@@ -12707,10 +12980,23 @@ function ncSearch() {
     if (box) box.innerHTML = ncPeopleHtml();
   }, function () { /* the list stays as it was; the search box still works */ });
 }
+/* Slice 201: a notice sent from 9 pm to 7 am is in the bell, but phones will not show it (W-41, W-42). A hint only:
+   it never blocks a send. Drawn only when push is on for a company this sender reaches. */
+function wpNightHint() {
+  var r = NC && NC.reach;
+  if (!r || !r.push_on) return "";
+  var later = NC.when === "later";
+  var hr = later ? parseInt(String(NC.time || "12").slice(0, 2), 10) : r.site_hour;   /* the site's hour from the server, never the phone's clock (AC-93) */
+  if (isNaN(hr) || (hr >= 7 && hr < 21)) return "";
+  return esc(later
+    ? drT("Quiet hours (9 pm to 7 am): phones will not show a notification. People will see this in the bell. Pick a time after 7 am to show one.")
+    : drT("It is night, so phones will not show a notification. People will see this in the bell. To show one, use Send later and a time after 7 am."));
+}
 function ncRefreshLine() {
-  var reach = hmEl("nc-reach"), btn = hmEl("nc-send");
+  var reach = hmEl("nc-reach"), btn = hmEl("nc-send"), night = hmEl("nc-night");
   if (reach) reach.innerHTML = ncReachHtml();
   if (btn) btn.textContent = ncSendLabel();
+  if (night) night.innerHTML = wpNightHint();
 }
 
 /* The page's own checks, with the words drawn in the design (6.8). */
@@ -17270,8 +17556,12 @@ function mpfPaint() {
     : '<span class="mpf-face"><span class="mpf-ini" aria-hidden="true">'
       + esc(initials(name)) + "</span></span>";
   document.getElementById("ed-name").textContent = name;
+  /* ALV-790: job role, branch and the joining date beside the name. Branch and date come from the rows the
+     organisation chose to show (mpfValue), so a detail that is not ticked is not here either. */
+  var since = mpfValue(d, "date_of_joining");
   document.getElementById("ed-role").textContent =
-    [d.designation, mpfValue(d, "branch")].filter(Boolean).join(" · ");
+    [d.designation, mpfValue(d, "branch"), since ? drT("Since {0}", [fmtDate(since)]) : ""]
+      .filter(Boolean).join(" · ");
 
   document.getElementById("ed-body").innerHTML = '<div class="mpf-body">'
     + mpfLeftLine(d) + mpfList(d) + mpfDocs(d) + "</div>";
@@ -17282,10 +17572,13 @@ function mpfPaint() {
    profile row, and the REASON for leaving is never anywhere near this screen. */
 function mpfLeftLine(d) {
   if (!d.left_on) return "";
-  return '<p class="mpf-left" role="note">' + esc(d.still_here
-    ? drT("{0} leaves on {1}.", [d.employee_name || "", fmtDate(d.left_on)])
-    : drT("{0} left on {1}. You are looking at how the seat was, not how it is.",
-          [d.employee_name || "", fmtDate(d.left_on)])) + "</p>";
+  var who = d.employee_name || "", day = fmtDate(d.left_on), text;
+  if (!d.still_here) text = drT("{0} left on {1}.", [who, day]);
+  /* ALV-791. An Active person whose last day has passed is not "leaving": the
+     day is gone and HR has not yet marked them Left. Today still reads "leaves". */
+  else if (d.left_on < localToday()) text = drT("{0}'s last day was {1}. Their record has not been marked Left yet.", [who, day]);
+  else text = drT("{0} leaves on {1}.", [who, day]);
+  return '<p class="mpf-left" role="note">' + esc(text) + "</p>";
 }
 
 function mpfValue(d, field) {
@@ -17865,6 +18158,7 @@ document.addEventListener("keydown", function (e) {
   var first = able[0], last = able[able.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, drawer, first, last);
 });
 
 /* The Positions table and the seat tray: a name opens the one mini profile. */
@@ -17907,6 +18201,17 @@ function lvHost(html) {
   host.innerHTML = html;
 }
 
+/* ALV-802: Safari's Tab skips buttons, so it never lands on a popup's last
+   button and the wrap below never fires: Tab walked out to the page behind,
+   where Escape no longer closes the popup. After the browser moves focus,
+   pull it back inside if it left. The browser's own Tab is kept, so Tab
+   still steps through the parts of a date field. */
+function keepTabInside(e, box, first, last) {
+  setTimeout(function () {
+    if (box && box.isConnected && !box.contains(document.activeElement)) (e.shiftKey ? last : first).focus();
+  }, 0);
+}
+
 /* Tab stays inside the open sheet or dialog; Escape closes it. */
 function lvKeys(e, close) {
   if (e.key === "Escape") { e.stopPropagation(); close(); return; }   /* a sheet under this one stays open */
@@ -17917,6 +18222,7 @@ function lvKeys(e, close) {
   var first = f[0], last = f[f.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, box, first, last);
 }
 
 /* the Scorecard header, note and card ------------------------------------- */
@@ -19259,6 +19565,7 @@ document.addEventListener("keydown", function (e) {
     var last = go.disabled ? keep : go;
     if (e.shiftKey && document.activeElement === keep) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); keep.focus(); }
+    else keepTabInside(e, dlg, keep, last);
   }
 });
 
@@ -21619,6 +21926,7 @@ window.hdlKeys = function (e) {
   var first = f[0], last = f[f.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, document.getElementById("pfx-sheet"), first, last);
 };
 
 window.hdlClose = function () {
@@ -31252,6 +31560,7 @@ window.pfRatingLabel = function(value, scale) {
       orgLoadHeld();
       orgLoadSlips();   /* ALV-592 */
       orgLoadCheckin(); /* goal check-ins */
+      orgLoadPush();    /* slice 201: phone notifications */
       if (card) card.style.display = "";
     }).catch(function() {
       /* Not HR for this site: the card simply is not there. */
@@ -32780,4 +33089,5 @@ document.addEventListener("DOMContentLoaded", function() {
   /* ALV-288: Back and Forward. The startup read is not here - it waits for the
      two calls above to answer, in routeWhenReady. */
   window.addEventListener("hashchange", routeFromAddress);
+  wpStart();   /* slice 201: the earlier person's phone push goes on this person's first load; after the line above, so nothing it does can stop Back and Forward from working */
 });

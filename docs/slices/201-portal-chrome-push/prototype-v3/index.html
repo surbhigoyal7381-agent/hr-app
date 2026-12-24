@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 201 prototype v3 - Chrome push</title>
+<style>
+/* Tokens copied from the portal's design_system.html (light and dark) and the phone block of ess/frame.css (768px and under). */
+:root{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;--sh1:0 1px 2px rgba(0,0,0,.05);--sh2:0 4px 12px rgba(0,0,0,.10);--r:10px;--r-sm:6px;--r-full:999px;--fs-xs:11px;--fs-sm:12px;--fs-base:13px;--fs-md:15px;--fs-lg:18px;--fs-xl:24px;--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+[data-theme=dark]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F;--sh1:0 1px 2px rgba(0,0,0,.30);--sh2:0 4px 12px rgba(0,0,0,.45)}
+*{box-sizing:border-box}
+body{margin:0;background:#8d8780;font-family:var(--font);color:var(--text);font-size:14px}
+[data-theme=dark] body{background:#0d0c0b}
+button{font:inherit;color:inherit}
+/* ---- review scaffolding (prefix rv, not part of the product) ---- */
+.rv{background:#2D2622;color:#F0EDE8;padding:10px 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.rv b{font-size:14px}.rv label{display:flex;gap:6px;align-items:center}
+.rv select,.rv button{min-height:36px;font-size:14px;border-radius:6px;border:1px solid #6b635b;background:#3d3631;color:#F0EDE8;padding:0 8px}
+.rv button[aria-pressed=true]{background:#EDEAF4;color:#3D3461}
+.rv-note{background:#FBF1E0;color:#4a2f00;padding:8px 12px;font-size:13px;border-bottom:1px solid #d9b26a}
+.rv-step{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.rv-step button{min-height:36px;padding:0 10px;border-radius:6px;border:1px dashed #8a6a2a;background:#FFF8E8;color:#4a2f00;font-size:13px}
+.stage{padding:16px 8px 40px;display:flex;justify-content:center}
+.view{display:none}.view.on{display:block}
+.sample{display:inline-block;font-size:12px;font-weight:700;color:#4a2f00;background:#F8EDBE;border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:middle}
+/* ---- the portal frame ---- */
+.frame{background:var(--bg);color:var(--text);font-family:var(--font);font-size:var(--fs-base);line-height:1.55;position:relative;overflow:hidden}
+.frame.ph{width:372px;min-height:640px;border-radius:22px;border:6px solid #1c1917;--fs-xs:12px;--fs-sm:13px;--fs-base:15px;--fs-md:16px}
+.frame.dk{width:min(980px,100%);border-radius:10px;display:flex;min-height:560px}
+.sb{width:190px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;flex:none}
+.sb .brand{font-weight:700;font-size:var(--fs-md);color:var(--primary);margin:0 8px 14px}
+.sb .it{padding:8px 10px;border-radius:var(--r-sm);color:var(--text2);font-size:var(--fs-base)}
+.sb .it.a{background:var(--primary-lt);color:var(--primary);font-weight:600}
+.col{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+.top .mob-brand{font-size:var(--fs-md);font-weight:700;color:var(--primary)}
+.bell{position:relative;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;border:0;background:none;color:var(--text2)}
+.bell svg{width:22px;height:22px}
+.badge{position:absolute;top:4px;right:2px;min-width:18px;height:18px;border-radius:9px;background:var(--primary);color:var(--primary-lt);font-size:var(--fs-xs);font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px}
+.page{padding:16px;flex:1}
+.dk .page{padding:24px 28px;max-width:720px}
+.page-title{font-size:var(--fs-xl);font-weight:700;letter-spacing:-.03em;line-height:1.2;margin:0}
+.ph .page-title{font-size:var(--fs-lg)}
+.page-sub{font-size:var(--fs-base);color:var(--text2);margin:5px 0 14px}
+.bbar{height:56px;border-top:1px solid var(--border);background:var(--surface);color:var(--text3);font-size:var(--fs-xs);display:flex;align-items:center;justify-content:center;text-align:center}
+.nf-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.nf-chip{min-height:44px;padding:0 16px;border:1px solid var(--border);border-radius:var(--r-full);background:var(--surface);color:var(--text2);font-size:var(--fs-base);font-weight:600}
+.nf-chip[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--primary-lt)}
+.nf-gh{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+.nf-gh h2{margin:0;font-size:var(--fs-md);font-weight:700}
+.nf-list{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.hm-row{display:flex;gap:12px;min-height:64px;padding:8px 16px;border:0;border-top:1px solid var(--border);background:none;width:100%;text-align:left;font:inherit;color:inherit}
+.nf-list .hm-row:first-child{border-top:0}
+.hm-meta{display:flex;gap:8px;font-size:var(--fs-sm);color:var(--text2)}.hm-pin{color:var(--primary);font-weight:700}
+.hm-txt{display:block;font-size:var(--fs-base);line-height:1.35}
+.hm-new{border-left:4px solid var(--primary)}
+/* ---- the new card: ordinary portal card look (pf-card), nothing new ---- */
+.pf-card{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r);box-shadow:var(--sh1);padding:16px 18px;margin-bottom:14px}
+.pn-t{margin:0 0 6px;font-size:var(--fs-md);font-weight:700;display:flex;gap:8px;align-items:center}
+.pn-t:focus{outline:3px solid var(--primary);outline-offset:3px;border-radius:4px}
+.pn p{margin:0 0 6px;font-size:var(--fs-base);color:var(--text2)}
+.pn p.k{color:var(--text)}
+.pn-act{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:var(--r-sm);font-size:var(--fs-base);font-weight:600;border:1.5px solid transparent;cursor:pointer;white-space:normal;max-width:100%}
+.btn-p{background:var(--primary);color:#fff}[data-theme=dark] .btn-p{color:#1A1815}
+.btn-o{background:var(--surface);border-color:var(--border2);color:var(--text)}
+.btn:focus-visible,.nf-chip:focus-visible,.bell:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+.pn-ok{display:inline-flex;width:28px;height:28px;border-radius:50%;background:var(--green-lt);color:var(--green);align-items:center;justify-content:center;flex:none}
+.pn-warn{display:inline-flex;width:28px;height:28px;border-radius:50%;background:var(--amber-lt);color:var(--amber);align-items:center;justify-content:center;flex:none;font-weight:800}
+.pn-quiet{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;padding:4px 4px 4px 2px;margin-bottom:14px;color:var(--text2);font-size:var(--fs-base)}
+.pn-quiet .btn{min-height:44px;padding:0 12px;background:none;color:var(--primary)}
+.pn-err{border-left:4px solid var(--amber);padding:4px 0 4px 10px;margin:8px 0 0;color:var(--text);font-size:var(--fs-sm)}
+.hint{font-size:var(--fs-sm);color:var(--text2);margin-top:4px}
+.hl{border:1.5px solid var(--amber);background:var(--amber-lt);border-radius:var(--r);padding:12px 14px;margin-bottom:14px;display:flex;gap:10px;font-size:var(--fs-base)}
+/* Chrome's own box and Android's lock screen: drawn, labelled, not ours */
+.theirs{border:2px dashed #8a6a2a;border-radius:12px;padding:8px;margin:0 0 14px;background:rgba(248,237,190,.25)}
+.theirs>small{display:block;font-size:12px;color:#4a2f00;background:#F8EDBE;border-radius:6px;padding:2px 8px;margin-bottom:6px}
+[data-theme=dark] .theirs>small{color:#F8EDBE;background:#3C381D}
+.cb{background:#fff;color:#202124;border-radius:12px;padding:14px;box-shadow:var(--sh2);font-family:Roboto,Arial,sans-serif}
+.cb h4{margin:0 0 4px;font-size:16px;font-weight:500}.cb p{margin:0 0 10px;font-size:14px;color:#5f6368}
+.cb .row{display:flex;justify-content:flex-end;gap:8px}.cb button{min-height:44px;padding:0 16px;border:0;background:none;color:#1a73e8;font-size:14px;font-weight:500;border-radius:20px}
+.lock{background:linear-gradient(160deg,#2b3a55,#16202f);border-radius:18px;padding:26px 14px 18px;color:#fff;font-family:Roboto,Arial,sans-serif}
+.lock .clk{text-align:center;font-size:54px;font-weight:300;line-height:1.1}.lock .dt{text-align:center;font-size:14px;opacity:.85;margin-bottom:22px}
+.lock .nt{background:rgba(255,255,255,.94);color:#202124;border-radius:16px;padding:10px 12px;display:flex;gap:10px;text-align:left;width:100%;border:0;font:inherit}
+.lock .nt .ic{width:28px;height:28px;border-radius:50%;background:#5B4B8A;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;font-size:14px}
+.lock .nt small{display:block;font-size:12px;color:#5f6368}.lock .nt b{display:block;font-size:14px;font-weight:500}.lock .nt span{font-size:14px}
+.sub{font-size:var(--fs-sm);color:var(--text2)}
+/* HR card shapes (same as org-held-card / org-slips-card) */
+.gp-field{margin:0 0 12px}.gp-label{display:block;font-size:var(--fs-base);font-weight:600;margin-bottom:4px}
+.gp-input{min-height:44px;width:100%;max-width:340px;font-size:16px;border:1.5px solid var(--border2);border-radius:var(--r-sm);padding:0 10px;background:var(--surface);color:var(--text)}
+textarea.gp-input{font-family:inherit;min-height:88px;padding:8px 10px;max-width:none}
+.chk{display:flex;align-items:flex-start;gap:10px;min-height:44px;cursor:pointer;font-size:var(--fs-base)}
+.chk input{width:20px;height:20px;margin-top:2px;accent-color:var(--primary);flex:none}
+.ok{color:var(--text);border-left:4px solid var(--green);padding:4px 0 4px 10px;font-size:var(--fs-sm);margin-bottom:10px}
+.stat{display:flex;flex-direction:column;gap:4px;padding:10px 12px;background:var(--surface2);border-radius:var(--r-sm);margin-bottom:12px}
+.stat b{font-size:var(--fs-md)}
+.sheet{background:var(--surface);border:1.5px solid var(--border);border-radius:var(--r);padding:14px 16px}
+.sheet h3{margin:0 0 10px;font-size:var(--fs-md)}
+.nc-fs{border:0;padding:0;margin:0 0 12px}.nc-fs legend{font-size:var(--fs-base);font-weight:600;padding:0;margin-bottom:2px}
+/* flow strip */
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;overflow-x:auto;padding:8px;max-width:100%}
+.flow .stp{flex:none;width:226px}.flow .stp .cap{font-size:13px;color:#fff;margin:0 0 6px;font-weight:600}
+.flow .stp .z{zoom:.62;pointer-events:none}
+.flow .arr{flex:none;align-self:center;color:#fff;font-size:26px}
+.words{background:var(--surface);color:var(--text);padding:12px;border-radius:10px;max-width:980px;width:100%}
+.words table{border-collapse:collapse;width:100%;font-size:13px}.words th,.words td{border:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top}
+.words th{background:var(--surface2)}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;margin-bottom:12px;min-height:60px}
+.strip.warn{border-left:4px solid var(--amber)}.strip.good{border-left:4px solid var(--green)}
+.st{flex:1;min-width:0;text-align:left;border:0;background:none;padding:0;font:inherit;font-size:var(--fs-base);font-weight:600;line-height:1.3;color:var(--text);min-height:44px;display:flex;flex-direction:column;justify-content:center}
+button.st{cursor:pointer}.st small{font-size:var(--fs-sm);font-weight:400;color:var(--text2);line-height:1.3}
+.chev{font-size:var(--fs-sm);margin-left:6px;color:var(--text3)}
+.strip .btns{display:flex;gap:4px;align-items:center}
+.strip .btn{padding:0 12px;min-height:44px}.btn-t{background:none;color:var(--text2)}.strip .btn-p{padding:0 14px}
+.dt{flex-basis:100%;border-top:1px solid var(--border);padding-top:8px;font-size:var(--fs-base);color:var(--text2)}.dt p{margin:0 0 6px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:5}
+.sheetp{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-radius:16px 16px 0 0;padding:16px;box-shadow:var(--sh2)}
+.sheetp h2{margin:0 0 8px;font-size:var(--fs-md);outline:0}.sheetp p{margin:0 0 8px;font-size:var(--fs-base);color:var(--text2)}.sheetp p.k{color:var(--text)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head>
+<body data-theme="light">
+<div class="rv" role="toolbar" aria-label="Review controls">
+ <b>Slice 201 &middot; Chrome push &middot; prototype v3</b>
+ <label>Screen <select id="scen" aria-label="Screen"></select></label>
+ <label>Device <select id="dev"><option value="ph">Phone 360 px</option><option value="dk">Desktop</option></select></label>
+ <label>Theme <select id="thm"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+ <span role="group" aria-label="View"><button id="vS" aria-pressed="true">Screens</button> <button id="vF" aria-pressed="false">Flow</button> <button id="vW" aria-pressed="false">Words</button></span>
+</div>
+<div class="rv-note" id="note"></div>
+<div class="stage"><div id="out" style="width:100%;display:flex;flex-direction:column;align-items:center"></div></div>
+
+<script type="application/json" id="words">
+{
+"W-1": [
+"Get HR notices on this phone",
+"Ask strip, one line"
+],
+"W-2": [
+"This phone will show a notification when HR or management sends you a notice.",
+"Explain sheet, says what IS sent"
+],
+"W-3": [
+"We never send your pay, your leave reasons or your approvals this way.",
+"Explain sheet, says what is NOT sent"
+],
+"W-4": [
+"The notification only says \u201cYou have a new notice.\u201d You can turn it off on the Notifications page at any time.",
+"Explain sheet, last line"
+],
+"W-5": [
+"Turn on",
+"Ask strip, main button (opens the explain sheet first)"
+],
+"W-6": [
+"Not now",
+"Ask card, second button"
+],
+"W-7": [
+"Turning on\u2026",
+"Button while working"
+],
+"W-8": [
+"On for this phone, for {name}",
+"On state, title (first name)"
+],
+"W-9": [
+"This phone shows a notification when HR sends you a notice. Every notice is also in the bell.",
+"On sheet, line 1"
+],
+"W-10": [
+"No notifications between 9 pm and 7 am. A notice sent at night waits in the bell.",
+"On sheet, line 2 (quiet hours)"
+],
+"W-11": [
+"Turn off",
+"On state, button"
+],
+"W-12": [
+"Sign out removes this.",
+"On strip second line, and on the On sheet"
+],
+"W-13": [
+"Notices on this phone are off",
+"One quiet line after Not now or Turn off"
+],
+"W-14": [
+"Turn on",
+"Button on the quiet line (opens the ask card again)"
+],
+"W-15": [
+"Could not turn on. Nothing changed.",
+"Failure strip"
+],
+"W-16": [
+"Try again",
+"Failure button"
+],
+"W-17": [
+"Chrome is blocking notifications from Alvora",
+"Blocked, title"
+],
+"W-18": [
+"To turn them on, tap the icon next to the web address, then Permissions, then set Notifications to Allow. Then tap Check again.",
+"Blocked sheet, steps (to verify on a real phone)"
+],
+"W-19": [
+"Check again",
+"Blocked sheet, button"
+],
+"W-20": [
+"Chrome still says no. Nothing has changed.",
+"Blocked sheet, after Check again fails"
+],
+"W-21": [
+"This browser cannot show phone notifications",
+"Not supported, title"
+],
+"W-22": [
+"Every notice is still in the bell. Chrome on an Android phone or a computer can show notifications.",
+"Not supported sheet"
+],
+"W-23": [
+"To get notices on an iPhone, first add Alvora to your Home Screen",
+"iPhone, title (to verify)"
+],
+"W-24": [
+"In Safari, tap Share, then Add to Home Screen. Open Alvora from the new icon, then come back to this page.",
+"iPhone sheet (to verify on a real iPhone)"
+],
+"W-25": [
+"Notices are on for this phone.",
+"Toast after turning on"
+],
+"W-26": [
+"Notices are off for this phone.",
+"Toast after turning off"
+],
+"W-27": [
+"Alvora",
+"Lock screen, title"
+],
+"W-28": [
+"You have a new notice",
+"Lock screen, text. Fixed. Never changes."
+],
+"W-29": [
+"Phone notifications",
+"HR card, title"
+],
+"W-30": [
+"People in this company can choose to get a notification on their phone or computer when HR sends a notice. It only says \u201cYou have a new notice.\u201d Each person chooses for themselves.",
+"HR card, explanation"
+],
+"W-31": [
+"Let people in this company turn on phone notifications",
+"HR card, checkbox"
+],
+"W-32": [
+"Save",
+"HR card, button"
+],
+"W-33": [
+"Saved. People can now choose to turn this on.",
+"HR card, after switching on"
+],
+"W-34": [
+"Saved. Phones stop showing notifications now. Notices are still in the bell. If you switch this on again, people who turned it on get notifications again.",
+"HR card, after switching off"
+],
+"W-35": [
+"{n} people have turned this on",
+"HR card, count of 5 or more"
+],
+"W-36": [
+"Not shown: fewer than 5 people have turned this on, which is too few for a fair picture. We never show who.",
+"HR card, count under 5"
+],
+"W-37": [
+"Last notification that reached a phone: {when}",
+"HR card, last good send"
+],
+"W-38": [
+"No notification has reached a phone yet.",
+"HR card, nothing sent yet"
+],
+"W-39": [
+"If this time did not move after a notice you sent by day, tell your Alvora contact.",
+"HR card, dead-channel hint"
+],
+"W-40": [
+"Notifications on phones are paused by Alvora. None are shown now; notices are still in the bell. Your setting is kept.",
+"HR card, stop-all banner"
+],
+"W-41": [
+"It is night, so phones will not show a notification. People will see this in the bell. To show one, use Send later and a time after 7 am.",
+"Send a notice, Send now at night"
+],
+"W-42": [
+"Quiet hours (9 pm to 7 am): phones will not show a notification. People will see this in the bell. Pick a time after 7 am to show one.",
+"Send a notice, Send later at night"
+],
+"W-43": [
+"Get HR notices on this phone?",
+"Explain sheet, title"
+],
+"W-44": [
+"Continue",
+"Explain sheet, button (then Chrome asks)"
+],
+"W-45": [
+"How to fix",
+"Blocked strip, button (opens the steps)"
+],
+"W-46": [
+"Close",
+"Blocked sheet, second button"
+]
+}
+</script>
+<script>
+var WD=JSON.parse(document.getElementById('words').textContent);
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function w(id,v){var t=WD[id][0];if(v)Object.keys(v).forEach(function(k){t=t.replace('{'+k+'}',v[k])});return esc(t)}
+var BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 003.4 0"/></svg>';
+var TICK='<span class="pn-ok" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></span>';
+var WARN='<span class="pn-warn" aria-hidden="true">!</span>';
+var S={open:{},sheet:null,scen:'ask',dev:'ph',who:'Anita',pstate:'ask',step:0,hr:{co:0,on:false,saved:'',stop:false},nowT:'21:40',when:'now',laterT:'22:00',blocked2:false};
+var SC=[
+ ['Anita on her phone',[['ask','1. Ask strip (first time)'],['explain','1b. Explain sheet (after Turn on)'],['prompt','2. Chrome asks (its own box)'],['busy','3. Turning on'],['on','4. On'],['onopen','4b. On, details sheet'],['fail','5. Could not turn on'],['quiet','6. After Not now'],['blocked','7. Blocked in Chrome'],['blockedsheet','7b. Blocked, How to fix opened'],['nosup','8. Browser cannot do it'],['nosupopen','8b. Cannot do it, details sheet'],['iphone','9. iPhone, not on Home Screen'],['iphoneopen','9b. iPhone, details sheet'],['coff','10. Company switch off (no card)'],['inapp','11. Inside the Alvora phone app (no card)']]],
+ ['The notice itself',[['lock','12. Lock screen'],['tap','13. Tap while signed in'],['tapout','14. Tap while signed out']]],
+ ['Shared phone',[['shared','15. Anita signs out, Ravi signs in']]],
+ ['HR (Meera Shah)',[['hrstate','16. Switch off'],['hr5','17. On, under 5 people'],['hrmany','18. On, 41 people, last send'],['hrnone','19. On, nothing sent yet'],['hrstop','20. Stop-all is on'],['compose','21. Send a notice at night']]]
+];
+var NOTE={ask:'v3: same strip as v2, plainer words (no slang). Never shown on first load, at sign-in or on Home. Tap Turn on and the words come first, in a sheet.',explain:'The explanation is always read BEFORE Chrome\'s own box: Turn on opens this sheet, Continue opens Chrome. Uses the portal\'s existing bottom-sheet pattern.',onopen:'The strip never grows. Anything longer opens in the same bottom sheet pattern the portal already uses.',blockedsheet:'The steps sit behind How to fix, so the strip stays one line.',nosupopen:'Details in a sheet, so the strip stays one size.',iphoneopen:'Details in a sheet, so the strip stays one size.',prompt:'The dashed box is Chrome\'s own and we cannot change its words. We only ever open it after the person taps Turn on.',busy:'Shown for a second or two. The button cannot be pressed twice.',on:'The off switch is here, one tap, no confirm (the safe direction is cheap).',fail:'A lost connection never silently drops the choice: nothing was changed, and the person can retry.',quiet:'One quiet line. It never expands by itself and never asks again. "Not now" is remembered on this phone for this person only (see decision D-2).',blocked:'Chrome\'s steps are from memory [to verify]. No Turn on button: it would fail again.',nosup:'No button: nothing the person can press would help.',iphone:'iPhone rule is from memory [to verify]: web push works only after Add to Home Screen. No button.',coff:'The company switch is off, so there is no card at all. The page is exactly what it is today.',inapp:'Inside the Alvora phone app (slice 193) the page is an Android WebView, which cannot receive web push, so no card is drawn. Proven: the portal already marks this with the in-my-hr-app class.',lock:'Drawn by Android, not by us. We control only the title and one line. Chrome adds its own site line. Never a name, amount, reason or notice title.',tap:'Tapping does not mark anything read. The Notifications page does that, as today. The new notice is at the top.',tapout:'Signed out: the person signs in first, then lands on Notifications. [Engineer to confirm the return address survives sign-in.]',shared:'Use the dashed buttons to walk through it. Ravi never sees Anita\'s state: he gets his own ask card.',hrstate:'Lives in Organisation settings, same shape as the held-days and salary-slip cards (one company at a time).',hr5:'Count hidden under 5.',hrmany:'Count and the last good send. Never who, never who read what.',hrnone:'Switch is on but nobody has turned it on yet and nothing has been sent.',hrstop:'Stop-all is set by Alvora without a deploy. HR cannot set it. The HR setting is kept, not greyed.',compose:'The quiet-hours line appears under "When" and changes with the time. The pretend clock below is review scaffolding.'};
+
+function notices(newTop){
+ var h='<div class="nf-gh"><h2>Notices</h2><span class="sub">'+(newTop?'3 unread':'2 unread')+'</span><span class="sample">Sample</span></div><div class="nf-list">';
+ if(newTop)h+='<button class="hm-row hm-new"><span><span class="hm-meta"><span class="hm-pin">Pinned</span><span>Meera Shah &middot; just now</span></span><span class="hm-txt">Holiday on Friday 26 December. The office stays closed.</span></span></button>';
+ h+='<button class="hm-row"><span><span class="hm-meta"><span>Alvora &middot; yesterday</span></span><span class="hm-txt">Your check-in correction was approved.</span></span></button>';
+ h+='<button class="hm-row"><span><span class="hm-meta"><span class="hm-pin">Pinned</span><span>Meera Shah &middot; 3 days ago</span></span><span class="hm-txt">New canteen timings from Monday.</span></span></button></div>';
+ return h}
+function strip(o){
+ var open=S.open[o.key],det=o.detail;
+ var left=det?'<button class="st" data-k="'+o.key+'" aria-haspopup="dialog" data-a="more"><span>'+o.title+'<span class="chev" aria-hidden="true">\u203A</span></span>'+(o.sub?'<small>'+o.sub+'</small>':'')+'</button>':'<div class="st"><span>'+o.title+'</span>'+(o.sub?'<small>'+o.sub+'</small>':'')+'</div>';
+ return '<section class="pf-card strip pn '+(o.cls||'')+'" aria-label="Notices on this phone">'+left+(o.btns?'<span class="btns">'+o.btns+'</span>':'')+''+'</section>'}
+function pushArea(st,who){
+ var nm=who||'Anita';
+ if(st==='coff'||st==='inapp')return '';
+ if(st==='ask')return strip({key:'ask',title:w('W-1'),btns:'<button class="btn btn-t" data-a="notnow">'+w('W-6')+'</button><button class="btn btn-p" data-a="explain">'+w('W-5')+'</button>'});
+ if(st==='prompt'||st==='busy')return strip({key:'ask',title:w('W-1'),btns:'<button class="btn btn-p" disabled>'+w(st==='busy'?'W-7':'W-5')+'</button>'});
+ if(st==='on')return strip({key:'on',cls:'good',title:w('W-8',{name:nm}),sub:w('W-12'),detail:'<p>'+w('W-9')+'</p><p>'+w('W-10')+'</p>',btns:'<button class="btn btn-o" data-a="turnoff">'+w('W-11')+'</button>'});
+ if(st==='fail')return strip({key:'fail',cls:'warn',title:w('W-15'),btns:'<button class="btn btn-p" data-a="allow">'+w('W-16')+'</button>'});
+ if(st==='quiet')return '<div class="pn-quiet"><span>'+w('W-13')+'</span><button class="btn" data-a="explain">'+w('W-14')+'</button></div>';
+ if(st==='blocked')return strip({key:'bl',cls:'warn',title:w('W-17'),btns:'<button class="btn btn-o" data-a="howfix">'+w('W-45')+'</button>'});
+ if(st==='nosup')return strip({key:'ns',cls:'warn',title:w('W-21'),detail:'<p>'+w('W-22')+'</p>'});
+ if(st==='iphone')return strip({key:'ip',cls:'warn',title:w('W-23'),detail:'<p>'+w('W-24')+'</p>'});
+ return ''}
+function detailSheet(k){
+ var t={on:[w('W-8',{name:S.who2||'Anita'}),'<p class="k">'+w('W-9')+'</p><p>'+w('W-10')+'</p><p>'+w('W-12')+'</p>','<button class="btn btn-o" data-a="turnoff">'+w('W-11')+'</button>'],ns:[w('W-21'),'<p class="k">'+w('W-22')+'</p>',''],ip:[w('W-23'),'<p class="k">'+w('W-24')+'</p>','']}[k];
+ return '<h2 id="sh-t" tabindex="-1">'+t[0]+'</h2>'+t[1]+'<div class="pn-act">'+t[2]+'<button class="btn btn-p" data-a="closesheet">'+w('W-46')+'</button></div>'}
+function sheetHtml(){
+ if(!S.sheet)return '';
+ var b=S.sheet.indexOf('d:')===0?detailSheet(S.sheet.slice(2)):S.sheet==='explain'
+  ?'<h2 id="sh-t" tabindex="-1">'+w('W-43')+'</h2><p class="k">'+w('W-2')+'</p><p>'+w('W-3')+'</p><p>'+w('W-4')+'</p><div class="pn-act"><button class="btn btn-o" data-a="notnow">'+w('W-6')+'</button><button class="btn btn-p" data-a="cont">'+w('W-44')+'</button></div>'
+  :'<h2 id="sh-t" tabindex="-1">'+w('W-17')+'</h2><p class="k">'+w('W-18')+'</p>'+(S.blocked2?'<p class="pn-err" role="status">'+w('W-20')+'</p>':'')+'<div class="pn-act"><button class="btn btn-o" data-a="closesheet">'+w('W-46')+'</button><button class="btn btn-p" data-a="recheck">'+w('W-19')+'</button></div>';
+ return '<div class="scrim" data-a="closesheet"></div><div class="sheetp" role="dialog" aria-modal="true" aria-labelledby="sh-t">'+b+'</div>'}
+function chrome(who,body,opts){
+ opts=opts||{};var dk=S.dev==='dk';
+ var top='<div class="top"><span class="mob-brand">Alvora</span><button class="bell" aria-label="Notifications, '+(opts.n||2)+' waiting">'+BELL+'<span class="badge">'+(opts.n||2)+'</span></button></div>';
+ var main=top+'<div class="page">'+body+'</div>'+(dk?'':'<div class="bbar">bottom bar (schematic, not drawn)</div>');
+ if(dk)return '<div class="frame dk" data-theme="'+document.body.dataset.theme+'"><div class="sb"><div class="brand">Alvora</div><div class="it">Home</div><div class="it a">Notifications</div><div class="it">Organisation settings</div></div><div class="col">'+main+'</div>'+sheetHtml()+'</div>';
+ return '<div class="frame ph">'+main+sheetHtml()+'</div>'}
+function empPage(st,who,extra,opts){S.who2=who;
+ var b='<h1 class="page-title">Notifications</h1><p class="page-sub">Last 30 days</p><div id="live" role="status" aria-live="polite" class="hint" style="margin:-8px 0 8px;min-height:0"></div>'+(extra||'')+pushArea(st,who)+'<div class="nf-chips" role="group" aria-label="Notifications"><button class="nf-chip" aria-pressed="true">All</button><button class="nf-chip" aria-pressed="false">To do</button><button class="nf-chip" aria-pressed="false">Unread notices</button></div>'+notices(opts&&opts.newTop);
+ return chrome(who,b,opts)}
+function theirsBox(label,inner){return '<div class="theirs"><small>'+label+'</small>'+inner+'</div>'}
+function lockScreen(){return theirsBox('Drawn by Android, not by us. We choose only the title and the text.','<div class="lock"><div class="clk">10:05</div><div class="dt">Monday, 22 December</div><button class="nt" data-a="taplock" aria-label="Alvora, You have a new notice. Tap to open Notifications."><span class="ic">A</span><span><small>Chrome &middot; alvoraa.co &middot; now</small><b>'+w('W-27')+'</b><span>'+w('W-28')+'</span></span></button></div>')}
+function signIn(msg){return '<div class="frame ph" style="padding:24px 16px"><div class="top" style="margin:-24px -16px 16px"><span class="mob-brand">Alvora</span></div><h1 class="page-title">Sign in</h1><p class="page-sub">'+msg+'</p><div class="gp-field"><label class="gp-label">Email</label><input class="gp-input" disabled placeholder="(schematic: real sign-in page not drawn)"></div><button class="btn btn-p" data-a="signin">Sign in</button></div>'}
+
+function hrFrame(inner,title){
+ var dk=S.dev==='dk';
+ title=title||'Organisation settings';var head='<h1 class="page-title">'+title+'</h1><p class="page-sub">(schematic page head)</p>';
+ var main='<div class="top"><span class="mob-brand">Alvora</span></div><div class="page">'+head+inner+'</div>';
+ if(dk)return '<div class="frame dk"><div class="sb"><div class="brand">Alvora</div><div class="it">Home</div><div class="it">Notifications</div><div class="it a">Organisation settings</div></div><div class="col">'+main+'</div></div>';
+ return '<div class="frame ph">'+main+'</div>'}
+var COS=['Sample Distributors Pvt Ltd','Sample Retail Ltd'];
+function hrCard(mode){
+ var h=S.hr,cnt={hrstate:0,hr5:3,hrmany:41,hrnone:0,hrstop:41}[mode]; if(h.co===1&&mode==='hrmany')cnt=4;
+ var on=h.on,last=mode==='hrmany'||mode==='hrstop'?'today, 2:12 pm':null;
+ var s='<section class="pf-card pn" aria-labelledby="hc-t"><h2 class="pn-t" id="hc-t">'+w('W-29')+'</h2><p class="hint" style="font-size:var(--fs-sm)">'+w('W-30')+'</p>';
+ if(mode==='hrstop')s+='<div class="hl" role="status">'+WARN+'<span>'+w('W-40')+'</span></div>';
+ s+='<div class="gp-field"><label class="gp-label" for="co">Company</label><select class="gp-input" id="co" style="width:auto">'+COS.map(function(c,i){return '<option'+(i===h.co?' selected':'')+'>'+c+'</option>'}).join('')+'</select></div>';
+ s+='<div class="gp-field"><label class="chk"><input type="checkbox" id="hrchk"'+(on?' checked':'')+'><span>'+w('W-31')+'</span></label></div>';
+ s+='<div id="hrmsg" role="status" aria-live="polite">'+(h.saved?'<p class="ok">'+h.saved+'</p>':'')+'</div>';
+ if(on||mode!=='hrstate'){
+  s+='<div class="stat"><span>'+(cnt>=5?'<b>'+w('W-35',{n:cnt})+'</b>':w('W-36'))+'<span class="sample">Sample</span></span>';
+  s+='<span>'+(last?w('W-37',{when:last}):w('W-38'))+(last?'<span class="sample">Sample</span>':'')+'</span>'+(last?'<span class="hint">'+w('W-39')+'</span>':'')+'</div>'}
+ s+='<div class="pn-act" style="justify-content:flex-start"><button class="btn btn-p" data-a="hrsave">'+w('W-32')+'</button></div></section>';
+ return hrFrame(s)}
+function inQuiet(t){var m=+t.split(':')[0]*60+ +t.split(':')[1];return m>=1260||m<420}
+function compose(){
+ var later=S.when==='later',t=later?S.laterT:S.nowT,line='';
+ if(inQuiet(t))line='<p class="hint" id="qline" role="status">'+w(later?'W-42':'W-41')+'</p>';else line='<p id="qline" role="status"></p>';
+ var s='<div class="theirs"><small>Pretend the time (review scaffolding, not in the product)</small><label class="sub">It is now <input type="time" id="nowt" value="'+S.nowT+'" style="min-height:36px;font-size:16px"></label></div>';
+ s+='<div class="sheet"><h3>Send a notice</h3><div class="gp-field"><label class="gp-label" for="ncx">Message</label><textarea class="gp-input" id="ncx">Holiday on Friday 26 December. The office stays closed.</textarea></div>';
+ s+='<p class="sub">Send to: Everyone (62 people) <span class="sample">Sample</span></p>';
+ s+='<fieldset class="nc-fs"><legend>When</legend><label class="chk"><input type="radio" name="wh" value="now"'+(later?'':' checked')+'><span>Send now</span></label><label class="chk"><input type="radio" name="wh" value="later"'+(later?' checked':'')+'><span>Send later</span></label>';
+ if(later)s+='<div class="gp-field" style="margin-left:30px"><label class="gp-label" for="lt">Time</label><input type="time" id="lt" class="gp-input" value="'+S.laterT+'" style="width:auto"></div>';
+ s+=line+'</fieldset><div class="pn-act" style="justify-content:flex-start"><button class="btn btn-p">Send</button></div></div>';
+ return hrFrame(s,'Notifications')}
+
+function render(){
+ var k=S.scen,out='',dk=S.dev==='dk';
+ var emp={explain:1,onopen:1,blockedsheet:1,nosupopen:1,iphoneopen:1,ask:1,prompt:1,busy:1,on:1,fail:1,quiet:1,blocked:1,nosup:1,iphone:1,coff:1,inapp:1};
+ if(emp[k]){
+  var st=S.pstate;
+  out=empPage(st,'Anita');
+  if(st==='prompt')out=empPage(st,'Anita',theirsBox('Chrome\'s own box (not ours)','<div class="cb"><h4>Show notifications?</h4><p>alvoraa.co would like to send you notifications.</p><div class="row"><button data-a="block">Block</button><button data-a="allow">Allow</button></div></div>'));
+ }else if(k==='lock'){out='<div style="width:372px">'+lockScreen()+'</div>'}
+ else if(k==='tap'){out=empPage('on','Anita','<div class="ok" role="status">You tapped the notice on the lock screen. The portal opened here.</div>',{newTop:1,n:3})}
+ else if(k==='tapout'){out=S.step===0?'<div style="width:372px">'+signIn('You were signed out. Sign in to see your notice.')+'<div class="rv-step"><button data-a="gosign">Sign in as Anita</button></div></div>':empPage('on','Anita','',{newTop:1,n:3})}
+ else if(k==='shared'){
+  var steps=['<div class="rv-step"><button data-a="next">Anita taps Sign out</button></div>','<div class="rv-step"><button data-a="next">Ravi signs in as himself</button></div>','<div class="rv-step"><button data-a="next">Ravi taps Turn on for this phone</button></div>','<div class="rv-step"><button data-a="reset">Start again</button></div>'];
+  var cap=['Step 1 of 4. Anita turned notices on and is using her phone.','Step 2 of 4. Sign-out removes Anita\'s notifications from this phone. The phone is hers no more.','Step 3 of 4. Ravi\'s own Notifications page. He sees his own ask card. Nothing of Anita\'s is shown.','Step 4 of 4. On for Ravi. Only Ravi\'s notices will show here.'][S.step];
+  var scr=S.step===0?empPage('on','Anita'):S.step===1?signIn('You have signed out. Notices for you are removed from this phone.'):S.step===2?empPage('ask','Ravi'):empPage('on','Ravi');
+  out='<div style="width:'+(dk?'min(980px,100%)':'372px')+'"><div class="rv-note" style="border:1px dashed #8a6a2a;margin-bottom:8px">'+cap+'</div>'+scr+steps[S.step]+'</div>'}
+ else if(k==='compose'){out=compose()}
+ else{out=hrCard(k)}
+ document.getElementById('out').innerHTML='<div class="view on" style="width:100%;display:flex;justify-content:center"><div style="width:'+(S.dev==='dk'||k==='shared'&&false?'min(980px,100%)':'auto')+';max-width:100%">'+out+'</div></div>';
+ document.getElementById('note').textContent=NOTE[k]||'';
+ document.querySelectorAll('.frame').forEach(function(f){f.setAttribute('data-theme',document.body.dataset.theme)});
+}
+function setScen(k){
+ S.scen=k;S.step=0;S.blocked2=false;S.open={};S.sheet=null;if(k==='explain')S.sheet='explain';if(k==='blockedsheet')S.sheet='blocked';if(k==='onopen')S.sheet='d:on';if(k==='nosupopen')S.sheet='d:ns';if(k==='iphoneopen')S.sheet='d:ip';
+ var map={explain:'ask',onopen:'on',blockedsheet:'blocked',nosupopen:'nosup',iphoneopen:'iphone',ask:'ask',prompt:'prompt',busy:'busy',on:'on',fail:'fail',quiet:'quiet',blocked:'blocked',nosup:'nosup',iphone:'iphone',coff:'coff',inapp:'inapp'};
+ if(map[k])S.pstate=map[k];
+ if(k.indexOf('hr')===0){S.hr.on=(k!=='hrstate');S.hr.saved='';S.hr.co=0}
+ if(k==='compose'){S.nowT='21:40';S.when='now'}
+ document.getElementById('scen').value=k;render()}
+function toast(t){var l=document.getElementById('live');if(l)l.textContent=t}
+document.addEventListener('click',function(e){
+ var b=e.target.closest('[data-a]');if(!b)return;var a=b.dataset.a;
+ function foc(sel){var t=document.querySelector(sel);if(t)t.focus()}
+ if(a==='explain'){S.sheet='explain';render();foc('#sh-t')}
+ else if(a==='cont'){S.sheet=null;S.pstate='prompt';render();foc('.cb button')}
+ else if(a==='allow'){S.sheet=null;S.pstate='busy';render();setTimeout(function(){S.pstate='on';render();foc('.strip .st');toast(WD['W-25'][0])},900)}
+ else if(a==='block'){S.pstate='blocked';render();foc('.strip .btn')}
+ else if(a==='notnow'||a==='turnoff'){S.sheet=null;S.pstate='quiet';render();foc('.pn-quiet .btn');if(a==='turnoff')toast(WD['W-26'][0])}
+ else if(a==='howfix'){S.sheet='blocked';render();foc('#sh-t')}
+ else if(a==='closesheet'){S.sheet=null;render();foc('.strip .btn')}
+ else if(a==='recheck'){S.blocked2=true;render();foc('.sheetp .btn-p')}
+ else if(a==='more'){S.sheet='d:'+b.dataset.k;render();foc('#sh-t')}
+ else if(a==='taplock'){setScen('tap')}
+ else if(a==='gosign'){S.step=1;render()}
+ else if(a==='next'){S.step=Math.min(3,S.step+1);render()}
+ else if(a==='reset'){S.step=0;render()}
+ else if(a==='hrsave'){var on=document.getElementById('hrchk').checked;S.hr.on=on;S.hr.saved=WD[on?'W-33':'W-34'][0];render();document.getElementById('hrchk').focus()}
+});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&S.sheet){S.sheet=null;render();var t=document.querySelector('.strip .btn,.pn-quiet .btn');if(t)t.focus()}});
+
+document.addEventListener('change',function(e){
+ if(e.target.id==='co'){S.hr.co=e.target.selectedIndex;S.hr.saved='';render()}
+ if(e.target.id==='nowt'){S.nowT=e.target.value||S.nowT;render()}
+ if(e.target.name==='wh'){S.when=e.target.value;render()}
+ if(e.target.id==='lt'){S.laterT=e.target.value||S.laterT;render()}
+});
+/* flow view: the same renders, small, joined by arrows */
+function flow(){
+ var keep=[S.scen,S.pstate,S.dev];S.dev='ph';var seq=[['ask','1. Anita opens Notifications. A calm card asks.'],['prompt','2. She taps Turn on. Chrome asks.'],['on','3. She taps Allow. It is on, for her.'],['lock','4. Days later, HR sends a notice. Her phone is locked.'],['tap','5. She taps it. Notifications opens.']];
+ var h='<div class="flow">';
+ seq.forEach(function(s,i){S.scen=s[0];S.pstate=({ask:'ask',prompt:'prompt',on:'on',tap:'on'})[s[0]]||'on';var o;
+  if(s[0]==='lock')o='<div style="width:372px">'+lockScreen()+'</div>';
+  else if(s[0]==='tap')o=empPage('on','Anita','',{newTop:1,n:3});
+  else if(s[0]==='prompt')o=empPage('prompt','Anita',theirsBox('Chrome\'s own box (not ours)','<div class="cb"><h4>Show notifications?</h4><p>alvoraa.co would like to send you notifications.</p><div class="row"><button>Block</button><button>Allow</button></div></div>'));
+  else o=empPage(S.pstate,'Anita');
+  h+=(i?'<span class="arr" aria-hidden="true">&rarr;</span>':'')+'<div class="stp"><p class="cap">'+s[1]+'</p><div class="z">'+o+'</div></div>'});
+ S.scen=keep[0];S.pstate=keep[1];S.dev=keep[2];return h+'</div><p style="color:#fff;font-size:13px;max-width:900px">Other ends of the journey (blocked, iPhone, not supported, shared phone, HR) are on the Screens view. Made-up people throughout.</p>'}
+function wordsView(){
+ var r='<div class="words"><h2 style="margin:0 0 8px;font-size:16px">Every word on screen (this table is built from the same list the screens use)</h2><table><thead><tr><th>Id</th><th>Words</th><th>Where</th></tr></thead><tbody>';
+ Object.keys(WD).forEach(function(k){r+='<tr><td>'+k+'</td><td>'+esc(WD[k][0])+'</td><td>'+esc(WD[k][1])+'</td></tr>'});
+ return r+'</tbody></table></div>'}
+var VIEW='S';
+function show(v){VIEW=v;['S','F','W'].forEach(function(x){document.getElementById('v'+x).setAttribute('aria-pressed',x===v)});
+ if(v==='S')render();else if(v==='F')document.getElementById('out').innerHTML=flow();else document.getElementById('out').innerHTML=wordsView();
+ if(v!=='S')document.getElementById('note').textContent=v==='F'?'The same screens as the Screens view, small, in order.':'Agree or change the words here, by id.'}
+(function(){var sel=document.getElementById('scen');SC.forEach(function(g){var og=document.createElement('optgroup');og.label=g[0];g[1].forEach(function(o){var op=document.createElement('option');op.value=o[0];op.textContent=o[1];og.appendChild(op)});sel.appendChild(og)});
+ sel.onchange=function(){show('S');setScen(sel.value)};
+ document.getElementById('dev').onchange=function(){S.dev=this.value;show(VIEW)};
+ document.getElementById('thm').onchange=function(){document.body.dataset.theme=this.value;document.documentElement.dataset.theme=this.value;show(VIEW)};
+ document.getElementById('vS').onclick=function(){show('S')};document.getElementById('vF').onclick=function(){show('F')};document.getElementById('vW').onclick=function(){show('W')};
+ var h=(location.hash||'').slice(1).split(',');if(h[1]){S.dev=h[1];sel2=document.getElementById('dev');sel2.value=h[1]}if(h[2]==='dark'){document.body.dataset.theme='dark';document.documentElement.dataset.theme='dark';document.getElementById('thm').value='dark'}
+ setScen(h[0]&&WD&&document.getElementById('scen').querySelector('option[value="'+h[0]+'"]')?h[0]:'ask');if(h[0]==='flow')show('F');if(h[0]==='words')show('W')})();
+</script></body></html>

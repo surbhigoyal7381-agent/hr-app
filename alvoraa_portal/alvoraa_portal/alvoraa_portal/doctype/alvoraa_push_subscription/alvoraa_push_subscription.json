@@ -1,0 +1,53 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-23 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "description": "One browser address a person turned phone notifications on for. Closed to every role: written and read by the server only.",
+ "field_order": [
+  "user",
+  "endpoint",
+  "key_id",
+  "last_pushed"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "Login",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "endpoint",
+   "fieldtype": "Small Text",
+   "label": "Address",
+   "reqd": 1,
+   "description": "A bearer address: whoever holds it can send this browser a notification. Never shown or exported."
+  },
+  {
+   "fieldname": "key_id",
+   "fieldtype": "Data",
+   "label": "Key Id",
+   "length": 16
+  },
+  {
+   "fieldname": "last_pushed",
+   "fieldtype": "Datetime",
+   "label": "Last Pushed Row Time"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-23 23:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Alvoraa Portal",
+ "name": "Alvoraa Push Subscription",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

@@ -34,3 +34,8 @@
 # what the rule keyed on. The variable is now `marker`; these two lines only clear the old commit.
 d370ec3aabbc3df83e3bfe95c43e6159d9c8d4f6:alvoraa_portal/alvoraa_portal/tests/test_punch_fix_simplify_qa.py:generic-api-key:143
 d370ec3aabbc3df83e3bfe95c43e6159d9c8d4f6:alvoraa_portal/alvoraa_portal/tests/test_punch_fix_simplify_qa.py:generic-api-key:260
+
+# Slice 201 (ALV-764), 24 Dec 2026. The screen test for phone notifications needs something shaped like the PUBLIC half
+# of a push key, to hand to the fake browser. It is a made-up string typed for the test, it is the public half (the
+# half every browser is given), and no private key exists for it. The rule keyed on the variable name `KEY`.
+9b3dd97876def7f32b48b2a260c7b0da9ff7fe1b:alvoraa_portal/tests/portal_web_push_201_test.js:generic-api-key:32

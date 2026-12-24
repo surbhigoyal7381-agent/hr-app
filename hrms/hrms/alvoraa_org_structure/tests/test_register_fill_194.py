@@ -91,7 +91,7 @@ class TestPuttingSomebodyInASeat(FillCase):
 
 	def test_cover_with_an_end_date_is_allowed_and_reads_as_covering(self):
 		register.assign_person(self.seat, self.who, assignment_type="Acting",
-		                       to_date="2026-12-31")
+		                       to_date=add_days(nowdate(), 30))
 		person = self.seat_row(self.seat)["people"][0]
 		self.assertTrue(person["covering"])
 		self.assertEqual(person["type"], "Acting")
@@ -392,10 +392,11 @@ class TestSomebodyWorkingTheirNotice(FillCase):
 		        if r["id"] == self.seat][0]
 
 	def test_somebody_with_a_last_day_ahead_of_them_is_on_notice(self):
-		self._in_seat("Going Soon", relieving="2026-12-31")
+		ahead = str(add_days(nowdate(), 30))
+		self._in_seat("Going Soon", relieving=ahead)
 		row = self._row()
-		self.assertEqual(row["leaving_on"], "2026-12-31")
-		self.assertEqual(row["people"][0]["leaving"], "2026-12-31")
+		self.assertEqual(row["leaving_on"], ahead)
+		self.assertEqual(row["people"][0]["leaving"], ahead)
 
 	def test_somebody_staying_is_not(self):
 		self._in_seat("Staying Put")
@@ -414,17 +415,17 @@ class TestSomebodyWorkingTheirNotice(FillCase):
 		"""Two people leaving is one problem with two dates. The nearer one is
 		the one there is least time to do anything about."""
 		wide = self.pos("Two Of These", seats=2).name
-		for name, day in (("Going Later", "2026-12-31"),
-		                  ("Going Sooner", "2026-11-01")):
+		later, sooner = str(add_days(nowdate(), 30)), str(add_days(nowdate(), 5))
+		for name, day in (("Going Later", later), ("Going Sooner", sooner)):
 			who = self.person(name)
 			register.assign_person(wide, who)
 			frappe.db.set_value("Employee", who, "relieving_date", day)
 		row = [r for r in register.position_table()["rows"]
 		       if r["id"] == wide][0]
-		self.assertEqual(row["leaving_on"], "2026-11-01")
+		self.assertEqual(row["leaving_on"], sooner)
 		self.assertEqual(
 			sorted(p["leaving"] for p in row["people"]),
-			["2026-11-01", "2026-12-31"])
+			[sooner, later])
 
 	def test_their_own_manager_is_told(self):
 		"""The people who have to cover the gap are exactly the people who
@@ -432,10 +433,11 @@ class TestSomebodyWorkingTheirNotice(FillCase):
 		rule HR relies on."""
 		going = self.person("Leaving Under Me")
 		register.assign_person(self.seat, going)
-		frappe.db.set_value("Employee", going, "relieving_date", "2026-12-31")
+		ahead = str(add_days(nowdate(), 30))
+		frappe.db.set_value("Employee", going, "relieving_date", ahead)
 		row = [r for r in register.position_table()["rows"]
 		       if r["id"] == self.seat][0]
-		self.assertEqual(row["leaving_on"], "2026-12-31")
+		self.assertEqual(row["leaving_on"], ahead)
 
 
 class TestWhoMayBeToldSomebodyIsLeaving(FillCase):

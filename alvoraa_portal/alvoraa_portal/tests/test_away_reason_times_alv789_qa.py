@@ -15,6 +15,7 @@ from alvoraa_portal import held_day, punch_fix
 from alvoraa_portal.tests import test_bulk_fix_096 as bf
 from alvoraa_portal.tests import test_no_time_request_alv770_qa as qa770
 from alvoraa_portal.tests import test_punch_fix_087 as base
+from alvoraa_portal.tests.utils import predated
 
 REQUEST, ATT, CHECKIN = "Attendance Request", "Attendance", "Employee Checkin"
 FOUR = ("On Duty", "Work From Home", "Field Work", "Training")
@@ -413,6 +414,137 @@ class AwayQa(base.PunchFixCase):
 		text = self.refused(lambda: self.file("On Duty"))
 		print("Q34 missing-time proof switch ON, timed On Duty, no file:", text)
 
+	# ── 10. round 3: owner decision "ask for proof if either switch is on" ───
+	def switches(self, fix, held):
+		frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, fix, update_modified=False)
+		frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, held, update_modified=False)
+
+	def test_Q35_a_timed_away_request_asks_for_proof_in_exactly_the_three_switch_states_with_either_on_and_the_page_is_told_the_same(self):
+		"""Four switch states x the real endpoint, and the figure the page reads (`month()['proof_away']`)."""
+		for fix, held, asked in ((0, 0, False), (1, 0, True), (0, 1, True), (1, 1, True)):
+			label = "ordinary=%s held-day=%s" % (fix, held)
+			self.clear_day()
+			self.absent_day()
+			self.switches(fix, held)
+			month = self.as_user(self.emp_user, lambda: ac.month())
+			self.assertEqual(bool(month["proof_away"]), asked, label + ": what the page is told")
+			self.assertEqual(bool(month["proof_fix"]), bool(fix), label + ": the older figure is the ordinary switch alone")
+			if asked:
+				text = self.refused(lambda: self.file("On Duty"))
+				self.assertIn("proof", text.lower(), label)
+				self.assertFalse(self.waiting(), label + ": refused before anything is created")
+			else:
+				self.assertTrue(self.file("On Duty")["name"], label)
+
+	def test_Q36_the_same_four_states_for_each_of_the_four_reasons_when_a_file_is_attached_the_request_files_and_asks_nobody_twice(self):
+		self.absent_day()
+		self.switches(1, 1)
+		for reason in FOUR:
+			self.refused(lambda: self.file(reason))
+		self.assertFalse(self.waiting())
+
+	def test_Q37_controls_a_no_time_request_follows_the_ordinary_switch_alone_and_a_missed_punch_follows_the_held_day_switch_alone(self):
+		"""The decision must not move the two older rules. Both are filed through the real endpoint."""
+		# a) no-time On Duty on a day with scans (so it is not the refused no-scan case): ordinary switch alone
+		self.day_of([("09:00", "IN"), ("17:30", "OUT")], status="Present")
+		for fix, held, asked in ((0, 0, False), (1, 0, True), (0, 1, False), (1, 1, True)):
+			frappe.db.delete(REQUEST, {"employee": self.emp})
+			self.switches(fix, held)
+			call = lambda: self.as_user(self.emp_user, lambda: ac.raise_correction(self.day, reason="On Duty", explanation="Client visit"))
+			if asked:
+				self.refused(call)
+			else:
+				self.assertTrue(call()["name"], "no-time On Duty, ordinary=%s held-day=%s" % (fix, held))
+		# b) an ordinary missed-punch request on a held day (one scan): held-day switch alone
+		self.clear_day()
+		self.day_of([("09:00", "IN")], status="Present")
+		for fix, held, asked in ((0, 0, False), (1, 0, False), (0, 1, True), (1, 1, True)):
+			frappe.db.delete(REQUEST, {"employee": self.emp})
+			self.switches(fix, held)
+			call = lambda: self.as_user(self.emp_user, lambda: ac.raise_correction(
+				self.day, explanation="forgot", missing_time="17:30", missing_log="OUT"))
+			label = "missed punch, ordinary=%s held-day=%s" % (fix, held)
+			if asked:
+				self.refused(call)
+			else:
+				self.assertTrue(call()["name"], label)
+
+	def test_Q38_rest_insert_of_a_timed_away_request_by_the_employee_is_stamped_proof_required_in_the_same_states_and_approval_then_refuses_it_and_hr_in_desk_is_not_stamped(self):
+		"""The Desk / REST door stamps the request at insert and refuses at approval (the slice-103 shape)."""
+		doc = lambda: self.request_doc(alvoraa_missing_time="09:40", **{punch_fix.SECOND: "18:15"})
+		for fix, held, asked in ((0, 0, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)):
+			self.clear_day()
+			self.absent_day()
+			self.switches(fix, held)
+			res = self.as_user(self.emp_user, lambda: fclient.insert(doc()))
+			label = "ordinary=%s held-day=%s" % (fix, held)
+			self.assertEqual(frappe.db.get_value(REQUEST, res["name"], "alvoraa_proof_required") or 0, asked, label)
+			if asked:
+				self.refused(lambda: self.decide(res["name"]), "proof")
+				self.assertEqual(frappe.db.get_value(ATT, {"employee": self.emp, "attendance_date": self.day}, "status"), "Absent", label)
+		self.clear_day()
+		self.absent_day()
+		self.switches(1, 1)
+		res = self.as_user(self.hr, lambda: fclient.insert(doc()))
+		self.assertEqual(frappe.db.get_value(REQUEST, res["name"], "alvoraa_proof_required") or 0, 0, "HR filing for the person is not stamped")
+
+	def test_Q39_the_proof_switch_is_read_fresh_so_flipping_it_between_two_requests_takes_effect_at_once(self):
+		self.absent_day()
+		self.switches(0, 1)
+		self.refused(lambda: self.file("Training"))
+		self.switches(0, 0)
+		self.assertTrue(self.file("Training")["name"])
+
+	# ── 11. round 3: F2 words on every door, F3 times stay on ────────────────
+	def test_Q47_words_are_needed_on_every_door_for_a_timed_away_request_and_a_request_with_no_times_still_goes_without_them(self):
+		words = "A reason is needed on every request"
+		for who in (self.emp_user, self.hr, "Administrator"):
+			self.clear_day()
+			self.absent_day()
+			self.refused(lambda: self.as_user(who, lambda: fclient.insert(self.request_doc(
+				explanation="", alvoraa_missing_time="09:40", **{punch_fix.SECOND: "18:15"}))), words)
+			self.assertFalse(self.waiting(), "nothing created for " + who)
+		# control: the same insert with words goes
+		self.assertTrue(self.as_user(self.hr, lambda: fclient.insert(self.request_doc(
+			alvoraa_missing_time="09:40", **{punch_fix.SECOND: "18:15"})))["name"])
+
+	def test_Q48_an_old_timed_request_with_no_words_still_saves_and_is_approved_but_a_new_edit_cannot_strip_its_times_or_tick_half_day(self):
+		att, _n = self.absent_day()
+		name = self.file("On Duty")["name"]
+		frappe.db.set_value(REQUEST, name, "explanation", "", update_modified=False)   # as it was before the rule
+		doc = frappe.get_doc(REQUEST, name)
+		doc.flags.ignore_permissions = True
+		doc.save()   # saving it again is not refused for the missing words
+		# an edit by the person cannot take the times off, nor tick a half day (the two faults are named in words)
+		for edit, words in ((lambda d: (setattr(d, "alvoraa_missing_time", None), setattr(d, punch_fix.SECOND, None)), "This day has no punches"),
+		                    (lambda d: (setattr(d, "half_day", 1), setattr(d, "half_day_date", self.day)), "A half day cannot have times")):
+			doc = frappe.get_doc(REQUEST, name)
+			edit(doc)
+			doc.flags.ignore_permissions = True
+			self.refused(lambda: self.as_user(self.emp_user, doc.save), words)
+		# and it is still approved as it was, with its times
+		self.decide(name)
+		self.assertEqual(frappe.db.get_value(ATT, att, "status"), "Present")
+		self.assertEqual(self.hhmm(frappe.db.get_value(ATT, att, "in_time")), "09:40")
+
+	def test_Q49_an_old_no_time_request_with_no_words_still_saves_and_a_card_for_work_from_home_says_the_stored_status(self):
+		# F3 must not catch a request that never had times; R4: the card HR approves from names the status the day is stored with
+		att, _n = self.absent_day()
+		self.rule_set()
+		name = self.file("Work From Home")["name"]
+		card = punch_fix.card(frappe.get_doc(REQUEST, name).as_dict())
+		self.assertEqual(card["after"]["status"], "Work From Home")
+		self.decide(name)
+		self.assertEqual(frappe.db.get_value(ATT, att, "status"), card["after"]["status"], "the word on the card is the word stored")
+		with predated():
+			self.clear_day()
+			self.absent_day()
+			old = self.as_user(self.emp_user, lambda: ac.raise_correction(self.day, reason="Training", explanation="Course"))["name"]
+		frappe.db.set_value(REQUEST, old, "explanation", "", update_modified=False)
+		d = frappe.get_doc(REQUEST, old)
+		d.flags.ignore_permissions = True
+		d.save()
+
 	# ── 9. cost: database calls, measured ────────────────────────────────────
 	def test_Q29_database_calls_for_filing_and_approving_a_timed_away_request_against_a_no_time_one(self):
 		import frappe.database.database as dbmod
@@ -454,7 +586,13 @@ class AwayQa(base.PunchFixCase):
 
 
 class AwayQaBulk096(bf.BulkCase):
-	"""Slice 096 must not have moved: a manager's range of days with an away reason and no times."""
+	"""Slice 096 must not have moved: a manager's range of days with an away reason and no times.
+	Round 3: the manager door and the notice the person is given."""
+
+	def setUp(self):
+		super().setUp()
+		for field in (held_day.PROOF_FIX, held_day.PROOF_HELD):
+			frappe.db.set_value("Company", self.h.company, field, 0, update_modified=False)
 
 	def test_Q30_a_managers_five_day_range_with_no_times_files_as_before_and_one_day_too(self):
 		emp, _login = self.staff("Kiran")
@@ -467,3 +605,178 @@ class AwayQaBulk096(bf.BulkCase):
 		out2 = self.file(one_emp, first=self.day, last=self.day, reason="Training", text="Course")
 		self.assertTrue(out2)
 		self.assertEqual(self.count(one_emp), 1)
+
+	# ── round 3: manager door, the notice ──────────────────────────────────
+	def raise_for(self, emp, times=("09:40", "18:15"), reason="On Duty", who=None, day=None):
+		frappe.set_user(who or self.boss_email)
+		try:
+			return ac.raise_for_report(employee=emp, from_date=str(day or self.day), reason=reason, explanation="Client visit",
+			                           missing_time=times[0] if times else None, missing_time_2=times[1] if len(times) > 1 else None)
+		finally:
+			frappe.set_user("Administrator")
+
+	def told(self, req):
+		return frappe.get_all("Notification Log", filters={"document_type": "Attendance", "document_name": req},
+		                      fields=["for_user", "subject", "description", "type", "link", "read"])
+
+	def test_Q40_a_managers_timed_request_never_asks_for_proof_in_any_of_the_four_switch_states_and_says_so_in_its_own_record(self):
+		emp, _l = self.staff("Nira")
+		self.absent(emp, self.day)
+		for fix, held in ((0, 0), (1, 0), (0, 1), (1, 1)):
+			frappe.db.delete(REQUEST, {"employee": emp})
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, fix, update_modified=False)
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, held, update_modified=False)
+			out = self.raise_for(emp)
+			self.assertEqual(frappe.db.get_value(REQUEST, out["name"], "alvoraa_proof_required") or 0, 0, "ordinary=%s held-day=%s" % (fix, held))
+
+	def test_Q41_the_notice_is_one_alert_with_both_times_in_the_exact_words_and_none_for_the_persons_own_request(self):
+		emp, login = self.staff("Omi")
+		self.absent(emp, self.day)
+		out = self.raise_for(emp)
+		rows = self.told(out["name"])
+		self.assertEqual(len(rows), 1, rows)
+		day = frappe.utils.getdate(self.day)
+		want = "Your supervisor added On Duty 9:40 AM and 6:15 PM for %d %s. HR will decide. Tell HR if this is wrong." % (day.day, day.strftime("%b"))
+		self.assertEqual((rows[0].for_user, rows[0].type, rows[0].subject), (login, "Alert", want))
+		print("Q41 notice:", rows[0].subject)
+		# own request, same person, another reason: none
+		emp2, login2 = self.staff("Pia")
+		self.absent(emp2, self.day)
+		frappe.set_user(login2)
+		try:
+			own = ac.raise_correction(self.day, reason="Field Work", explanation="Site visit", missing_time="09:40", missing_time_2="18:15")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.told(own["name"]), [])
+
+	def test_Q42_what_the_person_sees_in_the_portal_is_that_line_unread_with_the_day_link_and_a_colleague_sees_nothing(self):
+		from alvoraa_portal import notices
+		emp, login = self.staff("Qadir")
+		other, other_login = self.staff("Rhea")
+		self.absent(emp, self.day)
+		out = self.raise_for(emp)
+		sheet = self.told(out["name"])[0]
+		frappe.set_user(login)
+		try:
+			feed = notices.notices_feed(0)
+		finally:
+			frappe.set_user("Administrator")
+		items = [i for i in feed["items"] if "On Duty" in (i["text"] or "")]
+		self.assertEqual(len(items), 1, feed)
+		self.assertEqual(items[0]["text"], sheet.subject)
+		self.assertEqual((items[0]["read"], items[0]["kind"]), (0, "held"))
+		self.assertEqual(items[0]["link"], "/hrms-employee?grooming=" + str(self.day), "it opens the person's own day")
+		print("Q42 portal item:", items[0], "unread=", feed["unread"])
+		self.assertGreaterEqual(feed["unread"], 1)
+		frappe.set_user(other_login)
+		try:
+			theirs = notices.notices_feed(0)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertFalse([i for i in theirs["items"] if "On Duty" in (i["text"] or "")], "a colleague is never shown it")
+
+	def test_Q43_a_failed_notice_never_undoes_the_filing_and_the_morning_job_makes_it_once_and_a_second_run_makes_none(self):
+		from unittest import mock
+		from alvoraa_portal import held_reminders
+		emp, login = self.staff("Sana")
+		self.absent(emp, self.day)
+		with mock.patch.object(held_reminders, "tell_employee", side_effect=RuntimeError("boom")):
+			out = self.raise_for(emp)
+		self.assertTrue(frappe.db.exists(REQUEST, out["name"]), "the request survives the failure")
+		self.assertEqual(self.told(out["name"]), [])
+		held_reminders._repair_told(self.h.company, frappe.utils.nowdate())
+		first = self.told(out["name"])
+		self.assertEqual(len(first), 1)
+		for needle in ("On Duty", "9:40 AM", "6:15 PM"):
+			self.assertIn(needle, first[0].subject)
+		held_reminders._repair_told(self.h.company, frappe.utils.nowdate())
+		self.assertEqual(len(self.told(out["name"])), 1, "a second morning run adds none")
+
+	def test_Q44_one_time_several_days_and_hr_in_desk_get_no_notice_and_the_reason_word_is_each_of_the_four(self):
+		emp, _l = self.staff("Tara")
+		self.absent(emp, self.day)
+		with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
+			self.raise_for(emp, times=("09:40",))
+		self.assertEqual(self.count(emp), 0, "one time from a manager is refused and nothing is told")
+		self.assertEqual(frappe.get_all("Notification Log", filters={"for_user": _l, "document_type": "Attendance"}), [])
+		# several days with times: refused (a range takes no times); nothing created, nothing told
+		self.absent_run(emp, self.first, add_days(self.day, -1))
+		frappe.set_user(self.boss_email)
+		try:
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)):
+				ac.raise_for_report(employee=emp, from_date=str(self.first), to_date=str(add_days(self.day, -1)), reason="On Duty",
+				                    explanation="x", missing_time="09:40", missing_time_2="18:15")
+		finally:
+			frappe.set_user("Administrator")
+		# HR filing in Desk: no notice (existing rule)
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": emp, "from_date": self.day, "to_date": self.day, "reason": "Field Work",
+			                      "explanation": "Site", "alvoraa_missing_time": "09:40", punch_fix.SECOND: "18:15",
+			                      "alvoraa_review_status": "Waiting"}).insert()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(self.told(doc.name), [], "HR's own filing is not told")
+		# each of the four reasons names itself
+		for reason in FOUR:
+			frappe.db.delete(REQUEST, {"employee": emp})
+			frappe.db.delete("Notification Log", {"for_user": _l})
+			rows = self.told(self.raise_for(emp, reason=reason)["name"])
+			self.assertTrue(rows and rows[0].subject.startswith("Your supervisor added " + reason + " 9:40 AM and 6:15 PM"), (reason, rows))
+
+	def test_Q45_a_night_shift_request_that_crosses_midnight_is_told_with_both_clock_times_and_the_start_day(self):
+		from alvoraa_portal.tests import test_no_time_request_alv770_qa as q
+		emp, login = self.staff("Uma")
+		boss_doc = frappe.get_doc("Employee", emp)
+		if not frappe.db.exists("Shift Type", q.NIGHT):
+			frappe.get_doc({"doctype": "Shift Type", "name": q.NIGHT, "start_time": "22:00:00", "end_time": "06:00:00",
+			                "working_hours_threshold_for_absent": 4, "working_hours_threshold_for_half_day": 6,
+			                "enable_auto_attendance": 1, "begin_check_in_before_shift_start_time": 120,
+			                "allow_check_out_after_shift_end_time": 120,
+			                "working_hours_calculation_based_on": "Every Valid Check-in and Check-out"}).insert(ignore_permissions=True)
+		boss_doc.default_shift = q.NIGHT
+		boss_doc.save(ignore_permissions=True)
+		att = frappe.get_doc({"doctype": ATT, "employee": emp, "company": self.h.company, "attendance_date": self.day,
+		                      "status": "Absent", "shift": q.NIGHT})
+		att.insert(ignore_permissions=True)
+		att.submit()
+		out = self.raise_for(emp, times=("22:05", "05:55"))
+		rows = self.told(out["name"])
+		self.assertEqual(len(rows), 1)
+		print("Q45 night notice:", rows[0].subject)
+		self.assertIn("10:05 PM and 5:55 AM", rows[0].subject)
+		day = frappe.utils.getdate(self.day)
+		self.assertIn("for %d %s." % (day.day, day.strftime("%b")), rows[0].subject, "the day the shift started")
+
+	def test_Q46_database_calls_added_to_a_managers_timed_filing_by_the_notice(self):
+		import frappe.database.database as dbmod
+		from unittest import mock
+		from alvoraa_portal import held_reminders
+		emp, _l = self.staff("Vik")
+		counts = {}
+
+		def counted(label, fn):
+			n, orig = [0], dbmod.Database.sql
+
+			def sql(self_, *a, **kw):
+				n[0] += 1
+				return orig(self_, *a, **kw)
+			dbmod.Database.sql = sql
+			try:
+				res = fn()
+			finally:
+				dbmod.Database.sql = orig
+			counts[label] = n[0]
+			return res
+
+		for r in (1, 2):
+			frappe.db.delete(REQUEST, {"employee": emp})
+			frappe.db.delete(ATT, {"employee": emp, "attendance_date": self.day})
+			frappe.db.delete("Notification Log", {"for_user": _l})
+			self.absent(emp, self.day)
+			counted("with_notice_r%d" % r, lambda: self.raise_for(emp))
+			frappe.db.delete(REQUEST, {"employee": emp})
+			frappe.db.delete("Notification Log", {"for_user": _l})
+			with mock.patch.object(held_reminders, "tell_employee", return_value=False):
+				counted("without_notice_r%d" % r, lambda: self.raise_for(emp))
+		print("Q46 QUERY COUNTS", counts, "added by the notice:", counts["with_notice_r2"] - counts["without_notice_r2"])

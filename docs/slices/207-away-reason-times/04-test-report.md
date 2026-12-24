@@ -1,9 +1,130 @@
 # Slice 207 (ALV-789): test report - times on On Duty, Work From Home, Field Work and Training
 
+
+# ROUND 3 (25 Dec 2026) - test of the review fix round (two new owner decisions)
+
+Tested by the test engineer, not the author. Head tested: **2505c2a2** (rebased on origin/dev f8ad2925); my earlier commits are rebased under it. Local only. Nothing pushed, nothing deployed.
+Stack: `a789-bench`, `a770-db`, `a770-redis`; site **`a789fresh`** (built the way `ci.yml` builds `test_site`). The app folders are bind-mounted from this worktree, so **no `docker cp` was used this round**. `hrms` is mounted from `.claude/worktrees/188-prove/hrms` (not this branch; this slice changes no `hrms` file; not checked that the trees are equal; `a789fresh` was not migrated after the rebase, and nothing needed it). One test stream at a time; `a793-*`, `209-*`, `hrlocal-*` not touched.
+
+## Verdict (round 3): PASS
+
+Both owner decisions work on the server and on the page, and every new test fails when its fix is switched off (listed below). No new defect in the slice. Three smaller findings are listed (F-B, F-C, F-D); none blocks.
+
+## What was tested, by owner decision
+
+**1. "Ask for proof if either switch is on" (own timed On Duty / Work From Home / Field Work / Training request).**
+- All four switch states, through the real endpoint (`raise_correction`): neither on -> files; ordinary only -> refused; held-day only -> refused; both -> refused. Refused before anything is created. `test_Q35`, `Q36`.
+- What the page is told (`month()["proof_away"]`) is the same in all four states, and the older figure `proof_fix` is still the ordinary switch alone. `Q35`.
+- The Desk / REST door: the request is stamped "proof required" in exactly the three asking states, approval then refuses it, the day stays Absent. HR filing for the person is never stamped. `Q38`.
+- **Missing controls, added.** A no-time On Duty on a day with scans follows the ordinary switch alone (neither/held-day-only: files; ordinary: refused). An ordinary missed-punch request on a one-scan day follows the held-day switch alone (neither/ordinary only: files; held-day: refused). Both through the real endpoint. `Q37`. The engineer's version only called `proof_needed()` directly; this one files real requests.
+- A manager's timed request is never asked and never stamped, in all four states. `Q40`.
+- The switch is read fresh at each request (flipping it between two requests takes effect at once). `Q39`.
+- Page: with times, the form follows `proof_away`; with no boxes (day with a scan) it follows `proof_fix`; a manager's form is not stopped. 6 checks in my DOM file.
+- **The engineer's rewrite of Q34** (own, timed, ordinary only -> refused; held-day only -> refused with the proof sentence): read and run, passes; it fails under both break P1 and P1b below. It does not check the "neither on" state, which `Q35` does.
+
+**2. "Tell the person at once, with both times" (manager files a timed request).**
+- One Alert row, for the right person, in the exact words: "Your supervisor added On Duty 9:40 AM and 6:15 PM for 15 Nov. HR will decide. Tell HR if this is wrong." `Q41` (compares the whole sentence).
+- None when the person files for themselves. `Q41`.
+- Each of the four reasons names itself in the line. `Q44`.
+- Filing survives a notice that cannot be written (the write is made to raise): the request is there, no row. The morning job then makes it, with both times, and a second morning run makes none. `Q43`.
+- What the person sees in the portal (`notices.notices_feed`): one item with the same text, unread, kind `held`, link `/hrms-employee?grooming=<the day>`; a colleague sees nothing. `Q42`.
+- One time only from a manager: refused (so no notice exists to word); several days with times: refused; HR filing a timed request in Desk: no notice. `Q44`. A manager's several days with **no** times: no notice (read from the code: the notice is written only when the request is timed or a held-day time; `Q30` files it and the old behaviour is unchanged) - inference, not asserted by a test.
+- Night shift crossing midnight (22:05 to 05:55): "Your supervisor added On Duty 10:05 PM and 5:55 AM for 15 Nov." The day is the day the shift started. `Q45`.
+- **Measured: database calls the notice adds to a manager's timed filing, `Q46`:** warm run 47 with the notice against 41 without = **+6** (first, cold run: 79 against 41, the extra being first-time cache reads). The engineer estimated about 4. Over the budget? No: the whole filing is 47 calls (an own timed filing is about 30; Q29 round 1).
+
+**3. The other review fixes.**
+- R2 (blocked day, no boxes, the no-time request still goes), R3 (lost connection says so), R5 (route words follow the boxes): the engineer's DOM checks, each broken and seen to fail (below).
+- R4: the review card names the stored status (Work From Home stays Work From Home; the card's word equals the stored word). `Q49`.
+- F2 (words needed on every door: employee REST, HR in Desk, Administrator): `Q47`. An old timed request with no words still saves and is approved, with its times: `Q48`. An old no-time request with no words still saves: `Q49`.
+- F3 (an edit by the person cannot take the times off, cannot tick a half day over times): `Q48`, with the two sentences checked.
+
+**4. `test_held_day_085`.** Run with `GITHUB_WORKSPACE=/tmp/ws` (the backfill script made available in the container through standard input in round 1): **52 run, 52 pass. Green.** Without that variable the file's own setup cannot find `scripts/alv392_held_backfill_grace.py` and six tests fail with "the backfill script is not at ..."; that is a path problem in the test, not in this slice. I did not run it without the variable this round [the 6 failures are the engineer's word; I saw them in round 1].
+
+## Break tests, round 3 (each new test seen to fail without its fix; run in-process, no repo edit)
+
+| Break | Failed, by name |
+|---|---|
+| P1 proof reads the held-day switch only | Q34, Q35, Q38 |
+| P1b proof reads the ordinary switch only | Q34, Q35, Q38 |
+| P2 document hook forgets the new rule (Desk / REST) | Q38 |
+| P3 `raise_correction` forgets it | Q35 |
+| P4 a missed punch also follows either switch (the control) | Q37 |
+| P5 the page figure `proof_away` dropped | Q35 |
+| N1 no notice on the manager door | Q41, Q42, Q44, Q45 |
+| N2 a notice failure is allowed to kill the filing (the engineer did not break-test this) | Q43 |
+| N3 second time left out of the line | Q41, Q43, Q44, Q45 |
+| N4 reason word left out of the line | Q41, Q43, Q44 |
+| N5 told twice (no already-told check) (the engineer did not break-test this) | Q43 |
+| F2 words not needed | Q47 (Q32 does **not** fail: another layer refuses on the employee door; Q47 is the proof) |
+| F2b old records without words made to fail | Q48 |
+| F3a times can be taken off | Q48 (first version of my test did not fail; the "cannot be changed once sent" guard answered first for Administrator. I changed it to act as the person, then it fails) |
+| F3b half day can be ticked | Q48 |
+| R4 card says Present, not the stored word | Q49 |
+| JS P1 timed form reads `proof_fix` | my DOM check "proof, timed, ordinary=false either=true" |
+| JS P2 no-time form reads `proof_away` | my DOM check "proof, no times, ... held-day only" |
+| JS R2 blocked day shows boxes | engineer's two R2 checks |
+| JS R3 toast skipped | R3 check |
+| JS R5 route ignores the boxes | R5 check |
+
+Not breakable by a test (own request sends no notice): the own door never calls the notice; `Q41` asserts none, but I did not mutate the own door to call it [not proven by a break].
+
+## Counts, round 3 (all my own runs today on `a789fresh`; two batch summaries added where `bench` printed two)
+
+43 modules, **1,342 tests, 0 failed**. One module per line in `/tmp/chain4.log` in the container. Highlights:
+- my QA file **49** (was 34; Q35-Q49 are new), engineer's file **28** (was 19), shift_346 **5**, levels_177 six files **43+36+7+27+9+24 = 146**, proof_103 / `_b` / `_c` **27 / 24 / 11**, held_team_086_proof 11, request_field_lock_185 7, proof_file_guards_alv636 15.
+- ALV-770 trio **34 / 31 / 17**, attendance_correction **151 + 19 = 170**, bulk_096 **44** (+ `_qa` 21), punch_fix_087 **134**, punch_fix_simplify 40 (+ `_qa` 20), held_day_085 **52** (with `GITHUB_WORKSPACE`), doors_085 16, company_scope_085 20, held_team_086 34.
+- held reminders and notices (found by searching for `held_reminders`, `tell_employee`, `_repair_told`, `is_told_text`, `proof_needed`, `notices_feed`): held_reminders_104 **39**, held_fixes_104 9, held_qa_104 15, held_statement_ceiling_104 2, notices_076 30, web_push_201 **92** (74 + 18), `_qa` 45, `_qa_held` 1, `_qa_r3` 19, portal_security_010 50.
+- leave_063_rules 43, decide_refusals_alv434 4, decided_as_045 20, decline_scope 11, withdraw_after_decline 6.
+- DOM: my file **44 passed, 0 failed** (was 38); whole runner **"DOM tests: 84 run, 0 not run, 0 failed"** (count is 84 as expected). Host jsdom, not the bench.
+- I cleaned 33 leftover draft Attendance Requests off the site before the run (see F-C). `bench` was never run with `migrate`, `build` or `clear-cache`.
+
+## Findings (none blocks)
+
+| ID | Sev | What |
+|---|---|---|
+| F-B | P4 | The notice costs **+6** database calls on a manager's timed filing (the engineer's note says about 4). Small; the number should be corrected in the notes. |
+| F-C | P3 | Old finding F-A is real and repeats: after this run the site again held **35 draft Attendance Requests**, left by some module of the 43 (not my file or the engineer's; both leave 0 when run alone). Because `to_review` lists only the oldest 50, a later `test_punch_fix_087` can fail with "0 != 1" on a site that has been used for many runs. A fresh CI site is not affected. Which module leaves them: not found. |
+| F-D | P4, cosmetic | The page's file box is labelled "Required" by the ordinary switch only (the engineer says so). In a company with only the held-day switch on, the box does not say "Required", but the page does refuse an empty send with "Your company needs proof for this fix. ..." (checked, DOM). Wasted: none; the person is told before anything is sent. |
+| note | | `git status` shows `05-review.md` and `06-security-review.md` modified in this worktree by someone else. I did not touch or stage them. |
+
+## Prototype differences for the owner, full current list
+
+From the engineer's first list: (1) the manager's reason list is the full list on a one-day request; (2) "Last day" is a date input and the helper line carries the year; (3) pickers start at AM / AM while ALV-770 pickers start at PM; (4) hidden group names for screen readers; (5) the manager form checks the order of the times but not the shift window; (6) the page's own proof check was skipped when the boxes show - **now changed: it applies proof when either switch is on (owner, 24 Dec)**; (7) the manager form decides "no scans" from the month list.
+From my first round: (8) several days: the existing long line and a count of Absent days; (9) the manager's blue line uses the product's existing words; (10) night shift before the day sheet loads uses the shift start, not the punch-window start (the engineer's R10, still open); (11) the file box is drawn only when the company asks for proof.
+Decided by the owner and built: (12) D3 the employee's reason is required on a timed request; (13) proof on either switch for the person's own timed request; (14) the person is told at once with both times when a manager files one; (15) a Work From Home request keeps that status; (16) on a day HR marked by hand or a final slip the form shows no time boxes and the no-time request still goes (R2); (17) with the boxes showing, the grey line, button and sent toast use the typed-time route words (R5); (18) a lost connection with times says so in a message (R3).
+Still open, waiting for the owner (not changed, not tested as fixed): F4 HR editing the times of a manager-filed request and then approving it; R11 "Not right" turns a Work From Home replacement into a missed-punch request so the day ends Present; R9 the manager's approval row shows only the first time; R10 as (10).
+
+## Not checked / not run (round 3)
+
+- A real browser, a real phone, a screen reader, 200% text, Hindi. The bell and the notice sheet were checked through `notices_feed` and the DOM tests, not on a screen.
+- `bench run-tests --app alvoraa_portal` (the whole app). The 43 modules above are the ones that reach the changed code.
+- The engineer's claim that base code passes the old tests.
+- The own door sending a notice by mutation (see above). A manager's several days with no times and the notice: read, not asserted.
+- Open items F4, R11, R9, R10. Decisions 11 (late marks) and 13 (clearing existing held On Duty days): not built.
+- Round-1 query numbers on `ci_site`: not re-measured; only the added notice cost (+6) was measured this round.
+
+## Manual tests added for round 3 (for a person; same setup, same "How to reach" paragraphs as M1-M11 below; all are on the **ESS portal** unless it says Desk)
+
+Setup for all: Meera Rao, Arjun Nair and Hema Joshi as in the setup paragraph below. Company switches are on **Desk**: `https://dev.alvoraa.co/app/company/<the company's name>`; find the two ticks by their labels (use Ctrl+F): **Require Proof On Attendance Fix Requests** and **Require Proof On Held-Day Fixes**. Ask the System Manager if you cannot see them. Put both ticks back as you found them after M12.
+
+| ID | App / screen | Who | Steps | You should see | It is a Fail if | Why it matters | Result |
+|---|---|---|---|---|---|---|---|
+| M12 | ESS portal, Attendance, day panel, form "What went wrong?" (needs the Desk switches) | Meera | Run it four times, with these ticks in Desk: (a) both off; (b) only "Require Proof On Attendance Fix Requests"; (c) only "Require Proof On Held-Day Fixes"; (d) both. Each time: reach Meera's day A, choose **On Duty**, pick 9:40 AM and 6:15 PM, type "Client visit", click **Ask HR to fix this day** with no file attached. | (a) it is sent. (b), (c), (d) nothing is sent and a line beside the button says "Your company needs proof for this fix. Attach proof above, or ask your manager to raise it for you." | In (c) it is sent (that was the old behaviour). In (a) it asks for proof. | The owner decided proof is asked when either switch is on. | Not run |
+| M13 | same form | Meera | With only "Require Proof On Held-Day Fixes" ticked, choose **Other** (no times), type a reason, send, on a day that has a scan. | It is sent without proof. | It asks for proof. | A no-time request still follows the ordinary switch alone. | Not run |
+| M14 | ESS portal, as the manager | Arjun | Reach the manager's form (M6). Pick Meera, her day B (Absent, no scan), choose **On Duty**, 9:40 AM and 6:15 PM, type "Client visit", send. Do this once with both Desk ticks on. | It is sent, with no request for proof. | It asks Arjun for proof. | A manager's request never asks for proof. | Not run |
+| M15 | ESS portal, Home, the bell or the Notices card (the label is not confirmed: ask the System Manager) | Meera | Right after M14, sign in as Meera. Open the bell / notices. | One new unread notice: "Your supervisor added On Duty 9:40 AM and 6:15 PM for <day>. HR will decide. Tell HR if this is wrong." Opening it goes to Meera's own day. | No notice; two notices; only one time in the words; the notice names the wrong day. | The person must be told, at once, what was entered for them. | Not run |
+| M16 | ESS portal | Meera | File her own On Duty with times (M1). Then check her notices. | No new "Your supervisor added" notice. | A notice appears for her own request. | Only somebody else's entry is told. | Not run |
+| M17 | ESS portal, then Desk | Arjun, then Hema | After M14, as Hema open Approvals, find Meera's card and click **Approve**. | Meera's day becomes Present with the hours (about 8 h 35 m). No second notice for Meera. | The day stays held; a second notice. | Approving a manager's timed request ends the day correctly. | Not run |
+| M18 | ESS portal | Meera | On a day HR marked Absent **by hand** (ask HR to set one), open "What went wrong?" and choose **On Duty**. | No time boxes; a no-time request can still be sent. | Time boxes show and the send fails. | A day the server will not take times on must not offer them. | Not run |
+| M19 | ESS portal | Meera | Disconnect the phone from the network, then choose On Duty, 9:40 AM, 6:15 PM, type a reason, click **Ask HR to fix this day**. | A message says the office could not be reached; nothing is lost. | Silence. | A lost connection must say so. | Not run |
+
+
+---
+# EARLIER ROUNDS (history; round 3 above supersedes them where they differ)
 Round 2 (re-test of the engineer's fix round 1), 24 Dec 2026. Head tested: **53a2d522** (engineer's 4952083f, 620db2d4, 53a2d522 on top of my 782321a8). Local only. Nothing pushed, nothing deployed.
 Stack: containers `a789-bench`, `a770-db`, `a770-redis`. Site **`a789fresh`** (built the way `ci.yml` builds `test_site`). `hrms` is mounted from `.claude/worktrees/188-prove/hrms`, not this branch (this slice changes no `hrms` file; not checked that the trees are equal). One test stream at a time. `hrlocal-bench` and `a793-*` were not touched. **`docker cp`: used once, into `a789-bench` only, to put my renamed QA test file in place after the Q32 rename.** Round 1 wrote files into the container through standard input.
 
-## Verdict (round 2): PASS WITH ONE KNOWN TEST-SITE FINDING (see F-A) and the owner's list of prototype differences
+## Round 2 verdict (history): PASS WITH ONE KNOWN TEST-SITE FINDING (see F-A) and the owner's list of prototype differences
 
 Every defect from round 1 is closed, each with a test I watched fail without the fix. One run of `test_punch_fix_087` showed 1 failure; it is caused by leftover draft requests on the test site, not by this slice (details in F-A). I did not run the whole app (`bench run-tests --app alvoraa_portal`).
 

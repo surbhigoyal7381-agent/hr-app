@@ -1,0 +1,290 @@
+"""ALV-789 (slice 207): On Duty, Work From Home, Field Work and Training can carry the two times of the day,
+and on a one-day request for a no-scan Absent day the times are a must.
+
+Fixture shift 09:00-18:00 (the 085 tests). The day is marked Absent with no punch at all, as the auto-marking
+leaves it. Every refusal has a control beside it showing the same act works where it should.
+"""
+
+import json
+
+import frappe
+
+from alvoraa_portal import attendance_correction as ac
+from alvoraa_portal import held_day, punch_fix
+from alvoraa_portal.tests import test_bulk_fix_096 as bf
+from alvoraa_portal.tests import test_no_time_request_alv770 as nt
+
+REQUEST = "Attendance Request"
+ATT = "Attendance"
+CHECKIN = "Employee Checkin"
+AWAY = ("On Duty", "Work From Home", "Field Work", "Training")
+
+EMPLOYEE_NO_TIME = ("This day has no punches, so HR needs the times. Open the day and press Add missing time, or "
+                    "press Something wrong? Tell HR, choose On Duty, Work From Home, Field Work or Training, and "
+                    "enter when you came in and when you left.")
+DESK_NO_TIME = ("This day has no punches, so a request with no time would leave it held with no hours. Add the "
+                "times the person came in and left.")
+
+
+def setUpModule():
+	nt.setUpModule()
+
+
+class AwayTimes(nt.NoPunchDay):
+	def setUp(self):
+		super().setUp()
+		for field in (held_day.PROOF_FIX, held_day.PROOF_HELD):
+			frappe.db.set_value("Company", self.h.company, field, 0, update_modified=False)
+
+	def clear_day(self):
+		frappe.db.delete(REQUEST, {"employee": self.emp})
+		frappe.db.delete(CHECKIN, {"employee": self.emp})
+		frappe.db.delete(ATT, {"employee": self.emp, "attendance_date": self.day})
+
+	def raise_with_times(self, reason, times=("09:40", "18:15"), explanation="Visiting a client", **kw):
+		frappe.set_user(self.emp_user)
+		try:
+			return ac.raise_correction(self.day, reason=reason, explanation=explanation,
+			                           missing_time=times[0] if times else None,
+			                           missing_time_2=times[1] if len(times) > 1 else None, **kw)
+		finally:
+			frappe.set_user("Administrator")
+
+	def status(self):
+		return frappe.db.get_value(ATT, {"employee": self.emp, "attendance_date": self.day}, "status")
+
+	# ── the new path ───────────────────────────────────────────────────────
+	def test_each_away_reason_with_two_times_keeps_its_reason_and_ends_present_with_hours_not_held(self):
+		from alvoraa_portal.payroll_rules_apply import evaluate_attendance
+		self.rule_set()
+		for reason in AWAY:
+			self.clear_day()
+			att, _n = self.absent_day()
+			out = self.raise_with_times(reason)
+			doc = frappe.get_doc(REQUEST, out["name"])
+			self.assertEqual(doc.reason, reason, "the reason the person chose is the reason stored")
+			self.assertEqual((punch_fix._hhmm_t(doc.alvoraa_missing_time), punch_fix._hhmm_t(doc.get(punch_fix.SECOND))),
+			                 ("09:40", "18:15"))
+			self.assertTrue(punch_fix.is_punch_fix(doc))
+			self.decide(doc.name)
+			self.assertEqual(sorted((str(c.time)[11:16], c.log_type) for c in self.added(doc.name)),
+			                 [("09:40", "IN"), ("18:15", "OUT")], reason)
+			day = frappe.db.get_value(ATT, att, ["status", "working_hours", "attendance_request"], as_dict=True)
+			self.assertEqual(day.status, "Work From Home" if reason == "Work From Home" else "Present", reason)
+			self.assertGreater(float(day.working_hours), 8, reason)
+			self.assertEqual(day.attendance_request, doc.name)
+			verdict = evaluate_attendance(att)
+			self.assertFalse(verdict and verdict.held, "%s: the pay engine does not hold the day" % reason)
+
+	def test_the_client_never_chooses_in_or_out_and_cannot_pick_a_reason_outside_the_four(self):
+		out = self.absent_day() and self.raise_with_times("On Duty", missing_log="OUT")
+		self.assertEqual(frappe.db.get_value(REQUEST, out["name"], "alvoraa_missing_log"), "IN",
+		                 "the server worked out In from the day; a client OUT is not read")
+		self.clear_day()
+		self.absent_day()
+		# any other reason with a time still goes the old way: its In/Out is demanded, and the reason is forced
+		self.refused(lambda: self.raise_with_times("Other"), "in or out")
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}))
+
+	def test_one_time_with_an_away_reason_on_a_no_scan_day_is_refused_with_the_two_times_sentence(self):
+		self.absent_day()
+		self.refused(lambda: self.raise_with_times("On Duty", times=("09:40",)),
+		             "This day has no punches, so it needs two times: when you came in and when you left.")
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}))
+
+	def test_times_outside_the_shifts_window_are_refused_for_an_away_reason_too(self):
+		self.absent_day()
+		self.refused(lambda: self.raise_with_times("On Duty", times=("02:00", "03:00")), "outside the shift's punch window")
+
+	def test_a_reason_is_needed_when_times_are_sent(self):
+		self.absent_day()
+		self.refused(lambda: self.raise_with_times("On Duty", explanation="  "), "A reason is needed")
+
+	def test_a_half_day_cannot_carry_times_and_a_range_cannot_either(self):
+		self.absent_day()
+		self.refused(lambda: self.raise_with_times("On Duty", half_day=1, half_day_date=self.day),
+		             "A half day cannot carry times")
+		frappe.set_user(self.emp_user)
+		try:
+			self.refused(lambda: ac.raise_correction(self.day, frappe.utils.add_days(self.day, 1), "On Duty", "Training week",
+			                                         missing_time="09:40", missing_time_2="18:15"),
+			             "Times can be added to one day at a time")
+		finally:
+			frappe.set_user("Administrator")
+
+	# ── times are a must on a one-day no-scan Absent day ─────────────────
+	def test_no_time_away_request_is_refused_on_a_one_day_no_scan_absent_day_at_the_employee_door_in_exact_words(self):
+		self.absent_day()
+		for reason in AWAY:
+			self.assertIn(EMPLOYEE_NO_TIME, self.refused(lambda: self.raise_as_employee(reason)), reason)
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}), "nothing was created")
+
+	def test_no_time_away_request_is_refused_for_hr_the_desk_and_administrator_too(self):
+		self.absent_day()
+		sm = self.h._login("alv789sm", ("System Manager",))
+		for who in (self.hr, sm, "Administrator"):
+			frappe.set_user(who)
+			try:
+				text = self.refused(lambda: frappe.get_doc({
+					"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+					"reason": "On Duty", "explanation": "Desk entry", "alvoraa_review_status": "Waiting"}
+				).insert(ignore_permissions=True), "no punches")
+			finally:
+				frappe.set_user("Administrator")
+			self.assertIn(DESK_NO_TIME, text, who)
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}))
+
+	def test_hr_on_the_desk_can_file_an_away_reason_with_two_times_and_decide_it(self):
+		"""The Desk already had the time fields. This is the proof that HR can use them with these reasons."""
+		att, _n = self.absent_day()
+		frappe.set_user(self.hr)
+		try:
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+			                      "reason": "Field Work", "explanation": "Delivery round", "alvoraa_missing_time": "09:30",
+			                      punch_fix.SECOND: "17:45", "alvoraa_review_status": "Waiting"})
+			doc.insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.decide(doc.name, by="Administrator")
+		self.assertEqual(self.status(), "Present")
+		self.assertEqual(len(self.added(doc.name)), 2)
+
+	def test_what_was_allowed_before_is_still_allowed(self):
+		"""Controls for every place the rule must NOT reach: a day with scans, a range, a half day, a day not marked
+		yet, a hand-marked day, and a request that was already waiting (approval is never refused for these four)."""
+		# a day with scans
+		self.day_of([("09:00", "IN"), ("17:30", "OUT")], status="Present")
+		self.assertTrue(self.raise_as_employee("On Duty", "Client visit")["name"])
+		self.clear_day()
+		# a range with a day that has no scan
+		from frappe.utils import add_days
+		self.absent_day()
+		frappe.set_user(self.emp_user)
+		try:
+			self.assertTrue(ac.raise_correction(self.day, add_days(self.day, 1), "Training", "Course")["name"])
+		finally:
+			frappe.set_user("Administrator")
+		self.clear_day()
+		# a half day
+		self.absent_day()
+		frappe.set_user(self.emp_user)
+		try:
+			self.assertTrue(ac.raise_correction(self.day, reason="Work From Home", explanation="Half day at home",
+			                                    half_day=1, half_day_date=self.day)["name"])
+		finally:
+			frappe.set_user("Administrator")
+		self.clear_day()
+		# a day that is not marked yet (no Attendance row)
+		self.assertTrue(self.raise_as_employee("On Duty", "Client visit")["name"])
+		self.clear_day()
+		# a day somebody marked by hand: the day sheet cannot take times, so the request keeps working as it did
+		att = self.h._attendance(self.emp, status="Absent", in_time=False)
+		frappe.db.set_value(ATT, att.name, "owner", "Administrator", update_modified=False)
+		frappe.db.set_value(ATT, att.name, "creation", frappe.utils.add_days(frappe.utils.now(), -1), update_modified=False)
+		att.submit()
+		hand = punch_fix.day_state(self.emp, self.day)
+		if hand:   # the fixture decides whether it reads as hand-marked; the control only counts when it does
+			self.assertTrue(self.raise_as_employee("On Duty", "Client visit")["name"])
+		self.clear_day()
+		# a request that was filed before this rule and is still waiting is still approved
+		self.absent_day()
+		frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 0, update_modified=False)
+		name = self.old_request(reason="On Duty", explanation="Visiting a client")
+		self.decide(name)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "docstatus"), 1)
+
+	def test_a_missed_punch_reason_with_no_time_is_still_refused_in_the_older_words(self):
+		"""Control: the rule for the other reasons did not move, apart from losing the way out through the four."""
+		self.absent_day()
+		self.assertIn(EMPLOYEE_NO_TIME, self.refused(lambda: self.raise_as_employee("Other")))
+
+	def test_an_approved_typed_away_request_cannot_be_cancelled(self):
+		att, _n = self.absent_day()
+		out = self.raise_with_times("On Duty")
+		self.decide(out["name"])
+		frappe.set_user("Administrator")
+		self.refused(lambda: frappe.get_doc(REQUEST, out["name"]).cancel(), "Raise a new request to change this day")
+		self.assertEqual(self.status(), "Present")
+
+
+class AwayTimesManagerDoor(bf.BulkCase):
+	"""The manager raises for a direct report through `raise_for_report` (stamped)."""
+
+	def setUp(self):
+		super().setUp()
+		for field in (held_day.PROOF_FIX, held_day.PROOF_HELD):
+			frappe.db.set_value("Company", self.h.company, field, 0, update_modified=False)
+		self.emp, _user = self.staff("Meera")
+		self.absent(self.emp, self.day)
+
+	def as_boss(self, fn):
+		frappe.set_user(self.boss_email)
+		try:
+			return fn()
+		finally:
+			frappe.set_user("Administrator")
+
+	def raise_for(self, employee, times=("09:40", "18:15"), reason="On Duty", **kw):
+		return self.as_boss(lambda: ac.raise_for_report(
+			employee=employee, from_date=self.day, reason=reason, explanation="Client visit",
+			missing_time=times[0] if times else None, missing_time_2=times[1] if len(times) > 1 else None, **kw))
+
+	def decide_as_hr(self, name):
+		doc = frappe.get_doc(REQUEST, name)
+		frappe.set_user(self.hr)
+		try:
+			return ac.decide(name, 1, None, punch_fix.seen_token(doc))
+		finally:
+			frappe.set_user("Administrator")
+
+	def refused(self, fn, *needles):
+		with self.assertRaises((frappe.ValidationError, frappe.PermissionError)) as cm:
+			fn()
+		for needle in needles:
+			self.assertIn(needle, str(cm.exception))
+		return str(cm.exception)
+
+	def test_a_manager_files_two_times_for_a_direct_report_and_hr_approves_it(self):
+		out = self.raise_for(self.emp)
+		doc = frappe.get_doc(REQUEST, out["name"])
+		self.assertEqual(doc.reason, "On Duty")
+		self.assertTrue(doc.get(ac.ACTING_BY), "stamped by the manager door")
+		self.assertEqual(doc.alvoraa_needs_confirm, 0, "a manager's addition needs no Confirm, the person can say Not right")
+		self.decide_as_hr(doc.name)
+		self.assertEqual(frappe.db.get_value(ATT, {"employee": self.emp, "attendance_date": self.day}, "status"), "Present")
+		self.assertEqual(frappe.db.count(CHECKIN, {"employee": self.emp, punch_fix.ADDED: doc.name}), 2)
+
+	def test_the_manager_who_raised_it_cannot_decide_it(self):
+		out = self.raise_for(self.emp)
+		doc = frappe.get_doc(REQUEST, out["name"])
+		self.refused(lambda: self.as_boss(lambda: ac.decide(doc.name, 1, None, punch_fix.seen_token(doc))))
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "docstatus"), 0)
+
+	def test_one_time_from_a_manager_is_refused_and_a_person_who_is_not_a_direct_report_is_refused(self):
+		self.refused(lambda: self.raise_for(self.emp, times=("09:40",)), "needs two times")
+		stranger, _u = self.staff("Stranger", boss=self.boss)
+		other_boss = self.h._login("otherboss", ("Employee",))
+		self.h._employee("Otherboss", other_boss)
+		frappe.set_user(other_boss)
+		try:
+			self.refused(lambda: ac.raise_for_report(employee=stranger, from_date=self.day, reason="On Duty",
+			                                         explanation="x", missing_time="09:40", missing_time_2="18:15"))
+		finally:
+			frappe.set_user("Administrator")
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": stranger}))
+
+	def test_a_stamp_posted_straight_to_the_document_does_not_open_the_manager_door(self):
+		"""The same fields through REST or the Desk, as a manager who is not HR: refused. The door is the portal's."""
+		frappe.set_user(self.boss_email)
+		try:
+			self.refused(lambda: frappe.get_doc({
+				"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day, "reason": "On Duty",
+				"explanation": "x", "alvoraa_missing_time": "09:40", punch_fix.SECOND: "18:15",
+				ac.ACTING_BY: self.boss, "alvoraa_review_status": "Waiting"}).insert(), "Only the employee")
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_the_manager_door_without_times_is_unchanged_for_slice_096(self):
+		out = self.as_boss(lambda: ac.raise_for_report(employee=self.emp, from_date=self.day, reason="On Duty",
+		                                               explanation="Client visit"))
+		self.assertTrue(out["name"])

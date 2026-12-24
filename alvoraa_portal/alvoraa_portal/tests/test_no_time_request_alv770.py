@@ -16,9 +16,9 @@ from alvoraa_portal.tests import test_punch_fix_087 as base
 
 REQUEST = "Attendance Request"
 
-FILING = ("This day has no punches, so HR needs the times. Open the day, press Add missing time and "
-          "enter when you came in and when you left. For work away from the office, choose On Duty, "
-          "Work From Home, Field Work or Training.")
+FILING = ("This day has no punches, so HR needs the times. Open the day and press Add missing time, or "
+          "press Something wrong? Tell HR, choose On Duty, Work From Home, Field Work or Training, and "
+          "enter when you came in and when you left.")
 APPROVAL = ("This request has no times and the day has no punches, so approving it would leave the day "
             "held with no hours. Decline it and ask the employee to open the day, press Add missing time "
             "and enter when they came in and left. Then approve that request.")
@@ -142,14 +142,16 @@ class NoPunchDay(base.PunchFixCase):
 		self.assertEqual(frappe.db.get_value("Attendance", {"employee": self.emp, "attendance_date": self.day}, "status"),
 		                 "Absent")
 
-	def test_work_away_from_the_office_with_no_time_still_files_and_is_approved(self):
+	def test_work_away_from_the_office_filed_with_no_time_before_ALV789_is_still_approved(self):
+		"""ALV-789: a one-day request for these reasons on a no-scan day now needs its times at filing (see
+		test_away_reason_times_alv789). One that was already waiting is still approved, so nothing gets stuck."""
 		for reason in ("On Duty", "Work From Home"):
 			frappe.db.delete(REQUEST, {"employee": self.emp})
 			frappe.db.delete("Attendance", {"employee": self.emp, "attendance_date": self.day})
 			self.absent_day()
 			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 0, update_modified=False)
-			out = self.raise_as_employee(reason, "Visiting a client")
-			self.decide(out["name"])
+			name = self.old_request(reason=reason, explanation="Visiting a client")
+			self.decide(name)
 			self.assertEqual(frappe.db.get_value("Attendance", {"employee": self.emp, "attendance_date": self.day}, "status"),
 			                 "Work From Home" if reason == "Work From Home" else "Present", reason)
 

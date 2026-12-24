@@ -1363,7 +1363,7 @@ def my_requests(limit=20):
 @frappe.whitelist(methods=["POST"])  # ALV-411: a write; no GET link may change attendance
 def raise_correction(from_date, to_date=None, reason=None, explanation=None,
                      half_day=0, half_day_date=None, file_id=None,
-                     missing_time=None, missing_log=None):
+                     missing_time=None, missing_log=None, missing_time_2=None):
 	"""Ask HR to fix a day.
 
 	Always for the caller's own employee record. The employee is never taken
@@ -1387,7 +1387,11 @@ def raise_correction(from_date, to_date=None, reason=None, explanation=None,
 	if getdate(from_date) > getdate(nowdate()):
 		frappe.throw(_("You cannot raise a correction for a day that has not happened yet."))
 
-	held = _held_request_fields(missing_time, missing_log, from_date, to_date)
+	away = _away_time_fields(reason, missing_time, missing_time_2, from_date, to_date)
+	held = {} if away else _held_request_fields(missing_time, missing_log, from_date, to_date)
+	if away and not (explanation or "").strip():
+		# ALV-418 (counsel, 21 Nov): a request that carries times needs a reason too.
+		frappe.throw(_("Say why, so HR can decide. A reason is needed on every request."))
 	if held:
 		# ALV-418 (counsel, 21 Nov): a held day needs a reason too. The reason value is still
 		# picked from In or Out; what the person writes goes in the explanation.
@@ -1403,7 +1407,7 @@ def raise_correction(from_date, to_date=None, reason=None, explanation=None,
 
 	# Slice 103: proof asked for by the company, refused before anything is claimed or created.
 	# The document hook is the rule; this is the same answer, said first and in words.
-	if not str(file_id or "").strip() and attendance_proof.proof_needed(me.company, bool(held)):
+	if not str(file_id or "").strip() and attendance_proof.proof_needed(me.company, bool(held) or bool(away)):
 		frappe.throw(attendance_proof.missing_sentence())
 
 	# Claimed before the request is created, for the same reason as a claim's
@@ -1423,7 +1427,7 @@ def raise_correction(from_date, to_date=None, reason=None, explanation=None,
 		"half_day": cint(half_day),
 		"half_day_date": half_day_date if cint(half_day) else None,
 		"alvoraa_review_status": "Waiting",
-		**held,
+		**held, **away,
 	})
 	# No ignore_permissions. The Employee role holds create on Attendance
 	# Request, so this is a real permission check and not a formality.
@@ -1450,6 +1454,32 @@ def _held_request_fields(missing_time, missing_log, from_date, to_date):
 		frappe.throw(_("That time was not understood. Enter it like 18:30."))
 	return {"reason": "Forgot to Punch Out" if missing_log == "OUT" else "Forgot to Punch In",
 	        "alvoraa_missing_time": missing_time, "alvoraa_missing_log": missing_log}
+
+
+def _away_time_fields(reason, missing_time, missing_time_2, from_date, to_date):
+	"""ALV-789 (owner, 24 Dec 2026): On Duty, Work From Home, Field Work or Training sent WITH the times of the
+	day, as a missed punch is. Returns the time fields to put on the request, or {} when there are none to put.
+
+	The reason stays what the person chose. Whether the first time is an In or an Out is never sent: the
+	request's own `validate` works it out from the day. Only these four reasons are read here; any other
+	reason with a time goes the way it always did, through `_held_request_fields`. Everything else (one day,
+	the shift's window, no future time, two times on a day with no scan, a manager only for a direct report)
+	is the request's own `validate`, the same for the Desk and REST."""
+	if reason not in punch_fix.AWAY_REASONS or not missing_time:
+		return {}
+	if str(to_date or from_date) != str(from_date):
+		frappe.throw(_("Times can be added to one day at a time. Send each day on its own with its times, or send "
+		               "the days with no times."))
+	try:
+		times = [frappe.utils.get_time(t).strftime("%H:%M:%S") for t in (missing_time, missing_time_2) if t]
+	except Exception:
+		frappe.throw(_("That time was not understood. Enter it like 18:30."))
+	if not punch_fix.second_ready() and len(times) == 2:
+		frappe.throw(_("Two times cannot be sent yet on this site. Send one time, or ask HR."))
+	out = {"alvoraa_missing_time": times[0]}
+	if len(times) == 2:
+		out[punch_fix.SECOND] = times[1]
+	return out
 
 
 @frappe.whitelist(methods=["POST"])  # ALV-411: a write; no GET link may change attendance
@@ -2957,7 +2987,7 @@ def team_days(from_date=None, to_date=None, employee=None, only=None,
 @frappe.whitelist(methods=["POST"])  # ALV-411: a write; no GET link may change attendance
 def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
                      explanation=None, half_day=0, half_day_date=None,
-                     missing_time=None, missing_log=None, told_in_person=0):
+                     missing_time=None, missing_log=None, told_in_person=0, missing_time_2=None):
 	"""A manager asks HR to fix a day for somebody who reports to them.
 
 	Surbhi, 15 Oct 2026: "let's get the manager request the changes and the HR
@@ -3005,7 +3035,8 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 		# Their own day: the ordinary endpoint, with its ordinary rules.
 		return raise_correction(from_date, to_date, reason, explanation,
 		                        half_day, half_day_date,
-		                        missing_time=missing_time, missing_log=missing_log)
+		                        missing_time=missing_time, missing_log=missing_log,
+		                        missing_time_2=missing_time_2)
 
 	# ── ACTING STOPS AT THE DIRECT REPORTS ───────────────────────────────────
 	#
@@ -3042,7 +3073,8 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 		frappe.throw(_("You cannot raise a correction for a day that has not "
 		               "happened yet."))
 
-	held = _held_request_fields(missing_time, missing_log, from_date, to_date)
+	away = _away_time_fields(reason, missing_time, missing_time_2, from_date, to_date)
+	held = {} if away else _held_request_fields(missing_time, missing_log, from_date, to_date)
 	if held:
 		reason = held.pop("reason")
 	else:
@@ -3109,7 +3141,7 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 		# Slice 191 (SEC-2): the manager is the session's own Employee, never a parameter.
 		ACTING_BY: me_now.name,
 		ACTING_TOLD: "Told in person" if no_login else "Not needed",
-		**held,
+		**held, **away,
 	})
 	# No ignore_permissions. A manager raising this for a report is allowed by
 	# the permission system itself: `manager_scope` holds one User Permission

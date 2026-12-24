@@ -17570,10 +17570,13 @@ function mpfPaint() {
    profile row, and the REASON for leaving is never anywhere near this screen. */
 function mpfLeftLine(d) {
   if (!d.left_on) return "";
-  return '<p class="mpf-left" role="note">' + esc(d.still_here
-    ? drT("{0} leaves on {1}.", [d.employee_name || "", fmtDate(d.left_on)])
-    : drT("{0} left on {1}. You are looking at how the seat was, not how it is.",
-          [d.employee_name || "", fmtDate(d.left_on)])) + "</p>";
+  var who = d.employee_name || "", day = fmtDate(d.left_on), text;
+  if (!d.still_here) text = drT("{0} left on {1}.", [who, day]);
+  /* ALV-791. An Active person whose last day has passed is not "leaving": the
+     day is gone and HR has not yet marked them Left. Today still reads "leaves". */
+  else if (d.left_on < localToday()) text = drT("{0}'s last day was {1}. Their record has not been marked Left yet.", [who, day]);
+  else text = drT("{0} leaves on {1}.", [who, day]);
+  return '<p class="mpf-left" role="note">' + esc(text) + "</p>";
 }
 
 function mpfValue(d, field) {

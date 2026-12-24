@@ -339,6 +339,33 @@ async function openMyProfile(routes) {
   yes(doc.activeElement === opener,
       "078 AC-60: and focus returns to the name that opened it");
 
+  // ── 7b. ALV-791: the sentence about a last day says what is true today ───
+  {
+    const iso = n => { const d = new Date(); d.setDate(d.getDate() + n);
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+    const sentence = async (still_here, left_on) => {
+      ROUTES.get_positions_profile = { ok: Object.assign({}, WHO, { still_here, left_on }) };
+      window.mpfOpen("HR-EMP-9", opener);
+      await settle(120);
+      return text($("ed-body").querySelector(".mpf-left"));
+    };
+    const day = iso0 => window.fmtDate ? window.fmtDate(iso0) : iso0;
+    const nodate = await sentence(true, "");
+    yes(nodate === "", "ALV-791: no last day, no sentence", nodate);
+    const past = await sentence(true, iso(-3));
+    yes(past === "Kiran Sandhu's last day was " + day(iso(-3)) + ". Their record has not been marked Left yet.",
+        "ALV-791: an Active person whose last day has passed: the last day WAS, the record is not marked Left yet", past);
+    yes(!/leaves on/.test(past), "ALV-791: and it does not say they leave on a day that is gone", past);
+    const today = await sentence(true, iso(0));
+    yes(today === "Kiran Sandhu leaves on " + day(iso(0)) + ".", "ALV-791: a last day of TODAY still reads leaves on", today);
+    const later = await sentence(true, iso(5));
+    yes(later === "Kiran Sandhu leaves on " + day(iso(5)) + ".", "ALV-791: a future last day still reads leaves on", later);
+    const left = await sentence(false, iso(-3));
+    yes(left === "Kiran Sandhu left on " + day(iso(-3)) + ".", "ALV-791: a person marked Left: left on, and nothing about how the seat was", left);
+    key("Escape");
+    await settle(20);
+  }
+
   // ── 8. no photograph means no control ────────────────────────────────────
   ROUTES.get_positions_profile = { ok: Object.assign({}, WHO, { image: null, thumb: null }) };
   window.mpfOpen("HR-EMP-9", opener);

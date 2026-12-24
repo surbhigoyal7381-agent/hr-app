@@ -55,8 +55,7 @@ from frappe.utils import add_days, nowdate
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal.tests.test_attendance_correction import _company, _holiday_list
-from alvoraa_portal.tests.test_attendance_proof_103 import predated
-from alvoraa_portal.tests.utils import ensure_gender
+from alvoraa_portal.tests.utils import ensure_gender, predated
 
 EARLY = "ALV346 Early"    # 06:00-10:00
 LATE = "ALV346 Late"      # 14:00-18:00 - no overlap with EARLY, on purpose

@@ -8,7 +8,7 @@ from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import attendance_proof, expense_evidence, punch_fix
 from alvoraa_portal.tests import test_held_day_085 as hd
 from alvoraa_portal.tests import test_punch_fix_087 as base
-from alvoraa_portal.tests.test_attendance_proof_103 import REQUEST, STAMP, ProofCase, predated  # noqa: F401
+from alvoraa_portal.tests.test_attendance_proof_103 import REQUEST, STAMP, ProofCase  # noqa: F401
 
 
 def setUpModule():
@@ -249,8 +249,7 @@ class Bulk(Part):
 		try:
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": employee, "from_date": day, "to_date": day,
 			                      "reason": "On Duty", "explanation": "x", "alvoraa_review_status": "Waiting"})
-			with predated():
-				doc.insert()
+			doc.insert()
 		finally:
 			frappe.set_user("Administrator")
 		fid = self.attach(doc.name)
@@ -395,8 +394,7 @@ class Timing(ProofCase):
 			frappe.set_user("Administrator")
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": day, "to_date": day,
 			                      "reason": "On Duty", "explanation": "x", "alvoraa_review_status": "Waiting"})
-			with predated():
-				doc.insert(ignore_permissions=True)
+			doc.insert(ignore_permissions=True)
 			ordinary.append(doc.name)
 
 		def timed(names):

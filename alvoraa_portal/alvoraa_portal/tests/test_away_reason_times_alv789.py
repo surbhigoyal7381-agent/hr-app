@@ -140,6 +140,15 @@ class AwayTimes(base.PunchFixCase):
 			frappe.set_user("Administrator")
 		self.assertIn("left before coming in. Check the two times.", str(cm.exception))
 
+	def test_a_person_with_no_shift_who_is_sent_times_is_told_there_is_no_shift_not_that_the_day_is_not_short(self):
+		"""Tester D4: the phone form hides the boxes for this person; a Desk or direct call still gets here."""
+		frappe.db.set_value("Employee", self.emp, "default_shift", None)
+		att = frappe.get_doc({"doctype": ATT, "employee": self.emp, "company": self.h.company,
+		                      "attendance_date": self.day, "status": "Absent"})
+		att.insert(ignore_permissions=True)
+		att.submit()
+		self.refused(lambda: self.raise_with_times("On Duty"), "No shift is set, so times cannot be added. Ask HR to set one.")
+
 	# ── times are a must on a one-day no-scan Absent day ─────────────────
 	def test_no_time_away_request_is_refused_on_a_one_day_no_scan_absent_day_at_the_employee_door_in_exact_words(self):
 		self.absent_day()

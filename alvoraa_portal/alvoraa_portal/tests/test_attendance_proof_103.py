@@ -38,6 +38,11 @@ def predated():
 class ProofCase(base.PunchFixCase):
 	def setUp(self):
 		super().setUp()
+		# ALV-789: every file built on this case (proof 103, levels 177) files plain requests on Absent days with
+		# no scan. Those tests are about other rules, so they file as a request that predates the filing refusal.
+		patcher = predated()
+		patcher.start()
+		self.addCleanup(patcher.stop)
 		# Raising a fix needs a marked day. `self.day` is a Held day (three punches); each ordinary
 		# request gets its own Absent day, so two requests in one test never meet "already have one".
 		self.att, self.names = self.held_three()

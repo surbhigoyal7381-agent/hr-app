@@ -55,6 +55,7 @@ from frappe.utils import add_days, nowdate
 
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal.tests.test_attendance_correction import _company, _holiday_list
+from alvoraa_portal.tests.test_attendance_proof_103 import predated
 from alvoraa_portal.tests.utils import ensure_gender
 
 EARLY = "ALV346 Early"    # 06:00-10:00
@@ -73,6 +74,10 @@ class NoShiftAssignmentAnywhere(FrappeTestCase):
 
 	def setUp(self):
 		super().setUp()
+		# ALV-789: this file is about shifts, not the no-time refusal, so it files as a request that predates it.
+		patcher = predated()
+		patcher.start()
+		self.addCleanup(patcher.stop)
 		self.caller = frappe.session.user
 		frappe.set_user("Administrator")
 		self.company = _company()

@@ -189,7 +189,7 @@ class ScriptQA(ScriptBase):
 
 	# ── files ──
 
-	def test_the_files_are_private_even_when_the_folder_already_had_them(self):
+	def test_a_file_the_script_rewrites_is_made_private_and_a_folder_that_was_there_is_left_alone(self):
 		self.full_seat_and_two_unseated()
 		os.chmod(self.out, 0o755)
 		old = os.path.join(self.out, "4-people-to-seat.csv")
@@ -201,7 +201,7 @@ class ScriptQA(ScriptBase):
 		                  for n in os.listdir(self.out)
 		                  if os.stat(os.path.join(self.out, n)).st_mode & 0o077}
 		self.assertEqual(open_to_others, {})
-		self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o700)
+		self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o755)     # not ours, so not changed (review R4)
 
 	def test_every_new_file_including_undo_is_private(self):
 		self.full_seat_and_two_unseated(leaver=True)

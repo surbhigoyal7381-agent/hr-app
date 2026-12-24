@@ -13,7 +13,7 @@ status: BUILT LOCALLY. Not pushed. Nothing run on dev or production. The DTC scr
 
 ## Bad news first
 
-1. **Slice 208 alone does not free a future-dated leaver's seat, and must not go to DTC production before the ALV-791 nightly job is on the same build.** Owner, 24 Dec 2026: "store nothing now, the nightly check empties the seat". A person marked Left with a last day that has not passed writes nothing; the leaver stays on the chart until the nightly job calls `free_seats` after that day. **Nothing in this slice calls it again.** A last day equal to today also waits: that is my reading of her ALV-791 cut-off "strictly before today" as relayed, not her own words.
+1. **Release order: not to DTC production before the ALV-791 nightly job is in the same build.** Slice 208 alone does not free a future-dated leaver's seat. Owner, 24 Dec 2026: "store nothing now, the nightly check empties the seat". A person marked Left with a last day that has not passed writes nothing; the leaver stays on the chart until the nightly job calls `free_seats` after that day. **Nothing in this slice calls it again.** A last day equal to today also waits: that is my reading of her ALV-791 cut-off "strictly before today" as relayed, not her own words.
 2. `test_register_fill_194.test_the_seat_reports_the_soonest_last_day` was red (hard-coded 1 Nov 2026). It passes now: ALV-791's commit `221e8057` made the test dates not expire (62 run, 2 skipped, OK, run on this head).
 3. **The script has run only against a made-up fixture** on a test site. Nobody has read its sheets with real data, and the 10 Inactive DTC rows have no last day, so those depend on the owner reading the sheet.
 4. **Joiner auto-seat is a new way for a seat link to be created without anyone holding a right on positions.** The saver of an Employee with a chosen designation and branch can end up in a seat. It writes nothing on the Employee (no approvals, no reports_to). Flagged for the reviewer.
@@ -70,27 +70,27 @@ Her words: "store nothing now, the nightly check empties the seat". Built as one
 
 ## Test runs
 
-Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `test_site` made fresh with erpnext, hrms and alvoraa_portal. **alvoraa_goals is not installed on it.** Run on the head after the review fixes, which is rebased on `origin/dev` at `e272696d`. The rebase brought in **four** commits (`3dee3e6e`, `e1848b43`, `b7d41e08`, `e272696d`), and a later one two more from ALV-791 (`221e8057`, `e6f77bf1`: portal.js, a portal test, `test_register_fill_194.py`, docs). None touches my files. The ALV-791 commit fixes the date test that was red, which now passes (62 run, 2 skipped, OK).
+Review fix round, 25 Dec 2026. Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `qa208.localhost` (erpnext, hrms, alvoraa_portal, alvoraa_goals, crm). One stream at a time. Run on the final head of this round (SHA in the report). Older rounds are in git history.
 
 | Module | Result |
 |---|---|
-| `alvoraa_portal.tests.test_leaver_seat_208` (new) | 30 run, OK |
-| `alvoraa_portal.tests.test_seat_script_alv793` (new) | 9 run, OK |
-| `hrms...tests.test_company_scope_194` | 8, OK |
+| `alvoraa_portal.tests.test_seat_script_alv793_qa` (tester) | 13 run, OK |
+| `alvoraa_portal.tests.test_leaver_seat_208_qa` (tester) | 36, OK |
+| `alvoraa_portal.tests.test_leaver_seat_208` | 35, OK |
+| `alvoraa_portal.tests.test_seat_script_alv793` | 18, OK |
+| `alvoraa_portal.tests.test_portal_security_010` | 45, OK (+ the 5-test class beside it, OK) |
 | `hrms...tests.test_cover_policy` | 25, OK |
-| `hrms...tests.test_metrics` | 24, OK |
+| `alvoraa_portal.tests.test_hiring_064` | 26, OK |
 | `hrms...tests.test_org_structure` | 33, OK |
-| `hrms...tests.test_reach` | 13, OK |
 | `hrms...tests.test_register_194` | 38, OK |
-| `hrms...tests.test_register_fill_194` | 62 run, 2 skipped, OK (after ALV-791's date fix came in) |
-| `test_unseated_071` | 12, OK |
-| `test_positions_064` | 17, OK |
-| `test_joiner_joined_189` (handover) | 70, OK |
-| `test_leaver_report_089` | 47, OK |
-| `test_absent_197_call` | 26, OK |
-| `test_org_figures_012` | 18, OK |
-| `test_alv627_also_on_positions` | 8, OK |
-| `test_portal_security_010` | 45 run, **13 errors** (goals app missing); the 5-test class beside it, OK after raising the `register.py` bypass ceiling 4 to 5 (see below) |
+| `hrms...tests.test_company_scope_194` | 8, OK |
+| `hrms...tests.test_register_fill_194` | 62 run, 2 skipped, OK |
+| `scripts/check_app_integrity.py` | 1380 checks, OK |
+| `check_api_paths --max 0`, `check_design_system`, `check_tracked_keys`, `check_nginx_conf` | OK |
+| `ruff 0.6.9` on `register.py` and `hiring.py` | 7 findings, as before (non-blocking in CI) |
+| DTC-size rehearsal (invented people shaped like the real file) | dry run changed nothing; apply 3.3 s: 23 freed, 3 deleted, 29 positions made, 108 seated, 43 to HR by hand; no seat over capacity; second dry run found nothing; undo exact (0 missing, 0 extra, 0 changed); every file 0600, folder 0700 |
+
+Not run: the JavaScript checks (no JavaScript changed), and CI itself.
 
 **The red result, and why I say it is not from this change:**
 - (Resolved: `test_register_fill_194` is green once ALV-791's `221e8057` is in.)
@@ -166,6 +166,32 @@ Her words: "yes, HR seats manager and dotted-line seats by hand". How a seat is 
 - **By-hand sheet** now says the seat's places, free places now, how many people wait for it, and by how many HR must raise it first.
 - Tests changed: the tester's `test_today_an_ordinary_twin_with_room_is_passed_over_for_hr` asserted the old wording; it now asserts "2 seats fit".
 
+## Review fix round (05-review.md and 06-security-review.md: ship with fixes, no blocker)
+
+Each item was checked against the code first, then its test was seen to fail with the fix undone (commit first, one exact line broken, file restored).
+
+| Item | What changed | Test (seen failing when the fix is undone) |
+|---|---|---|
+| N1 subtract | One run per folder. A second apply into a folder that holds `undo.json` is refused with "Use a new --out-dir". Removed: the `undo-<run>.json` files, `--run`, the `run_id` argument of `run()`/`main()`, the newest-file choice, the later-run refusal (about 25 lines) | `test_a_second_apply_into_a_folder_that_holds_an_undo_file_is_refused` (undone: "SystemExit not raised") |
+| R2-2 trail | Undo no longer deletes the run's notes. It rewrites each to start "Undone: ", and an "Undone:" note does not count as a mark of a standing run. A reopened link and a restored seat count each get a history row (`db_set` then `save_version`) | `test_undo_keeps_the_runs_notes_as_undone_and_none_still_counts_as_a_mark` (3 != 0); `test_undo_writes_a_history_row_for_a_reopened_link_and_a_restored_seat_count` (broken twice, once per row: 1 != 2 and 0 != 1) |
+| R3 | After undo, no note still counts as a mark | the first test of R2-2 above, which also checks a second undo is refused |
+| R4 | The script chmods only the files it writes (sheets, summary, plan, undo). A folder is 0700 only when the script made it. The umask is given back in `finally` | `test_only_the_scripts_own_files_are_made_private_and_the_umask_is_given_back` (undone: "63 != 18, left its own umask behind") |
+| R5 | Undo never lowers a seat below the people now in it. That row is skipped, a line names the seat, the rest is undone | `test_undo_does_not_lower_a_seat_below_the_people_now_in_it` (undone: 2.0 != 4.0) |
+| Wording | The note on an ended link now starts "ALV-793 seat clean-up run <id>: ended", not "Seated". The seat link's own reason keeps its old text, so the two have separate constants (`TAG`, `NOTE`). The stale comment in `register._end` is fixed; `_end` has no `leaving` argument (grep: none). The test name in 01c is fixed | `test_undo_keeps_the_runs_notes...` asserts no note starts "Seated" |
+
+**Tester tests I had to change (named):**
+- Removed, because they only tested per-run files, `--run` or the later-run refusal: `test_a_later_run_in_the_same_folder_keeps_the_first_runs_undo_file`, `test_newest_first_then_the_first_run_restores_everything`, `test_today_a_second_undo_with_no_run_named_is_refused`, `test_undoing_the_first_run_under_a_later_one_is_refused_or_leaves_no_seat_over_full`, and the helpers `two_runs` and `over_filled`.
+- Rewritten: `test_the_files_are_private_even_when_the_folder_already_had_them` is now `test_a_file_the_script_rewrites_is_made_private_and_a_folder_that_was_there_is_left_alone` (a folder that was already there stays 0755, as R4 says).
+- Unchanged and still green: `test_every_new_file_including_undo_is_private`, `test_a_second_apply_does_nothing_and_keeps_the_undo_file`.
+
+**Is one run per folder worse than what was there?** One honest cost: if an apply stops half-way, the operator must undo it and then use a new folder for the retry. That is what the runbook in 07 now says. Nothing else is lost; the old way kept several undo files in one folder and needed a rule about their order.
+
+**Side effect of keeping the notes:** the notes on a position the run made go away with that position when undo removes it (Frappe deletes a record's notes with the record). The position itself stays in Deleted Documents. Noted, not changed.
+
+**Release order:** not to DTC production before the ALV-791 nightly job is in the same build (also at the top of 07).
+
+**Left alone on purpose, still open for the owner:** security R2-1 (the script seats existing people, managers included, into seats that become manager seats in the same run: the script logic is unchanged), who sees "Vacant", the department rule, D8, the old over-fill hole in the opening route and the doctype check, ended reporting lines and Closed child positions keeping a seat by hand, and the retention period (30 days is only a proposal).
+
 ## Open decisions, waiting for the owner (nothing changed)
 
 1. (Decided, see below.) Manager seats and dotted-line seats.
@@ -189,7 +215,7 @@ Her words: "yes, HR seats manager and dotted-line seats by hand". How a seat is 
 - `undo.json` (before-state of every row touched) is written and flushed before the first change.
 - Apply order: end links, delete never-held links, raise seats, make positions parents-first, seat people. Chunks of 50.
 - After apply it compares every existing position's fields (title, company, status, parent, designation, department, branch, ...) with a snapshot taken before, and reports any difference. Only the seat count may change; Frappe's own tree columns (`is_group`, `lft`, `rgt`) move when a child is added and are not counted.
-- Undo: removes the links it made (found by a run id in the reason), removes the positions it made (children first), puts seat counts back, re-opens ended links, re-inserts deleted links with their original names.
+- Undo: removes the links it made (found by a run id in the reason), removes the positions it made (children first), puts seat counts back (never below the people now in the seat), re-opens ended links, re-inserts deleted links with their original names. Reopened links and restored seat counts get a history row. The run's notes stay, rewritten to start "Undone:". One folder takes one run.
 - Not run on any server. Cover links of a leaver are listed on the "needs a look" sheet and not touched.
 
 ## Known gaps and shortcuts

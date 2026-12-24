@@ -8,6 +8,8 @@ risk tier: 1
 
 # 208 - DevOps inputs
 
+**Release order: not to DTC production before the ALV-791 nightly job is in the same build.** Without it a person marked Left with a last day still to come keeps the seat until somebody frees it by hand.
+
 **§1 Brief, §2 Design, §3 Requirements and §4 Strategy were never written.** This file starts at §5.
 
 ## §5 Release readiness - 25 Dec 2026
@@ -136,6 +138,7 @@ ssh $SERVER 'docker exec compose-backend-1 bash -lc "cd /home/frappe/frappe-benc
 ssh $SERVER 'docker exec -i -w /home/frappe/frappe-bench/sites compose-backend-1 ../env/bin/python - --site <site> --company "<company>" --out-dir /tmp/alv793 --apply' < scripts/alv793_seat_the_unseated.py
 
 # 5. step 2 again, at once: this brings back undo.json
+#    One folder takes one run: a second apply into /tmp/alv793 is refused. For another run use a new folder (for example /tmp/alv793-b), dry run first.
 
 # UNDO (needs no new code)
 ssh $SERVER 'docker exec -i -w /home/frappe/frappe-bench/sites compose-backend-1 ../env/bin/python - --site <site> --company "<company>" --out-dir /tmp/alv793 --undo' < scripts/alv793_seat_the_unseated.py

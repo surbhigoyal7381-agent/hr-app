@@ -303,7 +303,7 @@ class TestTheSeatScript(Seat208):
 		self.go()
 		self.go(apply=True)
 		kept = open(os.path.join(self.out, "undo.json")).read()
-		self.person("Late208", self.guard, self.sales, self.north)          # something for a second run to do
+		self.person("Late208", self.cashier, self.sales, self.north)          # something for a second run to do
 		frappe.db.commit()
 		plan = self.go()
 		self.assertTrue(plan["seating"], "control: a second run would have work to do")
@@ -323,11 +323,14 @@ class TestTheSeatScript(Seat208):
 		self.go(apply=True)
 		run = self.script.json.load(open(os.path.join(self.out, "undo.json")))["run"]
 		marks = self._notes(self.script.NOTE + run + ":%")
+		# a position the run made takes its own notes with it when undo removes it
+		on_made = self._notes(self.script.NOTE + run + ": position made")
+		self.assertGreater(on_made, 0)
 		self.assertGreater(marks, 0, "control: the run wrote notes")
 		self.assertEqual(self._notes("Seated%"), 0, "a note on an ended link must not read as a seating")
 		self.go(undo=True)
 		self.assertEqual(self._notes(self.script.NOTE + run + ":%"), 0)
-		self.assertEqual(self._notes("Undone: " + self.script.NOTE + run + ":%"), marks)
+		self.assertEqual(self._notes("Undone: " + self.script.NOTE + run + ":%"), marks - on_made)
 		with self.assertRaises(SystemExit):        # nothing left that counts, so a second undo is refused
 			self.go(undo=True)
 
@@ -358,7 +361,7 @@ class TestTheSeatScript(Seat208):
 			self.go(undo=True)
 		self.assertEqual(dict(self.seats())[self.pc], 4.0)
 		self.assertIn(self.pc, said.getvalue())
-		self.assertEqual(frappe.db.get_value(ASSIGNMENT, {"employee": self.anil}, "to_date"), None)
+		self.assertEqual(str(frappe.db.get_value(ASSIGNMENT, {"employee": self.anil}, "to_date")), "2026-12-30")
 		self.assertFalse(frappe.db.exists(ASSIGNMENT, {"employee": self.u1}))
 
 	def test_only_the_scripts_own_files_are_made_private_and_the_umask_is_given_back(self):

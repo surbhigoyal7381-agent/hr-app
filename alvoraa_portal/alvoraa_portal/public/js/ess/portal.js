@@ -7219,13 +7219,13 @@ function acPfPaint() {
   el.innerHTML = html;
   /* ALV-770: on a no-scan Absent day the server refuses every reason but work away from the office, so the "Tell HR" list offers
      only those. Not when the sheet is locked (HR marked the day by hand): there the form is the only way to ask. */
-  acAtRender();   /* ALV-789: the day sheet is in, so the boxes can use the server's own no-scan answer and window */
   if (d.no_punch && !locked) {
     var rs = document.getElementById("ac-reason");
     if (rs) Array.prototype.slice.call(rs.options).forEach(function (o) {
-      if (o.value && ["Work From Home", "On Duty", "Field Work", "Training"].indexOf(o.value) < 0) rs.removeChild(o);
+      if (o.value && AC_AWAY4.indexOf(o.value) < 0) rs.removeChild(o);
     });
   }
+  acAtRender();   /* ALV-789: the day sheet is in, so the boxes can use the server's own no-scan answer and window */
   /* Slice 103: the proof block on the employee's own panel (never on a manager's, who is not asked for proof). */
   if (fixing && !acPf.who && document.getElementById("pfx-file")) {
     var ps = EV["pfx-file"], need = !!d.proof_required;
@@ -8207,7 +8207,7 @@ function acAtMode() {
   var scans = (x.punches || []).filter(function (p) { return !p.set_aside; });
   if (x.status !== "Absent" || !x.attendance || scans.length || !x.shift || !x.shift_starts || x.leave_type) return "none";
   /* The person's own day sheet is the better witness once it has loaded: it says "no scan" by the server's own rule. */
-  if (acAT.self && acPf && acPf.date === x.date && acPf.data && !acPf.data.no_punch) return "none";
+  if (acAT.self && acPf && acPf.date === x.date && acPf.data && (!acPf.data.no_punch || acPf.data.blocked)) return "none";   /* a day the server will not take times on (marked by hand, final slip): no boxes, the no-time request still goes */
   if (!acAT.self) { var last = (document.getElementById("ac-last") || {}).value || x.date; if (last > x.date) return "many"; }
   return "boxes";
 }
@@ -8251,9 +8251,22 @@ function acAtVerdict() {
   if (ts[1] >= 1440) t += " " + gpEsc(drT("{0} is on the next day.", [ptFmt(ts[1])]));
   return {text: t, bad: false, ok: true};
 }
+/* ALV-789 (reviewer R5): with the time boxes showing, the request is a typed-time fix and the company's route for
+   those is the one to name (Manager only still sends it to HR as well). The grey line and the button follow the mode. */
+function acRoute() {
+  var d = acState.data;
+  if (!d || d.is_self === false) return null;
+  return acAtMode() === "boxes" && d.route_punch ? d.route_punch : d.route;
+}
+function acRouteSync() {
+  var rt = acRoute(), say = document.getElementById("ac-route"), btn = document.getElementById("ac-send");
+  if (say && rt) say.textContent = rt.say;
+  if (btn && rt) btn.textContent = rt.button;
+}
 function acAtRender() {
   var box = document.getElementById("ac-times");
   if (!box) return;
+  acRouteSync();
   var mode = acAtMode(), name = acAtName(), mgr = !acAT.self;
   if (mode === "none") { box.innerHTML = ""; return; }
   if (mode === "many") {
@@ -8352,7 +8365,7 @@ window.acSubmit = async function (date) {
     /* The server wants words with a timed request, and the box looks optional: say so first, in the server's own sentence. */
     if (!say && !other && !(explain || "").trim()) say = drT("Say why, so HR can decide. A reason is needed on every request.");
     if (say) {
-      if (ab) { ab.textContent = say.replace(/<[^>]+>/g, ""); ab.style.display = ""; ab.focus(); }
+      if (ab) { ab.textContent = say; ab.style.display = ""; ab.focus(); }
       return;
     }
     times = {missing_time: pfHH(ptChosen("", acAT)), missing_time_2: pfHH(ptChosen("2", acAT))};
@@ -8373,7 +8386,7 @@ window.acSubmit = async function (date) {
       await acApi("raise_correction", ob);
     }
     hideLoad();
-    var sentRt = !other && acState.data ? acState.data.route : null;
+    var sentRt = !other ? acRoute() : null;
     toast(sentRt ? sentRt.sent : last !== date ? drT("Sent to HR. {0} days, one request. HR will decide once.", [bkSpan(date, last)]) : other && actCtx.ac ? actSent(actCtx.ac) : "Sent to HR.", "ok");
     acState.open = null; acState.again = null;
     await acLoad();
@@ -8387,7 +8400,8 @@ window.acSubmit = async function (date) {
       box.textContent = (/Nothing was sent\.\s*$/.test(e.message) ? "" : drT("Nothing was sent.") + " ") + e.message;
       box.style.display = "";
     }
-    if (!times) toast(e.message || "Could not send that.", "err");   /* ALV-789: with times, the sentence beside the button is the message */
+    /* ALV-789: with times, the sentence beside the button is the message, but only if it was written there. */
+    if (!(times && box && box.style.display !== "none" && box.textContent)) toast(e.message || "Could not send that.", "err");
   } finally {
     acSending = false;
   }

@@ -11,6 +11,7 @@ const check = (c, m) => { c ? pass++ : fail++; console.log((c ? "  PASS  " : "  
 
 const calls = [];
 let REFUSE = null;
+let NETFAIL = false;
 const REASONS = [
   { value: "Marked Absent by Mistake", help: "The day shows as absent but you worked it.", becomes: "Present" },
   { value: "Work From Home", help: "You worked, from somewhere that is not the office.", becomes: "Work From Home" },
@@ -29,7 +30,7 @@ function reply(url, body) {
 const dom = new JSDOM(html, {
   runScripts: "dangerously", pretendToBeVisual: true, url: "http://dtc.localhost/hrms-employee",
   beforeParse(w) {
-    w.fetch = (url, opts) => REFUSE
+    w.fetch = (url, opts) => NETFAIL && /raise_correction/.test(String(url)) ? Promise.reject(new TypeError("Failed to fetch")) : REFUSE
       ? Promise.resolve({ ok: false, status: 417, json: () => Promise.resolve({ exc_type: "ValidationError",
           _server_messages: JSON.stringify([JSON.stringify({ message: REFUSE })]) }), text: () => Promise.resolve("") })
       : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ message: reply(String(url), opts && opts.body) }), text: () => Promise.resolve("") });
@@ -47,12 +48,13 @@ const sentBody = fn => { const c = calls.filter(x => x.fn === fn).pop(); if (!c)
 const count = fn => calls.filter(x => x.fn === fn).length;
 const DAY = { date: "2026-12-11", status: "Absent", attendance: "ATT-1", shift: "G", shift_starts: "09:00", shift_ends: "18:00", punches: [], leave_type: null };
 
-function open(self, day) {
+function open(self, day, extra) {
   window.acState.reasons = REASONS;
   window.acState.employee = "E1";
   window.acState.data = self
     ? { employee: "E1", employee_name: "Meera Rao", is_self: true, can_request: true, days: [] }
     : { employee: "E1", employee_name: "Meera Rao", is_self: false, can_request: true, days: [], needs_tick: false, asker_name: "Arjun Nair" };
+  if (extra) Object.assign(window.acState.data, extra);
   window.acPf = window.acPfNew(day.date);
   const host = doc.createElement("div"); host.className = "ac-host";
   host.innerHTML = window.acForm(day);
@@ -126,6 +128,26 @@ const FIX = "Sent to HR.";
   check(txt(byId(host, "ac-refusal")) === "Say why, so HR can decide. A reason is needed on every request."
         && doc.activeElement === byId(host, "ac-refusal") && !byId(host, "ac-send").disabled, "D3: the server's sentence beside the button, focus there, Send not greyed");
 
+  // R3 (reviewer): a lost connection on a timed request must still say something (the product's usual words).
+  host = open(true, DAY); choose(host, "On Duty");
+  pick(9, 40, "AM", 6, 15, "PM");
+  byId(host, "ac-explain").value = "Client visit";
+  NETFAIL = true; const toastsBefore = toasts().length;
+  window.acSubmit("2026-12-11"); await settle(250);
+  NETFAIL = false;
+  check(toasts().length > toastsBefore && toasts().slice(toastsBefore).some(x => /reach|connection|Could not/i.test(x)),
+        "R3: a lost connection with times says so in a message (said: " + JSON.stringify(toasts().slice(toastsBefore)) + ")");
+
+  // R5 (reviewer): under the Manager only rule a timed request goes to the manager AND HR: say that, not "nothing changes until <manager> says yes".
+  const RT = { say: "Nothing changes until Asha Verma says yes.", button: "Send to Asha Verma", sent: "Sent. It is with Asha Verma." };
+  const RTP = { say: "Asha Verma clears it first, then HR decides. Nothing changes until HR says yes.", button: "Send to Asha Verma", sent: "Sent. It is with Asha Verma." };
+  host = open(true, DAY, { route: RT, route_punch: RTP });
+  check(txt(byId(host, "ac-route")) === RT.say, "R5: with no boxes the grey line is the no-time route");
+  choose(host, "On Duty");
+  check(txt(byId(host, "ac-route")) === RTP.say, "R5: with the boxes the grey line is the typed-time route (said: " + txt(byId(host, "ac-route")) + ")");
+  choose(host, "Other");
+  check(txt(byId(host, "ac-route")) === RT.say, "R5: and it goes back when the boxes go");
+
   // S7: left before came in, said live and on Send
   host = open(true, DAY); choose(host, "On Duty");
   pick(6, 15, "PM", 9, 40, "AM");
@@ -146,6 +168,19 @@ const FIX = "Sent to HR.";
   window.acPf = { date: "2026-12-11", data: { no_punch: false } };
   window.acReasonHelp();
   check(!byId(host, "ac-times").children.length, "the server's day sheet outranks the guess: no_punch false, no boxes");
+
+  // R2 (reviewer): a day HR marked by hand, or a final slip, is "blocked". The server still takes a no-time request
+  // there and refuses times, so no boxes: the person must still be able to ask, with no times.
+  host = open(true, DAY); choose(host, "On Duty");
+  window.acPf = { date: "2026-12-11", data: { no_punch: true, blocked: "hand", blocked_text: "HR marked this day by hand." } };
+  window.acReasonHelp();
+  check(!byId(host, "ac-times").children.length, "R2: a blocked day shows no time boxes");
+  byId(host, "ac-explain").value = "Client visit";
+  const beforeR2 = count("raise_correction");
+  window.acSubmit("2026-12-11"); await settle(200);
+  const r2 = sentBody("raise_correction");
+  check(count("raise_correction") === beforeR2 + 1 && r2.reason === "On Duty" && !("missing_time" in r2) && !("missing_time_2" in r2),
+        "R2: and the no-time request still goes, with no times (body: " + JSON.stringify(r2) + ")");
 
   // S9: night shift
   const NIGHT = Object.assign({}, DAY, { shift_starts: "22:00", shift_ends: "06:00" });

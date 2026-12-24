@@ -931,8 +931,20 @@ def end_assignment(name, on_date=None):
 	"""
 	a = frappe.get_doc(ASSIGNMENT, name)
 	_position_in_scope(a.position, "register.end_assignment")
+	return _end(a, getdate(on_date or nowdate()))
 
-	out_from = getdate(on_date or nowdate())
+
+def _end(a, out_from, leaving=False):
+	"""End one assignment from `out_from`, with no permission check.
+
+	The body of `end_assignment`, kept apart so a person marked Left can have
+	their seats ended by the Employee save (slice 208) without needing a right
+	on positions. The caller has already decided this is allowed.
+
+	`leaving` is for that caller: somebody who has gone does not carry on
+	approving, so their cover's approvals come back when their last day is
+	today as well as when it is past.
+	"""
 	last_day = add_days(out_from, -1)
 
 	# The doctype refuses an assignment that ends before it starts, but this
@@ -963,12 +975,64 @@ def end_assignment(name, on_date=None):
 	# Only once the cover is genuinely over: an end date still in the future
 	# means they are covering until then, and the approvals are still theirs.
 	restored = 0
-	if str(last_day) < str(nowdate()) and a.get("delegated_approvals"):
+	if a.get("delegated_approvals") and (
+			str(last_day) < str(nowdate()) or (leaving and str(last_day) == str(nowdate()))):
 		restored = len(a.delegated_approvals)
 		a.restore_delegation()
 
 	return {"name": a.name, "to_date": str(last_day), "out_from": str(out_from),
 	        "approvals_handed_back": restored}
+
+
+def free_seats_of_leaver(doc, method=None):
+	"""Employee `on_update`: a person marked Left leaves every seat they hold.
+
+	Slice 208. Nothing used to end a seat when its holder left, so the leaver
+	stayed on the chart, counted as filling the seat, and the seat could never
+	read empty or take a replacement. The first line returns unless the status
+	has just become Left, or is Left and the last day has just been entered or
+	changed, so an ordinary save costs nothing. It cannot fail the save.
+
+	Inactive does not free a seat: it can be temporary (owner, 24 Dec 2026).
+	Nobody is put back when a person is re-activated; they show in the "In no
+	seat" tray and HR places them again.
+	"""
+	if doc.status != "Left":
+		return
+	if not (doc.has_value_changed("status") or doc.has_value_changed("relieving_date")):
+		return
+	try:
+		free_seats(doc.name, doc.relieving_date)
+	except Exception as e:
+		# The id only. The error text can carry a name.
+		frappe.log_error(
+			title="Leaver's seats not ended",
+			message=f"Employee {doc.name}: {type(e).__name__}")
+
+
+def free_seats(employee, last_day=None):
+	"""End every seat `employee` holds on `last_day` (the last day they held it).
+
+	With no last day, they are out from today. Every kind of link goes: part
+	weight, acting, additional charge, a second seat. A link that never began
+	before they left is deleted, as `_let_go_of` does. A link already ending on
+	or before that day is left alone, so running it twice changes nothing.
+	Returns how many links were ended and how many deleted.
+	"""
+	last = getdate(last_day) if last_day else add_days(getdate(nowdate()), -1)
+	ended = deleted = 0
+	for r in frappe.get_all(ASSIGNMENT, filters={"employee": employee},
+	                        fields=["name", "from_date", "to_date"], limit_page_length=0):
+		if r.to_date and str(r.to_date) <= str(last):
+			continue
+		if r.from_date and str(r.from_date) > str(last):
+			frappe.delete_doc(ASSIGNMENT, r.name, force=True, ignore_permissions=True,
+			                  delete_permanently=True)
+			deleted += 1
+			continue
+		_end(frappe.get_doc(ASSIGNMENT, r.name), add_days(last, 1), leaving=True)
+		ended += 1
+	return {"ended": ended, "deleted": deleted}
 
 
 # ── advertising a seat ───────────────────────────────────────────────────────

@@ -260,6 +260,8 @@ doc_events = {
 			"hrms.overrides.employee_master.update_approver_role",
 			"hrms.overrides.employee_master.publish_update",
 			"hrms.alvoraa_employee_documents.employee_documents.sync_onboarding_summary",
+			# Slice 208 (ALV-793): a person marked Left leaves every seat they hold.
+			"hrms.alvoraa_org_structure.register.free_seats_of_leaver",
 		],
 		"after_insert": [
 			"hrms.overrides.employee_master.update_job_applicant_and_offer",

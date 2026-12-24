@@ -343,3 +343,11 @@ She said "Yes, yes" to: "Do you approve items 1 and 2 as recommended, and do you
 F5 closed: a corrections table now sits at the top of `02-functional-spec-v2.md`, and a correction note at the top of `01b-ux-design.md`.
 
 After the change: full screen-test run, 81 files run, 0 failed (run by me, 24 Dec). Branch rebased onto origin/dev `d283f62a`; what came in was documents only (slices 194 and 197). ALV-786 logged for the error-records point. Not pushed.
+
+## Pushed to dev, and the dev key pair (24 Dec 2026)
+
+- Her words: "push to dev"; then "yes, push the fixes when CI finishes"; "yes" to "Shall I create the dev key pair now?"; contact address given by her: allabouthr.support@gmail.com.
+- Dev is at `e1848b43`. First CI run was red on two checks (Key guard: a made-up public key in the screen test; Python part 6: a test that counted its own log line twice). Both fixed. Second run: every check green. Deploy to dev: success.
+- Dev key pair created inside `devstack-backend-1`, in `sites/common_site_config.json` (shared by every dev tenant). The private half was never printed. Backup of the file from before: `sites/common_site_config.json.before-push`. Hosts list: `["fcm.googleapis.com"]`.
+- Read back on site `dev.alvoraa.co`: sending ready = true, key id `1b9be86c`, stop-all off, 0 companies switched on, 0 sign-up rows.
+- Not done: no company switched on, no egress check from the dev worker, no real phone.

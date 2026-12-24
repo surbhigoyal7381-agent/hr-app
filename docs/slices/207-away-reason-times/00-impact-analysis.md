@@ -110,6 +110,11 @@ The wider Held fault for an approved no-time On Duty day (stays); the slice-096 
 13. **Existing approved On Duty days that are Held now.** Recommend **a separate step**: one read-only count first. HR can file two times on the Desk for one of them (inferred); the person cannot, because the day sheet hides Add missing time once a request is linked (`punch_fix.py:938`).
 14. **Where the boxes live (screen).** Recommend **inside the Tell HR form**, as in 3.1. Needs a drawn screen and her yes before build.
 
+### 4.1 Approved by the owner, 24 Dec 2026
+"approve this approach with the recommended answers" - **all 14 decisions approved as recommended** (1 yes, must, employee and HR; 2 no; 3 no; 4 no times on a range; 5 bulk unchanged; 6 night shift reused; 7 half day with times refused; 8 no shift unchanged; 9 accept; 10 keep Work From Home; 11 same as missed punch; 12 old waiting requests approvable; 13 separate step; 14 boxes in the Tell HR form, designer draws first). This approves building only. No push, no deploy. The phone form (decision 14) waits for the designer's screen; this build is the server and the manager door.
+
+Three details I settled while building, inside the approved decisions (see 03-implementation-notes.md): the "must" applies only when the day can really take times (`day_state` is None), so a hand-marked, final-slip, leave or no-shift day keeps today's behaviour; an away **half-day** request with no time on such a day is also left as today (it cannot carry times, decision 7); and "refused at filing only" for the four reasons, so nothing waiting gets stuck (decision 12).
+
 ## 5. Non-functional dimensions
 
 | Dimension | Verdict | Why |

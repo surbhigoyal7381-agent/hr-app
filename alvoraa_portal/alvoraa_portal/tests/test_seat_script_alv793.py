@@ -1,0 +1,185 @@
+"""ALV-793: the one-time seat script - dry run, apply, undo.
+
+The people here are made up. The fixture has the SHAPE of a real company's register (a leaver
+who is Left, one who left before the link began, one marked Inactive, a seat that is full, two
+seats that match the same person, a group with no position, a person with no designation) and
+nothing from any real file.
+"""
+
+import importlib.util
+import os
+import tempfile
+
+import frappe
+
+import hrms.alvoraa_org_structure.register as register
+from alvoraa_portal.tests.test_leaver_seat_208 import Seat208
+from hrms.alvoraa_org_structure.tests.test_org_structure import _gender, ensure_company
+
+ASSIGNMENT = register.ASSIGNMENT
+AS_AT = "2026-12-24"
+COMPANY = "S208 Script Co"
+
+
+def script():
+	"""The script. CI copies only the apps into the bench, so scripts/ sits in GITHUB_WORKSPACE
+	there and four folders above this file locally. A missing file fails the test."""
+	repo = os.environ.get("GITHUB_WORKSPACE") or os.path.abspath(
+		os.path.join(os.path.dirname(__file__), *[".."] * 4))
+	path = os.path.join(repo, "scripts", "alv793_seat_the_unseated.py")
+	assert os.path.exists(path), "the script is not at " + path
+	spec = importlib.util.spec_from_file_location("alv793_script", path)
+	mod = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(mod)
+	return mod
+
+
+class TestTheSeatScript(Seat208):
+	def setUp(self):
+		super().setUp()
+		ensure_company(COMPANY, "S208S")
+		self.script = script()
+		self.out = tempfile.mkdtemp(prefix="alv793-test-")
+		self.north, self.south = self.branch("S208 North"), self.branch("S208 South")
+		self.manager = self._make("Designation", "designation_name", "S208 Manager")
+		self.cashier = self._make("Designation", "designation_name", "S208 Cashier Role")
+		self.guard = self._make("Designation", "designation_name", "S208 Guard")
+		self.clerk = self._make("Designation", "designation_name", "S208 Clerk")
+		self.sales = self._dept("S208 Sales")
+		self.accounts = self._dept("S208 Accounts")
+		self._shape()
+
+	def tearDown(self):
+		import shutil
+
+		shutil.rmtree(self.out, ignore_errors=True)
+		super().tearDown()
+
+	def _dept(self, name):
+		return self.dept(name, COMPANY)
+
+	def person(self, name, designation=None, department=None, branch=None, boss=None):
+		doc = frappe.get_doc({
+			"doctype": "Employee", "first_name": name, "company": COMPANY, "date_of_birth": "1990-01-01",
+			"date_of_joining": "2020-01-01", "gender": _gender(), "status": "Active",
+			"designation": designation, "department": department, "branch": branch, "reports_to": boss,
+		}).insert(ignore_permissions=True)
+		self._people.append(doc.name)
+		return doc.name
+
+	def seat(self, title, designation, department, branch, seats):
+		return self.pos(title, seats=seats, company=COMPANY, designation=designation,
+		                department=department, branch=branch).name
+
+	def _shape(self):
+		"""People first, seats after, so the joiner rule seats nobody by itself."""
+		p, n, s = self.person, self.north, self.south
+		self.boss = p("Boss208", self.manager, self.sales, n)
+		self.anil = p("Anil208", self.manager, self.sales, n)
+		self.early = p("Early208", self.clerk, self.sales, s)
+		self.idle = p("Idle208", self.clerk, self.sales, s)
+		self.c1, self.c2 = (p("CashA208", self.cashier, self.sales, n), p("CashB208", self.cashier, self.sales, n))
+		self.twin_a = p("TwinA208", self.cashier, self.accounts, s)
+		self.u1 = p("U1Cash208", self.cashier, self.sales, n, self.boss)
+		self.u2 = p("U2Cash208", self.cashier, self.accounts, s, self.boss)
+		self.u3 = p("U3Guard208", self.guard, self.sales, n, self.boss)
+		self.u4 = p("U4Guard208", self.guard, self.sales, n, self.boss)
+		self.u5 = p("U5NoRole208", None, self.sales, n)
+		self.u6 = p("U6Cash208", self.cashier, self.accounts, n, self.u3)
+
+		self.pm = self.seat("Manager Sales North 208", self.manager, self.sales, n, 2)
+		self.pc = self.seat("Cashier Sales North 208", self.cashier, self.sales, n, 2)
+		self.pt1 = self.seat("Cashier Accounts South A 208", self.cashier, self.accounts, s, 1)
+		self.pt2 = self.seat("Cashier Accounts South B 208", self.cashier, self.accounts, s, 1)
+		self.pl = self.seat("Clerk Sales South 208", self.clerk, self.sales, s, 2)
+		for who, where in ((self.boss, self.pm), (self.anil, self.pm), (self.c1, self.pc),
+		                   (self.c2, self.pc), (self.twin_a, self.pt1), (self.idle, self.pl)):
+			self.assign(who, where)
+		self.assign(self.early, self.pl, from_date="2026-10-14")
+		frappe.db.set_value("Employee", self.anil, {"status": "Left", "relieving_date": "2026-12-20"})
+		frappe.db.set_value("Employee", self.early, {"status": "Left", "relieving_date": "2026-10-05"})
+		frappe.db.set_value("Employee", self.idle, {"status": "Inactive"})
+		frappe.db.commit()
+
+	def rows(self):
+		return sorted((r.name, str(r.to_date)) for r in frappe.get_all(ASSIGNMENT, fields=["name", "to_date"]))
+
+	def seats(self):
+		return sorted((r.name, r.seats) for r in frappe.get_all("Alvoraa Position", fields=["name", "seats"]))
+
+	def go(self, **kw):
+		return self.script.run("test_site", COMPANY, self.out, as_at=AS_AT, _in_test_site=True, **kw)
+
+	def test_a_dry_run_writes_the_sheets_and_changes_nothing(self):
+		before = (self.rows(), self.seats())
+		plan = self.go()
+		self.assertEqual((self.rows(), self.seats()), before)
+		for name in ("1-leavers-to-free.csv", "2-links-to-delete.csv", "3-positions-to-add.csv",
+		             "4-people-to-seat.csv", "5-seat-counts-to-raise.csv", "6-needs-a-look.csv", "summary.txt"):
+			self.assertTrue(os.path.exists(os.path.join(self.out, name)), name)
+		text = open(os.path.join(self.out, "1-leavers-to-free.csv"), encoding="utf-8-sig").read()
+		self.assertIn("Marked Inactive - please confirm", text)
+		self.assertEqual(sorted(r["employee"] for r in plan["leavers"]), sorted([self.anil, self.idle]))
+		self.assertEqual([r["employee"] for r in plan["deletes"]], [self.early])
+		self.assertEqual([r["employee"] for r in plan["look"]], [self.u5])
+
+	def test_apply_is_refused_without_a_dry_run_and_when_the_plan_has_moved(self):
+		with self.assertRaises(SystemExit):
+			self.go(apply=True)
+		self.go()
+		frappe.db.set_value("Employee", self.u4, "status", "Inactive")     # the data moved after the sheets
+		with self.assertRaises(SystemExit):
+			self.go(apply=True)
+
+	def test_apply_does_all_three_things_and_touches_no_existing_position_but_its_seat_count(self):
+		self.go()
+		out = self.go(apply=True)
+		self.assertEqual(out["existing_positions_changed_beyond_seats"], [])
+		link = lambda e: frappe.get_all(ASSIGNMENT, filters={"employee": e}, fields=["position", "to_date"])
+		# 1. leavers
+		self.assertEqual(str(link(self.anil)[0].to_date), "2026-12-20")
+		self.assertEqual(str(link(self.idle)[0].to_date), "2026-12-23")
+		self.assertEqual(link(self.early), [])
+		# 3. the unseated
+		self.assertEqual([r.position for r in link(self.u1)], [self.pc])
+		self.assertEqual([r.position for r in link(self.u2)], [self.pt2])
+		self.assertEqual(link(self.u5), [])
+		new = [p for p in frappe.get_all("Alvoraa Position", filters={"company": COMPANY},
+		                                 fields=["name", "seats", "reports_to_position", "designation"])
+		       if p.name not in (self.pm, self.pc, self.pt1, self.pt2, self.pl)]
+		guards = [p for p in new if p.designation == self.guard]
+		self.assertEqual((len(guards), guards[0].seats, guards[0].reports_to_position), (1, 2.0, self.pm))
+		self.assertEqual({r.position for r in link(self.u3)} | {r.position for r in link(self.u4)}, {guards[0].name})
+		# 2. a new position whose manager is only seated by this run points at the new seat
+		six = [p for p in new if p.designation == self.cashier]
+		self.assertEqual(six[0].reports_to_position, guards[0].name)
+		# the full seat grew by one, and only that one
+		self.assertEqual(dict(self.seats())[self.pc], 3.0)
+		self.assertEqual(dict(self.seats())[self.pm], 2.0)
+
+	def test_a_second_dry_run_finds_nothing_to_do(self):
+		self.go()
+		self.go(apply=True)
+		plan = self.go()
+		self.assertEqual((plan["leavers"], plan["deletes"], plan["new_positions"], plan["seating"]), ([], [], [], []))
+
+	def test_undo_puts_every_row_back(self):
+		before = (self.rows(), self.seats(), sorted(frappe.get_all("Alvoraa Position", pluck="name")))
+		self.go()
+		self.go(apply=True)
+		self.assertNotEqual(self.rows(), before[0])
+		self.go(undo=True)
+		self.assertEqual((self.rows(), self.seats(), sorted(frappe.get_all("Alvoraa Position", pluck="name"))), before)
+
+	def test_somebody_on_the_skip_list_is_neither_freed_nor_seated(self):
+		skip = os.path.join(self.out, "skip.txt")
+		with open(skip, "w") as f:
+			f.write(self.idle + "\n" + self.u1 + "\n")
+		plan = self.go(skip_file=skip)
+		self.assertNotIn(self.idle, [r["employee"] for r in plan["leavers"]])
+		self.assertNotIn(self.u1, [r["employee"] for r in plan["seating"]])
+
+	def test_the_sheets_must_stay_outside_the_repository(self):
+		inside = os.path.join(os.path.dirname(self.script.__file__), "..", "alv793-sheets")
+		with self.assertRaises(SystemExit):
+			self.script.run("test_site", COMPANY, inside, as_at=AS_AT, _in_test_site=True)

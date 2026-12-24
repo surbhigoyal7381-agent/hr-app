@@ -1,0 +1,490 @@
+"""ALV-793 (slice 208): free the leavers' seats, add the seats that are missing, seat the unseated.
+
+One company at a time. Three things, in this order:
+
+  1. END the seat links held by people who are no longer Active (Left, and the ones marked
+     Inactive, which are kept on their own sheet for the owner to confirm). A link that would
+     end before it began is DELETED instead.
+  2. ADD the positions that are missing. One per designation + department + branch that the
+     unseated people have and no existing position carries. Existing positions are never
+     changed, except that their SEAT COUNT is raised where more people are put in than it holds.
+     (Pointing a new position at an existing parent makes Frappe mark that parent as a group and
+     move its tree numbers. That is the tree's own bookkeeping, and it is not counted as a change.)
+  3. SEAT every Active person who holds no seat, in the one position that matches their
+     designation + department + branch. Two matching positions: the one with room, else the
+     person goes on the "needs a look" sheet and is left alone.
+
+    DRY RUN (the default): writes the review sheets (CSV) into --out-dir and changes nothing.
+        env/bin/python apps/alvoraa_portal/../../scripts/alv793_seat_the_unseated.py \\
+            --site <site> --company "<company>" --out-dir /path/outside/the/repo/alv793
+    APPLY:  add --apply   (refused unless the dry run ran and the plan is the same now)
+    UNDO:   --undo --out-dir the same folder
+
+Leave out anybody by listing their Employee IDs, one per line, in --skip-file. They are then
+not freed and not seated. The dry run and the apply must be given the same file.
+
+Never run it against production without the owner's yes on the sheets. Run it with the bench's
+own python from the bench folder; never pipe it into `bench console`.
+
+The sheets hold real names. --out-dir must be outside the repository (the script refuses
+otherwise), and nothing it writes goes to a log. The undo file is written and flushed BEFORE any
+change. Changes go in chunks of 50, committed per chunk. Safe to run twice: a second dry run
+finds nothing to do.
+"""
+
+import argparse
+import csv
+import getpass
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+
+CHUNK = 50
+PLAN_FILE = "plan.json"
+UNDO_FILE = "undo.json"
+TAG = "Seated from the reporting structure (ALV-793 run "
+
+
+# ── the plan ─────────────────────────────────────────────────────────────────
+
+def build_plan(frappe, company, as_at, skip=()):
+	from frappe.utils import add_days
+
+	skip = set(skip)
+	day_before = str(add_days(as_at, -1))
+	staff = {e.name: e for e in frappe.get_all(
+		"Employee", filters={"company": company},
+		fields=["name", "employee_name", "status", "designation", "department", "branch",
+		        "reports_to", "date_of_joining", "relieving_date"],
+		limit_page_length=0)}
+	positions = {p.name: p for p in frappe.get_all(
+		"Alvoraa Position", filters={"company": company},
+		fields=["name", "position_title", "status", "seats", "designation", "department",
+		        "branch", "reports_to_position", "effective_from", "effective_to"],
+		limit_page_length=0)}
+	links = [a for a in frappe.get_all(
+		"Alvoraa Position Assignment", filters={"position": ("in", list(positions) or [""])},
+		fields=["name", "employee", "position", "weight", "assignment_type", "from_date",
+		        "to_date", "is_primary"],
+		limit_page_length=0)
+		if str(a.from_date) <= as_at and (not a.to_date or str(a.to_date) >= as_at)]
+
+	plan = {"company": company, "as_at": as_at, "leavers": [], "deletes": [], "new_positions": [],
+	        "seating": [], "raises": [], "look": []}
+
+	# 1. Leavers' links.
+	ending = set()
+	for a in links:
+		e = staff.get(a.employee)
+		if not e or e.status == "Active" or a.employee in skip:
+			continue
+		if (a.assignment_type or "Permanent") != "Permanent":
+			plan["look"].append({"employee": a.employee, "why": "Their link is cover, not a permanent seat. "
+			                     "Not touched by this run."})
+			continue
+		end = str(e.relieving_date) if (e.status == "Left" and e.relieving_date) else day_before
+		row = {"link": a.name, "employee": a.employee, "position": a.position,
+		       "status": e.status, "end_date": end, "from_date": str(a.from_date),
+		       "weight": float(a.weight)}
+		(plan["deletes"] if str(a.from_date) > end else plan["leavers"]).append(row)
+		ending.add(a.name)
+
+	# Who is seated after step 1, and how full each position is.
+	live = [a for a in links if a.name not in ending]
+	seated = {a.employee for a in live}
+	filled = {}
+	for a in live:
+		filled[a.position] = filled.get(a.position, 0.0) + float(a.weight) / 100.0
+	primary_seat = {}
+	for a in sorted(live, key=lambda r: (not r.is_primary, r.name)):
+		primary_seat.setdefault(a.employee, a.position)
+
+	# 2 and 3. The unseated.
+	abbr = frappe.db.get_value("Company", company, "abbr")
+
+	def trim(part):
+		if not part or not abbr:
+			return part
+		part = re.sub(r"\s*-\s*%s$" % re.escape(abbr), "", part)
+		return re.sub(r"^%s\s+" % re.escape(abbr), "", part).strip()
+
+	def title(k):
+		return " - ".join(p for p in [k[0], trim(k[1]), trim(k[2])] if p)
+
+	def in_effect(p):
+		return not ((p.effective_from and str(p.effective_from) > as_at)
+		            or (p.effective_to and str(p.effective_to) < as_at))
+
+	by_key = {}
+	for p in positions.values():
+		if p.status == "Active" and in_effect(p):
+			by_key.setdefault((p.designation or None, p.department or None, p.branch or None), []).append(p)
+
+	planned = {}            # existing position -> people added
+	groups = {}             # key -> members
+	where = {}              # employee -> ("existing", name) or ("new", key)
+	for name in sorted(staff):
+		e = staff[name]
+		if e.status != "Active" or name in seated or name in skip:
+			continue
+		if not e.designation or not e.branch:
+			plan["look"].append({"employee": name, "why": "No designation or no branch on the "
+			                     "employee record, so no seat can be chosen."})
+			continue
+		key = (e.designation, e.department or None, e.branch)
+		have = by_key.get(key, [])
+		if not have:
+			groups.setdefault(key, []).append(name)
+			where[name] = ("new", key)
+			continue
+
+		def room(p):
+			return float(p.seats or 0) - filled.get(p.name, 0.0) - planned.get(p.name, 0)
+
+		if len(have) == 1:
+			target = have[0]
+		else:
+			target = max(sorted(have, key=lambda p: p.name), key=room)
+			if room(target) < 1 - 0.01:
+				plan["look"].append({"employee": name, "why": "{0} positions match and none has room. "
+				                     "Choose one by hand.".format(len(have))})
+				continue
+		planned[target.name] = planned.get(target.name, 0) + 1
+		where[name] = ("existing", target.name)
+
+	for pos, n in sorted(planned.items()):
+		need = filled.get(pos, 0.0) + n
+		have_seats = float(positions[pos].seats or 0)
+		if need > have_seats + 0.01:
+			plan["raises"].append({"position": pos, "from": have_seats, "to": float(math.ceil(need - 0.01)),
+			                       "people": n})
+
+	# New positions, one per group; title must be free.
+	taken = set(positions)
+	titles = {}
+	for key, members in sorted(groups.items(), key=lambda kv: title(kv[0])):
+		t = title(key)
+		if t in taken:
+			for m in members:
+				plan["look"].append({"employee": m, "why": "A position called '{0}' exists but does not "
+				                     "match (closed, frozen or another department). Not seated.".format(t)})
+				where.pop(m, None)
+			continue
+		taken.add(t)
+		titles[key] = t
+
+	def seat_of(employee):
+		w = where.get(employee)
+		if w:
+			return titles.get(w[1]) if w[0] == "new" else w[1]
+		return primary_seat.get(employee)
+
+	parents = {}
+	for key, t in titles.items():
+		votes = []
+		for m in groups[key]:
+			boss = staff[m].reports_to
+			seat = seat_of(boss) if boss else None
+			if seat and seat != t:
+				votes.append(seat)
+		parents[t] = max(sorted(set(votes)), key=votes.count) if votes else None
+	for t in list(parents):          # a loop of new positions pointing at each other: cut it
+		seen, at = {t}, parents[t]
+		while at in parents and at:
+			if at in seen:
+				parents[t] = None
+				break
+			seen.add(at)
+			at = parents[at]
+	for key, t in sorted(titles.items(), key=lambda kv: kv[1]):
+		plan["new_positions"].append({
+			"title": t, "designation": key[0], "department": key[1], "branch": key[2],
+			"seats": float(len(groups[key])), "parent": parents[t], "people": len(groups[key]),
+			"no_parent_because": None if parents[t] else sorted(
+				{staff[staff[m].reports_to].employee_name if staff.get(staff[m].reports_to)
+				 else "(no manager set)" for m in groups[key]})})
+
+	for name, w in sorted(where.items()):
+		seat = titles.get(w[1]) if w[0] == "new" else w[1]
+		if not seat:
+			continue
+		e = staff[name]
+		plan["seating"].append({"employee": name, "position": seat, "new": w[0] == "new",
+		                        "from_date": str(e.date_of_joining or as_at)})
+	plan["hash"] = hashlib.sha256(json.dumps(
+		{k: v for k, v in plan.items() if k != "hash"}, sort_keys=True, default=str).encode()).hexdigest()
+	plan["names"] = {n: staff[n].employee_name for n in staff}
+	return plan
+
+
+# ── the sheets ───────────────────────────────────────────────────────────────
+
+def _csv(path, header, rows):
+	with open(path, "w", newline="", encoding="utf-8-sig") as f:
+		w = csv.writer(f)
+		w.writerow(header)
+		w.writerows(rows)
+
+
+def write_sheets(frappe, plan, out_dir):
+	n = plan["names"]
+	seats = {p.name: p for p in frappe.get_all(
+		"Alvoraa Position", filters={"company": plan["company"]}, fields=["name", "branch", "seats"],
+		limit_page_length=0)}
+	new = {p["title"]: p for p in plan["new_positions"]}
+	raises = {r["position"]: r for r in plan["raises"]}
+
+	rows = []
+	for r in sorted(plan["leavers"], key=lambda r: (r["status"] != "Left", n.get(r["employee"], ""))):
+		inactive = r["status"] != "Left"
+		last = ""
+		if inactive:
+			seen = frappe.get_all("Employee Checkin", filters={"employee": r["employee"]},
+			                      order_by="time desc", limit_page_length=1, pluck="time")
+			last = str(seen[0])[:10] if seen else "none on record"
+		rows.append([("Marked " + r["status"] + " - please confirm") if inactive else "Left",
+		             n.get(r["employee"], ""), r["employee"], "" if inactive else r["end_date"], last,
+		             r["position"], seats.get(r["position"], {}).get("branch", "") if r["position"] in seats else "",
+		             "{0}'s seat in {1} will show empty from {2}.".format(
+			             n.get(r["employee"], ""), r["position"], str(frappe.utils.add_days(r["end_date"], 1)))
+		             + (" No last day is recorded, so today is used." if inactive else ""),
+		             ""])
+	_csv(os.path.join(out_dir, "1-leavers-to-free.csv"),
+	     ["Group", "Name", "Employee ID", "Last day", "Last check-in (Inactive rows only)", "Seat", "Branch",
+	      "What will happen", "To keep them in the seat, put their Employee ID in the skip file"], rows)
+
+	_csv(os.path.join(out_dir, "2-links-to-delete.csv"),
+	     ["Name", "Employee ID", "Seat", "Linked from", "Last day", "What will happen"],
+	     [[n.get(r["employee"], ""), r["employee"], r["position"], r["from_date"], r["end_date"],
+	       "{0} left on {1}, before this link began on {2}, so the link is deleted. They never held the "
+	       "seat on the register.".format(n.get(r["employee"], ""), r["end_date"], r["from_date"])]
+	      for r in plan["deletes"]])
+
+	_csv(os.path.join(out_dir, "3-positions-to-add.csv"),
+	     ["Position", "Designation", "Department", "Branch", "Seats", "People", "Reports to", "What will happen"],
+	     [[p["title"], p["designation"], p["department"] or "", p["branch"], p["seats"], p["people"],
+	       p["parent"] or "none yet", "A new position is made with {0} seat(s). {1}".format(
+		       p["seats"], ("It reports to " + p["parent"] + ".") if p["parent"] else
+		       "It has no parent. Manager(s) with no seat: " + ", ".join(p["no_parent_because"]) + ".")]
+	      for p in plan["new_positions"]])
+
+	_csv(os.path.join(out_dir, "4-people-to-seat.csv"),
+	     ["Name", "Employee ID", "Seat", "New position?", "Seat count", "Starts", "What will happen"],
+	     [[n.get(r["employee"], ""), r["employee"], r["position"], "yes" if r["new"] else "no",
+	       ("{0} -> {1}".format(int(raises[r["position"]]["from"]), int(raises[r["position"]]["to"]))
+	        if r["position"] in raises else ""), r["from_date"],
+	       "{0} is put in {1} at full weight from {2}.".format(n.get(r["employee"], ""), r["position"], r["from_date"])]
+	      for r in plan["seating"]])
+
+	_csv(os.path.join(out_dir, "5-seat-counts-to-raise.csv"),
+	     ["Position", "Seats now", "Seats after", "People added", "What will happen"],
+	     [[r["position"], int(r["from"]), int(r["to"]), r["people"],
+	       "The seat count goes from {0} to {1} so the {2} new person(s) fit.".format(
+		       int(r["from"]), int(r["to"]), r["people"])] for r in plan["raises"]])
+
+	_csv(os.path.join(out_dir, "6-needs-a-look.csv"),
+	     ["Name", "Employee ID", "Why they are left alone"],
+	     [[n.get(r["employee"], ""), r["employee"], r["why"]] for r in plan["look"]])
+
+	with open(os.path.join(out_dir, "summary.txt"), "w") as f:
+		f.write("Leavers freed: {0} ({1} left, {2} marked Inactive)\n".format(
+			len(plan["leavers"]), sum(1 for r in plan["leavers"] if r["status"] == "Left"),
+			sum(1 for r in plan["leavers"] if r["status"] != "Left")))
+		f.write("Links deleted (never held): {0}\n".format(len(plan["deletes"])))
+		f.write("New positions: {0}\n".format(len(plan["new_positions"])))
+		f.write("People seated: {0}\n".format(len(plan["seating"])))
+		f.write("Seat counts raised: {0} positions, {1} places\n".format(
+			len(plan["raises"]), int(sum(r["to"] - r["from"] for r in plan["raises"]))))
+		f.write("Left alone, needs a look: {0}\n".format(len(plan["look"])))
+		f.write("Plan fingerprint: {0}\n".format(plan["hash"]))
+
+
+# ── apply and undo ───────────────────────────────────────────────────────────
+
+POSITION_FIELDS = ("position_title", "company", "status", "is_key_position", "reports_to_position",
+                   "department", "designation", "grade", "branch", "cost_center", "effective_from",
+                   "effective_to", "notes")
+
+
+def snapshot(frappe, company):
+	return {p.name: {k: str(p.get(k)) if p.get(k) is not None else None for k in POSITION_FIELDS}
+	        for p in frappe.get_all("Alvoraa Position", filters={"company": company},
+	                                fields=["name"] + list(POSITION_FIELDS), limit_page_length=0)}
+
+
+def apply_plan(frappe, plan, out_dir, run_id):
+	from frappe.utils import add_days
+
+	from hrms.alvoraa_org_structure import register
+
+	before = snapshot(frappe, plan["company"])
+	seats_before = {r["position"]: r["from"] for r in plan["raises"]}
+	deleted_rows = [frappe.get_doc("Alvoraa Position Assignment", r["link"]).as_dict()
+	                for r in plan["deletes"]]
+	undo = {"run": run_id, "company": plan["company"],
+	        "ended": [{"link": r["link"], "to_date_before": None, "to_date": r["end_date"]}
+	                  for r in plan["leavers"]],
+	        "deleted": json.loads(json.dumps(deleted_rows, default=str)),
+	        "seats_before": seats_before,
+	        "new_positions": [p["title"] for p in plan["new_positions"]]}
+	path = os.path.join(out_dir, UNDO_FILE)
+	with open(path, "w") as f:
+		json.dump(undo, f)
+		f.flush()
+		os.fsync(f.fileno())
+
+	done = 0
+	for batch in [plan["leavers"][i:i + CHUNK] for i in range(0, len(plan["leavers"]), CHUNK)]:
+		for r in batch:
+			register._end(frappe.get_doc("Alvoraa Position Assignment", r["link"]),
+			              add_days(r["end_date"], 1), leaving=True)
+		frappe.db.commit()
+		done += len(batch)
+	for r in plan["deletes"]:
+		frappe.delete_doc("Alvoraa Position Assignment", r["link"], force=True, ignore_permissions=True,
+		                  delete_permanently=True)
+	frappe.db.commit()
+	for r in plan["raises"]:
+		frappe.db.set_value("Alvoraa Position", r["position"], "seats", r["to"])
+	frappe.db.commit()
+
+	made, pending = set(), list(plan["new_positions"])
+	existing = set(before)
+	while pending:
+		ready = [p for p in pending if not p["parent"] or p["parent"] in existing or p["parent"] in made]
+		if not ready:
+			ready = [dict(pending[0], parent=None)]       # cannot happen after the loop cut; never hang
+		for p in ready:
+			frappe.get_doc({
+				"doctype": "Alvoraa Position", "position_title": p["title"], "company": plan["company"],
+				"status": "Active", "seats": p["seats"], "designation": p["designation"],
+				"department": p["department"], "branch": p["branch"],
+				"reports_to_position": p["parent"]}).insert(ignore_permissions=True)
+			made.add(p["title"])
+		pending = [p for p in pending if p["title"] not in made]
+	frappe.db.commit()
+
+	seated = 0
+	for i in range(0, len(plan["seating"]), CHUNK):
+		for r in plan["seating"][i:i + CHUNK]:
+			frappe.get_doc({
+				"doctype": "Alvoraa Position Assignment", "employee": r["employee"],
+				"position": r["position"], "weight": 100, "assignment_type": "Permanent",
+				"is_primary": 1, "from_date": r["from_date"],
+				"reason": TAG + run_id + ")"}).insert(ignore_permissions=True)
+		frappe.db.commit()
+		seated += len(plan["seating"][i:i + CHUNK])
+		print("seated {0} of {1}".format(seated, len(plan["seating"])))
+
+	# An existing position may change only its seat count (and the tree's own numbers).
+	after = snapshot(frappe, plan["company"])
+	changed = [n for n, v in before.items() if after.get(n) != v]
+	return {"ended": done, "deleted": len(plan["deletes"]), "created": len(made), "seated": seated,
+	        "existing_positions_changed_beyond_seats": changed}
+
+
+def undo_run(frappe, out_dir):
+	with open(os.path.join(out_dir, UNDO_FILE)) as f:
+		undo = json.load(f)
+	run = undo["run"]
+	for name in frappe.get_all("Alvoraa Position Assignment",
+	                           filters={"reason": ("like", TAG + run + "%")}, pluck="name"):
+		frappe.delete_doc("Alvoraa Position Assignment", name, force=True, ignore_permissions=True,
+		                  delete_permanently=True)
+	frappe.db.commit()
+	# Children before parents: a position with something reporting to it is left for the next pass.
+	left = [t for t in undo["new_positions"] if frappe.db.exists("Alvoraa Position", t)]
+	while left:
+		gone = [t for t in left if not frappe.db.exists("Alvoraa Position Assignment", {"position": t})
+		        and not frappe.db.exists("Alvoraa Position", {"reports_to_position": t})]
+		if not gone:
+			break
+		for t in gone:
+			frappe.delete_doc("Alvoraa Position", t, force=True, ignore_permissions=True)
+		left = [t for t in left if t not in gone]
+	for pos, seats in undo["seats_before"].items():
+		frappe.db.set_value("Alvoraa Position", pos, "seats", seats)
+	for r in undo["ended"]:
+		if str(frappe.db.get_value("Alvoraa Position Assignment", r["link"], "to_date")) == r["to_date"]:
+			frappe.db.set_value("Alvoraa Position Assignment", r["link"], "to_date", None)
+	for row in undo["deleted"]:
+		if not frappe.db.exists("Alvoraa Position Assignment", row["name"]):
+			frappe.get_doc(dict(row, doctype="Alvoraa Position Assignment")).db_insert()
+	frappe.db.commit()
+	print("Undone: run {0}.".format(run))
+
+
+# ── the command ──────────────────────────────────────────────────────────────
+
+def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=None,
+        _in_test_site=None, operator=None):
+	"""`_in_test_site` is for tests only; the command line never sets it."""
+	out_dir = os.path.abspath(out_dir)
+	repo = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+	if out_dir.startswith(repo + os.sep) or out_dir == repo:
+		sys.exit("Refused: the sheets hold real names. Keep --out-dir outside the repository.")
+	os.makedirs(out_dir, exist_ok=True)
+
+	import frappe
+
+	if not _in_test_site:
+		frappe.init(site=site)
+		frappe.connect()
+	try:
+		frappe.set_user("Administrator")
+		if undo:
+			return undo_run(frappe, out_dir)
+		skip = []
+		if skip_file:
+			with open(skip_file) as f:
+				skip = [x.strip() for x in f if x.strip()]
+		as_at = as_at or frappe.utils.nowdate()
+		plan = build_plan(frappe, company, as_at, skip)
+		print("Company: {0}. Leavers {1}, deletes {2}, new positions {3}, to seat {4}, seat counts raised {5}, "
+		      "left alone {6}.".format(company, len(plan["leavers"]), len(plan["deletes"]),
+		                               len(plan["new_positions"]), len(plan["seating"]), len(plan["raises"]),
+		                               len(plan["look"])))
+		plan_path = os.path.join(out_dir, PLAN_FILE)
+		if not apply:
+			write_sheets(frappe, plan, out_dir)
+			with open(plan_path, "w") as f:
+				json.dump({"hash": plan["hash"]}, f)
+			print("Dry run: nothing was changed. Sheets are in " + out_dir + ". Add --apply to do it.")
+			return plan
+		if not os.path.exists(plan_path):
+			sys.exit("Refused: run the dry run first, with the same --out-dir.")
+		with open(plan_path) as f:
+			expected = json.load(f)["hash"]
+		if expected != plan["hash"]:
+			sys.exit("Refused: the plan is not the one the sheets showed (the data changed, or the skip "
+			         "file differs). Run the dry run again and read the sheets.")
+		run_id = frappe.generate_hash(length=8)
+		print("Run id {0}, operator {1}.".format(run_id, operator or getpass.getuser()))
+		out = apply_plan(frappe, plan, out_dir, run_id)
+		print("Done: {0}. Undo file: {1}".format(out, os.path.join(out_dir, UNDO_FILE)))
+		out["plan"] = plan
+		return out
+	finally:
+		if not _in_test_site:
+			frappe.destroy()
+
+
+def main():
+	ap = argparse.ArgumentParser()
+	ap.add_argument("--site", required=True)
+	ap.add_argument("--company", required=True)
+	ap.add_argument("--out-dir", required=True)
+	ap.add_argument("--skip-file")
+	ap.add_argument("--apply", action="store_true")
+	ap.add_argument("--undo", action="store_true")
+	ap.add_argument("--operator")
+	a = ap.parse_args()
+	run(a.site, a.company, a.out_dir, apply=a.apply, undo=a.undo, skip_file=a.skip_file,
+	    operator=a.operator)
+
+
+if __name__ == "__main__":
+	main()

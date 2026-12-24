@@ -255,6 +255,17 @@ class TestAJoinerTakesTheOneSeatThatFits(Seat208):
 		self.assign(self.emp("Sitting208"), seat.name)
 		self.assertEqual(self.links(self.joiner()), [])
 
+	def test_a_full_seat_beside_one_with_room_leaves_only_the_one_with_room(self):
+		"""The doctype would refuse a full seat on its own, so this is what proves the
+		room check chooses, instead of leaving the choice to a refusal."""
+		full = self.seat("Store Manager Ambala Full 208")
+		self.assign(self.emp("Sitting208"), full.name)
+		free = self.seat("Store Manager Ambala Free 208")
+		failed = frappe.db.count("Error Log", {"method": "Hire not placed in a seat"})
+		sunita = self.joiner()
+		self.assertEqual([r.position for r in self.links(sunita)], [free.name])
+		self.assertEqual(frappe.db.count("Error Log", {"method": "Hire not placed in a seat"}), failed)
+
 	def test_the_seat_a_leaver_empties_is_the_one_the_joiner_takes(self):
 		"""The owner's sentence, end to end."""
 		seat = self.seat("Store Manager Ambala 208")

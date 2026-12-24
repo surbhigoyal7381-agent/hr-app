@@ -73,7 +73,42 @@ Also for the owner: a last day equal to today is written now (it is not a future
 
 ## Test runs
 
-TESTRUNS
+Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `test_site` made fresh with erpnext, hrms and alvoraa_portal. **alvoraa_goals is not installed on it.** Run at the code of commits up to `f90ea130` before the final rebase onto `e272696d` (two ALV-790/201 commits that touch none of my files). **Not re-run after the rebase.**
+
+| Module | Result |
+|---|---|
+| `alvoraa_portal.tests.test_leaver_seat_208` (new) | 28 run, OK |
+| `alvoraa_portal.tests.test_seat_script_alv793` (new) | 7 run, OK |
+| `hrms...tests.test_company_scope_194` | 8, OK |
+| `hrms...tests.test_cover_policy` | 25, OK |
+| `hrms...tests.test_metrics` | 24, OK |
+| `hrms...tests.test_org_structure` | 33, OK |
+| `hrms...tests.test_reach` | 13, OK |
+| `hrms...tests.test_register_194` | 38, OK |
+| `hrms...tests.test_register_fill_194` | 62 run, 2 skipped, **1 failure** |
+| `test_unseated_071` | 12, OK |
+| `test_positions_064` | 17, OK |
+| `test_joiner_joined_189` (handover) | 70, OK |
+| `test_leaver_report_089` | 47, OK |
+| `test_absent_197_call` | 26, OK |
+| `test_org_figures_012` | 18, OK |
+| `test_alv627_also_on_positions` | 8, OK |
+| `test_portal_security_010` | 45 run, **13 errors** |
+
+**The two red results, and why I say they are not from this change:**
+- `test_register_fill_194.test_the_seat_reports_the_soonest_last_day`: `AssertionError: '2026-12-31' != '2026-11-01'`. The test stores 1 Nov 2026 as a future last day; the screen only counts last days from today (24 Dec) on. Date rot. Proven by running it alone and reading its code. **Not run on a clean `origin/dev`**, so "not mine" is read from the code, not from a control run.
+- `test_portal_security_010`: all 13 errors are `No module named 'frappe.core.doctype.individual_goal'`, the goals app that my site does not have. Environment gap, read from the 13 tracebacks (I opened the first two in full). Not re-run with alvoraa_goals installed.
+
+**Break tests (each new test seen failing for its own reason once; a break was made on the committed code and undone):**
+- Part 1 and 2, 11 breaks: pin test (hook does nothing), delegation restore today, never-held delete, extends-instead-of-shortens, Inactive frees, permission check on the hook path, first-pick-of-several, room check, fallback not called, branch ignored, hook error raises. All failed the expected test. One did **not** at first: removing the room check passed, because the doctype refuses a full seat anyway. Added `test_a_full_seat_beside_one_with_room_leaves_only_the_one_with_room`; the break then failed it.
+- Future-day and contract round, 4 breaks: future date written, delete for any employee, no Version row, switch default on. All failed.
+- Script, 6 breaks: touches another field, dry run applies, plan fingerprint ignored, skip list ignored, no seat raise, sheets allowed inside the repo. All failed. The last (and the seat raise) ended in an error, not an assertion failure, because the break made the run crash in another way; still red because of the break. The undo test failed on a real bug in its own first run (a parent was deleted before its child), which I fixed.
+
+**Not run:** `ruff` is non-blocking in CI; checked with the pinned 0.6.9: `register.py` has 7 findings before and after my change (none new), `hiring.py` 0 both. `scripts/check_app_integrity.py`: "1378 checks, OK". The DOM tests (`scripts/run_dom_tests.js`) were not run: no JavaScript was changed.
+
+**CI groups (from `scripts/ci_test_part.py --list`, 6 parts):** `test_leaver_seat_208` is in part 4; `test_seat_script_alv793` is in part 6. The `hrms` org-structure tests are not in a CI group (inferred from `ci.yml`, which runs `hrms` only by doctype); I ran them locally.
+
+**Test hygiene:** I killed two runs mid-way; they left three Employees and a User on my test site, which made a later run fail with a duplicate. Removed. Tests must not leave data: the script test now uses the site's own company, because creating a company changes what `_company()` returns for every module after it.
 
 ## Seven dimensions, against the code as written
 

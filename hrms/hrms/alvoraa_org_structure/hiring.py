@@ -101,6 +101,9 @@ def place_hire(doc, method=None):
 	try:
 		opening = _opening_for(doc)
 		if not opening:
+			# Slice 208: no opening to say which seat, so the seat is found from
+			# the person's own designation and branch - or not at all.
+			_place_by_designation(doc)
 			return
 		_place(doc, opening)
 		_close_if_filled(doc, opening)
@@ -199,10 +202,18 @@ def _place(doc, opening):
 				).format(who, where, until)
 			)
 
+	_seat(doc, seat.name, where, joins, f"{register.PLACED} {opening.name}",
+	      f"seat {seat.name}, opening {opening.name}")
+
+
+def _seat(doc, position, where, joins, reason, source):
+	"""Write the Permanent, full-weight assignment and tell the saver. Shared by
+	the opening route and the designation route (slice 208)."""
+	who = doc.employee_name or doc.name
 	a = frappe.new_doc(register.ASSIGNMENT)
 	a.update(
 		{
-			"position": seat.name,
+			"position": position,
 			"employee": doc.name,
 			"weight": 100,
 			"assignment_type": "Permanent",
@@ -213,7 +224,7 @@ def _place(doc, opening):
 			# data. The Employee record already links the applicant.
 			# The page reads the first words to say "hired for this seat";
 			# `owner` says who saved the Employee.
-			"reason": f"{register.PLACED} {opening.name}",
+			"reason": reason,
 		}
 	)
 	point = "pos_hire_" + frappe.generate_hash(length=10)
@@ -232,7 +243,7 @@ def _place(doc, opening):
 		frappe.db.rollback(save_point=point)
 		frappe.log_error(
 			title="Hire not placed in a seat",
-			message=f"Employee {doc.name}, seat {seat.name}, opening {opening.name}: {_where(e)}",
+			message=f"Employee {doc.name}, {source}: {_where(e)}",
 		)
 		return _say(
 			_("{0} is saved, but could not be put in {1}. Put {0} in from Positions.").format(who, where)
@@ -245,6 +256,55 @@ def _place(doc, opening):
 		),
 		"green",
 	)
+
+
+def _place_by_designation(doc):
+	"""A joiner with no opening: seat them only when there is no doubt (slice 208).
+
+	The seat must be in the person's company, Active, in effect on the joining
+	day, with the same designation and the same branch - and the same
+	department when the person has one (a joiner made by the slice-182 handover
+	has none). With exactly ONE such seat that has room, they go in it. With
+	none, or with several, nothing happens: they wait in the "In no seat" tray
+	and HR taps Place. A seat with no limit (0 places) is never chosen by
+	guess. Silent when nothing is done, because this runs for every Employee.
+	"""
+	import hrms.alvoraa_org_structure.api as api
+
+	if doc.status != "Active" or not (doc.designation and doc.branch and doc.company
+	                                  and doc.date_of_joining):
+		return
+	if not api._positions_kept(doc.company):
+		return
+	joins = str(doc.date_of_joining)
+	today = frappe.utils.nowdate()
+	filters = {"company": doc.company, "status": "Active",
+	           "designation": doc.designation, "branch": doc.branch}
+	if doc.department:
+		filters["department"] = doc.department
+	seats = [s for s in frappe.get_all(
+		register.POSITION, filters=filters,
+		fields=["name", "position_title", "seats", "branch", "effective_from", "effective_to"],
+		limit_page_length=0) if api._in_effect(s, joins) and frappe.utils.flt(s.seats)]
+	if not seats:
+		return
+	held = {}
+	for a in frappe.get_all(
+		register.ASSIGNMENT, filters={"position": ("in", [s.name for s in seats])},
+		fields=["position", "weight", "from_date", "to_date"], limit_page_length=0):
+		for day in [joins] + ([today] if joins <= today else []):
+			if str(a.from_date) <= day and (not a.to_date or str(a.to_date) >= day):
+				held.setdefault((a.position, day), 0.0)
+				held[(a.position, day)] += frappe.utils.flt(a.weight)
+	room = [s for s in seats if all(
+		held.get((s.name, day), 0.0) / 100.0 + 1 <= frappe.utils.flt(s.seats) + 0.01
+		for day in [joins] + ([today] if joins <= today else []))]
+	if len(room) != 1:
+		return
+	seat = room[0]
+	where = seat.position_title + (" · " + seat.branch if seat.branch else "")
+	_seat(doc, seat.name, where, joins, "Seated on joining by designation and branch (ALV-793)",
+	      f"seat {seat.name}, by designation")
 
 
 def _close_if_filled(doc, opening):

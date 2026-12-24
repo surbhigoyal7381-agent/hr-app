@@ -122,6 +122,25 @@ The tester's Q34 said the ordinary switch alone did NOT ask; that was the old ru
 - body: "Arjun Nair added On Duty 9:40 AM and 6:15 PM for 11 Dec. If this is not right, say so on the day and HR will see it."
 One time only reads "On Duty 9:40 AM". The notice is written after the request is saved, inside a savepoint; if it fails it is logged and the filing stands. No notice when the person files for themselves. The morning job (`_repair_told`) already skips a request that has a row, so it does not tell twice; if the row is missing it makes it, now with both times (the job reads the reason and the second time too). HR filing in Desk has no notice, as for a held day (HR's own filings are skipped on purpose in `_repair_told`); the owner's words covered the manager. Tests in `AwayTimesManagerDoor`.
 
+### Round 3 fixes (after test round 3, 25 Dec)
+
+| Item | What changed | Test |
+|---|---|---|
+| N1 file box | While the time boxes show, the file box (Required mark and help line) follows `proof_away`, so it says what Send says | DOM "N1" (and its control) |
+| N2 lost connection | The red line beside Send is cleared just before the call, so a lost connection after "Say why" shows its own message | DOM "N2" |
+| N3 reason of a timed request | `validate` refuses a changed reason on a draft that has times, when either reason is one of the four. I found no code that edits the reason of a saved request: "Not right" and the replacement path build a NEW request (`punch_fix.py` ~890 sets the reason on a new document), and the Desk edit of an ordinary request is not affected, because that has no times | `test_the_reason_of_a_request_with_times_cannot_be_changed_in_two_edits` |
+| N4 log | When the notice fails, the Error Log row holds our own line ("The notice could not be written (RuntimeError)") with the request name. Before, it kept the failing code's local values | `test_a_failed_notice_leaves_a_log_row_with_no_times_names_or_words` |
+| N5 help text | See below | none (text only) |
+
+Help text of the company setting "Require Proof On Held-Day Fixes" (`held_day.py`):
+- Old: "Same, for the fix an employee sends for a held day (a missing punch). Pay stays held, not cut, while proof is missing."
+- New: "Same, for the fix an employee sends for a held day (a missing punch), and for their own On Duty, Work From Home, Field Work or Training request that has times: those need proof when either this or the setting above is ticked. Pay stays held, not cut, while proof is missing."
+It reaches a company only when the Custom Field description is re-applied (a migrate); I did not run one.
+
+Cost: the notice adds 6 database calls on a manager's timed filing (the tester measured 47 against 41, warm). My earlier "about 4" was a reading of the code, not a count.
+
+F3, where it stands: closed for one-step edits (taking times off, ticking a half day, changing the reason). What remains: HR can clear the times of a manager-filed request on the Desk, because the "who may change a request" refusal skips requests a manager filed (that is F4, owner's decision), and the employee may still turn their own timed request into an ordinary no-time one with the SAME reason (an old, deliberate allowance, 085 F4); on a no-scan day the no-time refusal then applies.
+
 ### Still open, waiting for the owner (not changed)
 
 - F4: HR editing the times of a manager-filed request and then approving it.

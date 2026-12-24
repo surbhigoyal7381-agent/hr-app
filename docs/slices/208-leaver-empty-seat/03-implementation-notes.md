@@ -141,6 +141,20 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 - Joiner auto-seat is unchanged. Owner has not answered whether manager and dotted-line seats should wait for HR. Not accepted yet, so **not for DTC production** until she answers. The "send those to the tray" option is about 3 lines in `_place_by_designation` (skip when a position reports to the seat or a reporting line points at it) plus two small tests.
 - Break tests: 8 breaks (SF1 to SF5, SEC-1, SEC-2, PRIV-2), each failed the expected test.
 
+## Independent test round (04-test-report.md): D1 to D4 fixed
+
+- **D1 (P1), two joiners entered ahead both seated in a one-place seat.** Old or new? **Both, proven by reading.** `_place_by_designation` is new in this slice. But the older job-opening route `_place` on origin/dev counts room on the joining day and today only (`hiring.py` on origin/dev, the loop over `[joins] + [today]`), and the doctype's own check `_check_position_not_overfilled` counts only who is in the seat today (`filled_weight` -> `_current_assignments()`). So the same hole exists today for the opening route and for placing by hand. This slice made it reachable by every joiner with no opening. Fix, in `_place_by_designation` only: a link counts when it has not ended before the person joins (current OR starting later). The opening route and the doctype check are **not changed**; they are listed below as an open item.
+- **D2 (P2), a half-way run could not be undone.** Undo now accepts any write of the run: a seat link it made, a history row on a link it ended, a link it deleted, a position it made, or a seat count it raised.
+- **D3 (P2), a later run overwrote the first undo file.** The first run keeps `undo.json`; a later run in the same folder writes `undo-<run id>.json`. `--undo` takes the newest by start time, or `--run <id>`.
+- **D4 (P3), existing sheets stayed 0644.** The script sets the folder to 0700 and every file already in it to 0600 before it writes.
+
+## Open decisions, waiting for the owner (nothing changed)
+
+1. Whether a manager's seat and a dotted-line seat may be filled by themselves when only one fits (the "send those to the tray" option is about 3 lines).
+2. Who sees the "Vacant" tag. Older rule: a manager within reach of the seat is sent it; the `vacancy` figure, the Positions page and the headline figures stay HR only.
+3. The department rule for joiners: a joiner with a department is not put in a seat with no department; they wait in the tray.
+4. Old, not changed: the job-opening route and the doctype's over-fill check still count the joining day and today only (see D1).
+
 ## NFR notes
 
 - The hook runs in a savepoint: a fault part-way rolls back that person's seat changes, logs the id only, and the Employee save still succeeds.

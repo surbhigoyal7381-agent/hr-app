@@ -261,7 +261,10 @@ class TestTheSeatScript(Seat208):
 		self.go(apply=True)
 		path = os.path.join(self.out, "undo.json")
 		saved = json.load(open(path))
-		json.dump(dict(saved, run="zzzzzzzz", started="2999-01-01 00:00:00"), open(path, "w"))
+		# What this site would look like to a run it never made: no run id, nothing ended, deleted or
+		# made, and every seat count as it is now.
+		json.dump(dict(saved, run="zzzzzzzz", started="2999-01-01 00:00:00", ended=[], deleted=[],
+		               new_positions=[], seats_before=dict(self.seats())), open(path, "w"))
 		after = self.rows()
 		with self.assertRaises(SystemExit):
 			self.go(undo=True)

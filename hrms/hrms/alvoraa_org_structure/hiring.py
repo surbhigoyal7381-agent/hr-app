@@ -278,7 +278,6 @@ def _place_by_designation(doc):
 	if not api._positions_kept(doc.company):
 		return
 	joins = str(doc.date_of_joining)
-	today = frappe.utils.nowdate()
 	filters = {"company": doc.company, "status": "Active",
 	           "designation": doc.designation, "branch": doc.branch}
 	if doc.department:
@@ -289,17 +288,16 @@ def _place_by_designation(doc):
 		limit_page_length=0) if api._in_effect(s, joins) and frappe.utils.flt(s.seats)]
 	if not seats:
 		return
+	# Room is counted over the whole stay, not on one day: a link counts when it has not ended before
+	# they join, so somebody already entered to start later takes the place too (QA D1). Looking at
+	# the joining day alone let two joiners entered ahead both into one place.
 	held = {}
 	for a in frappe.get_all(
 		register.ASSIGNMENT, filters={"position": ("in", [s.name for s in seats])},
-		fields=["position", "weight", "from_date", "to_date"], limit_page_length=0):
-		for day in [joins] + ([today] if joins <= today else []):
-			if str(a.from_date) <= day and (not a.to_date or str(a.to_date) >= day):
-				held.setdefault((a.position, day), 0.0)
-				held[(a.position, day)] += frappe.utils.flt(a.weight)
-	room = [s for s in seats if all(
-		held.get((s.name, day), 0.0) / 100.0 + 1 <= frappe.utils.flt(s.seats) + 0.01
-		for day in [joins] + ([today] if joins <= today else []))]
+		fields=["position", "weight", "to_date"], limit_page_length=0):
+		if not a.to_date or str(a.to_date) >= joins:
+			held[a.position] = held.get(a.position, 0.0) + frappe.utils.flt(a.weight)
+	room = [s for s in seats if held.get(s.name, 0.0) / 100.0 + 1 <= frappe.utils.flt(s.seats) + 0.01]
 	if len(room) != 1:
 		return
 	seat = room[0]

@@ -117,6 +117,15 @@ const FIX = "Sent to HR.";
   check(!toasts().some(x => /Add when/.test(x)), "S6: no toast carries the message");
   check(!byId(host, "ac-send").disabled, "Send is never greyed");
 
+  // D3 (tester): the box looks optional but the server wants words with a timed request. Said first, nothing sent.
+  host = open(true, DAY); choose(host, "On Duty");
+  pick(9, 40, "AM", 6, 15, "PM");
+  byId(host, "ac-explain").value = "  ";
+  window.acSubmit("2026-12-11"); await settle(120);
+  check(count("raise_correction") === before, "D3: nothing is sent when the reason is empty");
+  check(txt(byId(host, "ac-refusal")) === "Say why, so HR can decide. A reason is needed on every request."
+        && doc.activeElement === byId(host, "ac-refusal") && !byId(host, "ac-send").disabled, "D3: the server's sentence beside the button, focus there, Send not greyed");
+
   // S7: left before came in, said live and on Send
   host = open(true, DAY); choose(host, "On Duty");
   pick(6, 15, "PM", 9, 40, "AM");

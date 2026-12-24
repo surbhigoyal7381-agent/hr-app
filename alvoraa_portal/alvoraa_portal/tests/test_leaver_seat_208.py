@@ -101,6 +101,15 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		self.assertEqual(str(self.links(anil)[0].to_date), add_days(nowdate(), -1))
 		self.assertEqual(api._people_in(seat.name, nowdate()), [])
 
+	def test_no_last_day_given_uses_the_employees_own_relieving_date(self):
+		"""The contract for a nightly job that passes nothing: the date on the record wins over yesterday."""
+		seat = self.pos("Store Manager Ambala 208", seats=1)
+		anil = self.emp("Anil208")
+		self.assign(anil, seat.name)
+		frappe.db.set_value("Employee", anil, "relieving_date", "2026-12-10")
+		register.free_seats(anil, None)
+		self.assertEqual(str(self.links(anil)[0].to_date), "2026-12-10")
+
 	def test_every_kind_of_link_ends(self):
 		"""A person at 60/40 across two seats, and acting in a third."""
 		a, b, c = (self.pos(t, seats=2) for t in ("Seat A 208", "Seat B 208", "Seat C 208"))
@@ -116,9 +125,12 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		"""Back-dated exit: the person never sat in it, so there is no history to keep."""
 		seat = self.pos("Store Manager Ambala 208", seats=1)
 		anil = self.emp("Anil208")
-		self.assign(anil, seat.name, from_date="2026-12-10")
+		link = self.assign(anil, seat.name, from_date="2026-12-10")
 		self.leave(anil, "2026-12-05")
 		self.assertEqual(self.links(anil), [])
+		# it is not erased for good: it sits in Deleted Documents and can be brought back
+		self.assertTrue(frappe.db.exists("Deleted Document",
+		                                 {"deleted_doctype": ASSIGNMENT, "deleted_name": link.name}))
 
 	def test_a_future_last_day_writes_nothing_until_the_owner_decides(self):
 		"""ALV-791's privacy rule: a stored future end date can be read by anybody who may read
@@ -210,10 +222,32 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		seat = self.pos("Store Manager Ambala 208", seats=1)
 		anil = self.emp("Anil208")
 		self.assign(anil, seat.name)
+		logged = lambda: frappe.db.count("Error Log", {"method": "Leaver's seats not ended"})
+		before = logged()
 		with mock.patch.object(register, "free_seats", side_effect=RuntimeError("boom")):
 			self.leave(anil, "2026-12-20")
 		self.assertEqual(frappe.db.get_value("Employee", anil, "status"), "Left")
-		self.assertTrue(frappe.get_all("Error Log", filters={"method": "Leaver's seats not ended"}, limit=1))
+		self.assertEqual(logged(), before + 1)
+
+	def test_a_fault_part_way_leaves_no_link_half_ended(self):
+		"""Two links; the second throws. The first must not stay ended, and the save still works."""
+		a, b = self.pos("Seat A 208", seats=1), self.pos("Seat B 208", seats=1)
+		anil = self.emp("Anil208")
+		self.assign(anil, a.name, weight=50)
+		self.assign(anil, b.name, weight=50, is_primary=0)
+		real, calls = register._end, []
+
+		def second_one_fails(link, out_from, leaving=False):
+			calls.append(link.name)
+			if len(calls) == 2:
+				raise RuntimeError("boom")
+			return real(link, out_from, leaving=leaving)
+
+		with mock.patch.object(register, "_end", side_effect=second_one_fails):
+			self.leave(anil, "2026-12-20")
+		self.assertEqual(len(calls), 2)
+		self.assertEqual(frappe.db.get_value("Employee", anil, "status"), "Left")
+		self.assertEqual([r.to_date for r in self.links(anil)], [None, None])
 
 	def test_somebody_with_no_right_on_positions_can_still_mark_a_person_left(self):
 		"""An HR User at DTC may not touch positions. The seat must still end."""

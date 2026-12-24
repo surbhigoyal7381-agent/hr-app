@@ -86,9 +86,16 @@ def build_plan(frappe, company, as_at, skip=()):
 			                     "Not touched by this run."})
 			continue
 		end = str(e.relieving_date) if (e.status == "Left" and e.relieving_date) else day_before
+		if end > as_at:
+			# A last day still to come is not written (ALV-791 rule, and the owner has not
+			# decided on WRITE_FUTURE_LAST_DAY). The person stays in the seat until a later run.
+			plan["look"].append({"employee": a.employee, "why": "Marked Left with a last day that has not "
+			                     "come yet ({0}). Their seat is not touched; run this again after that "
+			                     "day.".format(end)})
+			continue
 		row = {"link": a.name, "employee": a.employee, "position": a.position,
 		       "status": e.status, "end_date": end, "from_date": str(a.from_date),
-		       "weight": float(a.weight)}
+		       "weight": float(a.weight), "to_date_before": str(a.to_date) if a.to_date else None}
 		(plan["deletes"] if str(a.from_date) > end else plan["leavers"]).append(row)
 		ending.add(a.name)
 
@@ -324,8 +331,8 @@ def apply_plan(frappe, plan, out_dir, run_id):
 	seats_before = {r["position"]: r["from"] for r in plan["raises"]}
 	deleted_rows = [frappe.get_doc("Alvoraa Position Assignment", r["link"]).as_dict()
 	                for r in plan["deletes"]]
-	undo = {"run": run_id, "company": plan["company"],
-	        "ended": [{"link": r["link"], "to_date_before": None, "to_date": r["end_date"]}
+	undo = {"run": run_id, "company": plan["company"], "site": frappe.local.site,
+	        "ended": [{"link": r["link"], "to_date_before": r["to_date_before"], "to_date": r["end_date"]}
 	                  for r in plan["leavers"]],
 	        "deleted": json.loads(json.dumps(deleted_rows, default=str)),
 	        "seats_before": seats_before,
@@ -386,10 +393,13 @@ def apply_plan(frappe, plan, out_dir, run_id):
 	        "existing_positions_changed_beyond_seats": changed}
 
 
-def undo_run(frappe, out_dir):
+def undo_run(frappe, out_dir, company):
 	with open(os.path.join(out_dir, UNDO_FILE)) as f:
 		undo = json.load(f)
 	run = undo["run"]
+	if undo.get("site") != frappe.local.site or undo.get("company") != company:
+		sys.exit("Refused: this undo file was written for another site or company. Use the undo file "
+		         "from the run you mean to undo.")
 	for name in frappe.get_all("Alvoraa Position Assignment",
 	                           filters={"reason": ("like", TAG + run + "%")}, pluck="name"):
 		frappe.delete_doc("Alvoraa Position Assignment", name, force=True, ignore_permissions=True,
@@ -409,7 +419,7 @@ def undo_run(frappe, out_dir):
 		frappe.db.set_value("Alvoraa Position", pos, "seats", seats)
 	for r in undo["ended"]:
 		if str(frappe.db.get_value("Alvoraa Position Assignment", r["link"], "to_date")) == r["to_date"]:
-			frappe.db.set_value("Alvoraa Position Assignment", r["link"], "to_date", None)
+			frappe.db.set_value("Alvoraa Position Assignment", r["link"], "to_date", r["to_date_before"])
 	for row in undo["deleted"]:
 		if not frappe.db.exists("Alvoraa Position Assignment", row["name"]):
 			frappe.get_doc(dict(row, doctype="Alvoraa Position Assignment")).db_insert()
@@ -436,7 +446,7 @@ def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=N
 	try:
 		frappe.set_user("Administrator")
 		if undo:
-			return undo_run(frappe, out_dir)
+			return undo_run(frappe, out_dir, company)
 		skip = []
 		if skip_file:
 			with open(skip_file) as f:
@@ -451,13 +461,17 @@ def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=N
 		if not apply:
 			write_sheets(frappe, plan, out_dir)
 			with open(plan_path, "w") as f:
-				json.dump({"hash": plan["hash"]}, f)
+				json.dump({"hash": plan["hash"], "site": frappe.local.site, "company": company}, f)
 			print("Dry run: nothing was changed. Sheets are in " + out_dir + ". Add --apply to do it.")
 			return plan
 		if not os.path.exists(plan_path):
 			sys.exit("Refused: run the dry run first, with the same --out-dir.")
 		with open(plan_path) as f:
-			expected = json.load(f)["hash"]
+			saved = json.load(f)
+		expected = saved["hash"]
+		if saved.get("site") != frappe.local.site or saved.get("company") != company:
+			sys.exit("Refused: the dry run in this folder was for another site or company. Run the "
+			         "dry run again here.")
 		if expected != plan["hash"]:
 			sys.exit("Refused: the plan is not the one the sheets showed (the data changed, or the skip "
 			         "file differs). Run the dry run again and read the sheets.")

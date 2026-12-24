@@ -963,7 +963,6 @@ def _end(a, out_from, leaving=False):
 	# the row by hand (slice 208). A full `save()` would also run
 	# `_check_position_not_overfilled`, which refuses to end a link because OTHER
 	# people over-fill the seat - the opposite of what ending it is for.
-	a._doc_before_save = frappe.get_doc(ASSIGNMENT, a.name)
 	a.db_set("to_date", last_day)
 	a.save_version()
 
@@ -1008,13 +1007,20 @@ def free_seats_of_leaver(doc, method=None):
 		return
 	if not (doc.has_value_changed("status") or doc.has_value_changed("relieving_date")):
 		return
+	# A fault part-way (one link ended, the next throws) must leave nothing half
+	# done, and must never fail the Employee save: same shape as hiring._seat.
+	point = "leaver_seats_" + frappe.generate_hash(length=10)
+	frappe.db.savepoint(point)
 	try:
 		free_seats(doc.name, doc.relieving_date)
 	except Exception as e:
+		frappe.db.rollback(save_point=point)
 		# The id only. The error text can carry a name.
 		frappe.log_error(
 			title="Leaver's seats not ended",
 			message=f"Employee {doc.name}: {type(e).__name__}")
+		return
+	frappe.db.release_savepoint(point)
 
 
 # DECISION PENDING (owner, ALV-793 with ALV-791). A person marked Left with a last day
@@ -1034,7 +1040,9 @@ def free_seats(employee, last_day=None):
 	`hrms.alvoraa_org_structure.register.free_seats(employee, last_day=None)`. Returns
 	`{"ended": n, "deleted": n, "waiting_until": date or None}`.
 
-	With no last day, they are out from today. Every kind of link goes: part
+	With no last day, the employee's own `relieving_date` is used when one is set
+	(so a nightly job and the Employee save agree); with neither, they are out
+	from today, that is, the last day is yesterday. Every kind of link goes: part
 	weight, acting, additional charge, a second seat. A link already ending on
 	or before that day is left alone, so running it twice changes nothing.
 
@@ -1048,6 +1056,8 @@ def free_seats(employee, last_day=None):
 	The caller decides whether the person has really gone. This does not check.
 	"""
 	today = getdate(nowdate())
+	if not last_day:
+		last_day = frappe.db.get_value("Employee", employee, "relieving_date")
 	last = getdate(last_day) if last_day else add_days(today, -1)
 	if last > today and not WRITE_FUTURE_LAST_DAY:
 		return {"ended": 0, "deleted": 0, "waiting_until": str(last)}
@@ -1059,8 +1069,8 @@ def free_seats(employee, last_day=None):
 			continue
 		if r.from_date and str(r.from_date) > str(last):
 			if gone:
-				frappe.delete_doc(ASSIGNMENT, r.name, force=True, ignore_permissions=True,
-				                  delete_permanently=True)
+				# Goes to the Deleted Documents list, so it can be brought back.
+				frappe.delete_doc(ASSIGNMENT, r.name, force=True, ignore_permissions=True)
 				deleted += 1
 			continue
 		_end(frappe.get_doc(ASSIGNMENT, r.name), add_days(last, 1), leaving=True)

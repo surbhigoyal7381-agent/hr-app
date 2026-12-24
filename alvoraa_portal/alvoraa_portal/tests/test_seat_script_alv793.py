@@ -87,16 +87,21 @@ class TestTheSeatScript(Seat208):
 		self.u4 = p("U4Guard208", self.guard, self.sales, n, self.boss)
 		self.u5 = p("U5NoRole208", None, self.sales, n)
 		self.u6 = p("U6Cash208", self.cashier, self.accounts, n, self.u3)
+		self.future = p("Future208", self.clerk, self.sales, s)
 
 		self.pm = self.seat("Manager Sales North 208", self.manager, self.sales, n, 2)
 		self.pc = self.seat("Cashier Sales North 208", self.cashier, self.sales, n, 2)
 		self.pt1 = self.seat("Cashier Accounts South A 208", self.cashier, self.accounts, s, 1)
 		self.pt2 = self.seat("Cashier Accounts South B 208", self.cashier, self.accounts, s, 1)
-		self.pl = self.seat("Clerk Sales South 208", self.clerk, self.sales, s, 2)
+		self.pl = self.seat("Clerk Sales South 208", self.clerk, self.sales, s, 3)
 		for who, where in ((self.boss, self.pm), (self.anil, self.pm), (self.c1, self.pc),
 		                   (self.c2, self.pc), (self.twin_a, self.pt1), (self.idle, self.pl)):
 			self.assign(who, where)
 		self.assign(self.early, self.pl, from_date="2026-10-14")
+		self.assign(self.future, self.pl)
+		# Anil's link already carries an end date still to come; undo must give back exactly this.
+		frappe.db.set_value(ASSIGNMENT, {"employee": self.anil}, "to_date", "2026-12-30")
+		frappe.db.set_value("Employee", self.future, {"status": "Left", "relieving_date": "2027-01-15"})
 		frappe.db.set_value("Employee", self.anil, {"status": "Left", "relieving_date": "2026-12-20"})
 		frappe.db.set_value("Employee", self.early, {"status": "Left", "relieving_date": "2026-10-05"})
 		frappe.db.set_value("Employee", self.idle, {"status": "Inactive"})
@@ -125,6 +130,9 @@ class TestTheSeatScript(Seat208):
 		                 sorted([self.anil, self.idle]))
 		self.assertEqual([r["employee"] for r in plan["deletes"] if r["employee"] in mine], [self.early])
 		self.assertIn(self.u5, [r["employee"] for r in plan["look"]])
+		# a last day still to come is not written; the person goes on the needs-a-look sheet
+		self.assertNotIn(self.future, [r["employee"] for r in plan["leavers"]])
+		self.assertIn(self.future, [r["employee"] for r in plan["look"]])
 
 	def test_apply_is_refused_without_a_dry_run_and_when_the_plan_has_moved(self):
 		with self.assertRaises(SystemExit):
@@ -143,6 +151,7 @@ class TestTheSeatScript(Seat208):
 		self.assertEqual(str(link(self.anil)[0].to_date), "2026-12-20")
 		self.assertEqual(str(link(self.idle)[0].to_date), "2026-12-23")
 		self.assertEqual(link(self.early), [])
+		self.assertEqual(link(self.future)[0].to_date, None)
 		# 3. the unseated
 		self.assertEqual([r.position for r in link(self.u1)], [self.pc])
 		self.assertEqual([r.position for r in link(self.u2)], [self.pt2])
@@ -186,3 +195,30 @@ class TestTheSeatScript(Seat208):
 		inside = os.path.join(os.path.dirname(self.script.__file__), "..", "alv793-sheets")
 		with self.assertRaises(SystemExit):
 			self.script.run("test_site", COMPANY, inside, as_at=AS_AT, _in_test_site=True)
+
+	def test_apply_is_refused_when_the_dry_run_was_for_another_site_or_company(self):
+		import json
+
+		self.go()
+		path = os.path.join(self.out, "plan.json")
+		saved = json.load(open(path))
+		for key in ("site", "company"):
+			json.dump(dict(saved, **{key: "somewhere else"}), open(path, "w"))
+			before = self.rows()
+			with self.assertRaises(SystemExit):
+				self.go(apply=True)
+			self.assertEqual(self.rows(), before, key)
+
+	def test_undo_is_refused_for_another_site_or_company(self):
+		import json
+
+		self.go()
+		self.go(apply=True)
+		path = os.path.join(self.out, "undo.json")
+		saved = json.load(open(path))
+		after = self.rows()
+		for key in ("site", "company"):
+			json.dump(dict(saved, **{key: "somewhere else"}), open(path, "w"))
+			with self.assertRaises(SystemExit):
+				self.go(undo=True)
+			self.assertEqual(self.rows(), after, key)

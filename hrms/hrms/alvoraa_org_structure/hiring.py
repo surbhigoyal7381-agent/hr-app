@@ -233,10 +233,11 @@ def _seat(doc, position, where, joins, reason, source):
 	try:
 		frappe.flags.mute_messages = True
 		# THE ONE BYPASS (SEC-7). The person saving the Employee may have no
-		# right to create assignments - at DTC an HR User does not. What they
-		# are allowed to do is hire from an opening somebody with that right
-		# linked to this seat (hiring.guard_seat_link). Permissions only:
-		# every rule on the assignment still runs.
+		# right to create assignments - at DTC an HR User does not. Two routes
+		# reach here: a hire from an opening somebody with that right linked to
+		# this seat (hiring.guard_seat_link), and a joiner who matches exactly one
+		# seat by company, designation and branch (slice 208, `_place_by_designation`).
+		# Permissions only: every rule on the assignment still runs.
 		a.insert(ignore_permissions=True)
 	except Exception as e:
 		frappe.flags.mute_messages = muted

@@ -293,8 +293,7 @@ class AwayQa(base.PunchFixCase):
 		att.submit()
 		self.assertTrue(self.as_user(self.emp_user, lambda: ac.raise_correction(self.day, reason="On Duty", explanation="Client visit"))["name"])
 		frappe.db.delete(REQUEST, {"employee": self.emp})
-		text = self.refused(lambda: self.file("On Duty"))
-		print("Q21 no shift with times is refused with:", text)
+		self.refused(lambda: self.file("On Duty"), "No shift is set, so times cannot be added. Ask HR to set one.")   # D4, fixed in round 1
 
 	def test_Q22_a_second_request_for_the_same_day_is_refused_while_the_first_is_waiting(self):
 		self.absent_day()
@@ -388,7 +387,7 @@ class AwayQa(base.PunchFixCase):
 		r = sheet["request"]
 		self.assertEqual((r["time"], r["time_2"], r["state"], r["note"]), ("09:40", "18:15", "waiting", "Delivery round"))
 
-	def test_Q32_an_employees_timed_request_with_no_written_reason_is_refused_by_the_server_though_the_form_calls_the_box_optional(self):
+	def test_Q32_an_employees_timed_request_with_no_written_reason_is_refused_by_the_server_owner_decision_24_dec(self):
 		self.absent_day()
 		text = self.refused(lambda: self.file("On Duty", why=""), "A reason is needed")
 		print("Q32 server says:", text)

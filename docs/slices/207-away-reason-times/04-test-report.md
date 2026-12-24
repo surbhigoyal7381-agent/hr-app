@@ -1,14 +1,81 @@
 # Slice 207 (ALV-789): test report - times on On Duty, Work From Home, Field Work and Training
 
+Round 2 (re-test of the engineer's fix round 1), 24 Dec 2026. Head tested: **53a2d522** (engineer's 4952083f, 620db2d4, 53a2d522 on top of my 782321a8). Local only. Nothing pushed, nothing deployed.
+Stack: containers `a789-bench`, `a770-db`, `a770-redis`. Site **`a789fresh`** (built the way `ci.yml` builds `test_site`). `hrms` is mounted from `.claude/worktrees/188-prove/hrms`, not this branch (this slice changes no `hrms` file; not checked that the trees are equal). One test stream at a time. `hrlocal-bench` and `a793-*` were not touched. **`docker cp`: used once, into `a789-bench` only, to put my renamed QA test file in place after the Q32 rename.** Round 1 wrote files into the container through standard input.
+
+## Verdict (round 2): PASS WITH ONE KNOWN TEST-SITE FINDING (see F-A) and the owner's list of prototype differences
+
+Every defect from round 1 is closed, each with a test I watched fail without the fix. One run of `test_punch_fix_087` showed 1 failure; it is caused by leftover draft requests on the test site, not by this slice (details in F-A). I did not run the whole app (`bench run-tests --app alvoraa_portal`).
+
+## Defects, round 2 status
+
+| ID | Round 1 | Round 2 status and proof |
+|---|---|---|
+| D1 shift_346 | P1 | **Closed.** `test_attendance_request_shift_346`: 5 of 5 pass. Break F2 (undo the `predated()` patch): 3 of 5 fail again, by name. |
+| D1b five levels_177 files | P1 | **Closed.** `test_levels_177` 43, `_fixes` 36, `_http` 7, `_qa` 27, `_spike` 9, `_views` 24: all pass (152). Break F2 on `_spike`: 9 of 9 fail again. The engineer's claim that base e6f77bf1 passes 43/43 and 5/5 I did **not** re-run; not checked. |
+| D2 markup in red lines | P3 | **Closed.** My DOM file 38 of 38 pass. Break JD2a (`acAtPick` not escaped): 2 checks fail. Break JD2b (`acAtRender` not escaped): 1 check fails (I added "when the boxes are redrawn with a red line", because the first version of the check never reached that path). |
+| D3 reason box | P3 | **Decided by the owner, 24 Dec 2026: "yes, keep the reason required on every timed request".** The page now stops an own timed request with no words, and says "Say why, so HR can decide. A reason is needed on every request." beside the button, focus on it, button not greyed. Accepted difference from the prototype, **not open**. Both layers are tested: the page by the DOM file (own timed request with no words sends nothing; the sentence; the same form with words goes; a manager with no reason sends nothing) and the server by `test_Q32` (renamed `..._owner_decision_24_dec`, 1 of 1 pass). Break JD3 (page stop removed): 2 checks fail. Server layer break: B8, proven in round 1. |
+| D4 no-shift sentence | P4 | **Closed.** `test_Q21` expects "No shift is set, so times cannot be added. Ask HR to set one." Break (block removed): Q21 fails with "Two times can be added only to a short day..." |
+| D5 note | P4 | **Closed** by reading the corrected note against `test_Q34`. Not a code change. |
+
+**F-A (test site, not a product defect).** `test_punch_fix_087` ran 134, 1 failure: `Screens.test_to_review_gives_the_card_and_no_photo_or_location_key` ("0 != 1"). It also failed alone. The site then held **99 leftover draft Attendance Requests** (78 Work From Home, 11 On Duty, 10 Forgot to Punch In); `to_review` shows the oldest 50, so a new request was pushed off the list. I deleted the drafts (`HR-ARQ-%`, my own site) and the same test passed. I ran my QA and the engineer's file again on the cleaned site: 0 drafts left after, so those two are not the source. **Which of the other 31 modules left them: not found** [ASSUMPTION: some older test commits a draft; the same test would fail after any such run]. P3, for the owner of the older tests. Not re-run in full after the clean-up (only that one test).
+
+## Is the fixture change honest? (task 1)
+
+The engineer's `predated()` patch turns off **only the filing refusal** (`at == "filing"`) for every test in `ProofCase` (so proof_103, `_b`, `_c`, the six levels_177 files) and for shift_346. What this means:
+
+- **Break F1** (switch the new no-time refusal off): shift_346 5/5, levels_177_spike 9/9, proof_103_c 11/11 still pass. So these files **never test the new rule**. Nothing was lost.
+- **Break F2** (switch the patch off): 3 of 5, 9 of 9 and 6 of 11 fail. So the patch is the only thing keeping them green, and it is a real need, not decoration.
+- What is **no longer proven in those files**: that a no-time request can be filed on a no-scan Absent day. That is the point of the rule. **Wider than the slice:** the patch replaces the whole filing refusal, which also covers the ALV-770 missed-punch filing refusal for those files. Those files never tested it; the refusals are tested by the ALV-770 trio (34/31/17, all pass) and by my Q file.
+- Still unproven: approval of an already-waiting no-time request in these files goes through the real check (the patch passes every other `at` through), and my Q10 proves it. Fixture-shape: the files file a request the product now refuses; it matches requests that real tenants already hold. Honest, and labelled in the code.
+- **My first break run was wrong.** My script passed the break text through two shells and the break did not apply (it said "failed []" for D4 and F2). I found it because D4 failed when I ran the same break directly. The numbers above are from the direct runs. Lesson: a break that "does nothing" proves nothing; check once that it fails somewhere.
+
+## Counts, round 2, all from my own runs on `a789fresh` today (two batch summaries added where `bench` printed two)
+
+| Run | Tests | Result |
+|---|---|---|
+| my QA file (Q01-Q34 incl. rewritten Q31, Q34, Q21) | 34 | OK |
+| engineer's `test_away_reason_times_alv789` | 19 | OK |
+| shift_346 | 5 | OK |
+| levels_177 x6 files | 43+36+7+27+9+24 = 146 | OK |
+| proof_103 / `_b` / `_c`, held_team_086_proof | 27 / 24 / 11 / 11 | OK |
+| request_field_lock_185, proof_file_guards_alv636 | 7 / 15 | OK |
+| ALV-770 trio | 34 / 31 / 17 | OK |
+| attendance_correction | 151 + 19 = 170 | OK |
+| bulk_096 / punch_fix_simplify_qa | 44 / 20 | OK |
+| held_day_085 / doors_085 / company_scope_085 / leave_063_rules | 52 / 16 / 20 / 43 | OK |
+| decide_refusals_alv434 / decided_as_045 / decline_scope / withdraw_after_decline | 4 / 20 / 11 / 6 | OK |
+| punch_fix_simplify / held_team_086 | 40 / 34 | OK |
+| punch_fix_087 | 134 | 1 failure = F-A (passes alone after the clean-up) |
+| DOM: my file / whole runner | 38 / 83 files | 38 pass 0 fail / "83 run, 0 not run, 0 failed" (host jsdom) |
+
+`test_held_day_085` ran with `GITHUB_WORKSPACE=/tmp/ws` so the backfill script is found.
+
+## Prototype differences the owner must accept or reverse (full list)
+
+Engineer's 7 (1 manager reason list is the full list on a one-day request; 2 "Last day" is a date input, helper line carries the year; 3 pickers start AM / AM while ALV-770 pickers start PM; 4 hidden group names for screen readers; 5 manager form checks order but not the shift window; 6 the page's own proof check is skipped when boxes show; 7 manager form decides "no scans" from the month list), plus my 4 (8 several-days long line and Absent count; 9 manager's blue line uses the existing product words; 10 night-shift before the sheet loads uses shift start, not punch-window start; 11 file box drawn only when the company asks for proof), plus **12 (D3): the employee's reason box is required on a timed request - decided by the owner, 24 Dec 2026**. The scene-by-scene table is further down.
+
+## Not checked / not run (round 2)
+
+- A real browser, a real phone, a screen reader, 200% text, Hindi.
+- The whole app suite. The engineer's base-code claim (e6f77bf1 passes 43/43 and 5/5).
+- `ci_site` was not used this round, so the round-1 query numbers stand from round 1 and were not re-measured.
+- Two controls from round 1 that no break test could fail (Q08, Q09: held by several layers). They are controls, not proof.
+- Decision 11 (late marks), decision 13 (clearing existing held On Duty days: not built).
+- `hrlocal-bench`, dev, production: not touched.
+
+---
+## ROUND 1 TEXT (kept for history; superseded by round 2 above where they differ)
+
 Tested by the test engineer (not the author), 24 Dec 2026. Tier 1 (it decides who writes a day's hours).
-Branch `slice/alv-789-away-reason-times`, head tested: **b1760b77** (plus my new test files, committed after). Local only. Nothing pushed, nothing deployed.
+Branch `slice/alv-789-away-reason-times`, head tested in round 1: **b1760b77** (plus my new test files, committed after). Local only. Nothing pushed, nothing deployed.
 Stack: container `a789-bench` with `a770-db` / `a770-redis`. Schema and code: the worktree's own `alvoraa_portal` and `alvoraa_goals`; `hrms` is mounted from `.claude/worktrees/188-prove/hrms` (the engineer's stack did the same - not this branch's `hrms`; this slice changes no `hrms` file, **not checked** that the two `hrms` trees are equal).
 Sites: **`a789fresh`** = a new site I built the way `ci.yml` builds `test_site` (new-site, then erpnext, hrms, alvoraa_portal, alvoraa_goals, crm; `allow_tests`; `throttle_user_limit` 1000). `ci_site` = the engineer's used site (850 employees, 338 requests left in it, so NOT a fresh site). Everything counted below ran on `a789fresh` unless it says `ci_site`.
 One test stream at a time. The other engineer's `a793-*` stack was running; `hrlocal-bench` and every other container were left alone. I stop `a789-bench`, `a770-db`, `a770-redis` when I finish.
 
-## Verdict: FAIL (suite red: 6 test files the engineer did not run now fail; the feature itself behaved correctly in every test I wrote)
+### Round 1 verdict: FAIL (suite red: 6 test files the engineer did not run now fail; the feature itself behaved correctly in every test I wrote)
 
-## Defects, worst first
+### Round 1 defects
 
 | ID | Sev | What | How to see it |
 |---|---|---|---|
@@ -27,7 +94,7 @@ Not defects, but the owner must know (behaviour changes):
 4. **Old waiting no-time requests stay approvable** (decision 12) - and they still approve into **Present with 0.0 hours** (Work From Home keeps its label, also 0.0 h). That was true before. It is exactly what decision 13 (existing held On Duty days) is meant to clear; not built. `test_Q10...` prints it.
 5. **Thirteen older test files were changed so their no-time On Duty fixtures "predate the rule"** (the filing refusal is switched off in the fixture). Those tests no longer prove that a no-time away request can be filed (correct now). They still prove what they were written for. This is a fixture that differs from what a user can do today; it matches data that real tenants already hold. Acceptable, and named here so nobody reads those tests as proof of filing.
 
-## Counts, all from my own runs today (two batch summaries added together where `bench` prints two)
+### Round 1 counts, all from my own runs today (two batch summaries added together where `bench` prints two)
 
 - New QA Python file `test_away_reason_times_alv789_qa.py`: last full run **34 tests, 33 pass, 1 fail** on `a789fresh`. The one failure was Q34 as I first wrote it (my wrong guess about which proof switch applies). I rewrote Q34 and removed one wrong line from Q31 afterwards. **Neither edit has been re-run in the file as it stands now.** Q34 as rewritten was never run. On `ci_site` the 30 tests then in the file all passed (the 3 that failed there were my day-off fixture leaking, fixed and re-run singly: Q20, Q21, Q28, Q29 pass).
 - Engineer's `test_away_reason_times_alv789.py`: 18 run, 18 pass, on `a789fresh` (took 2,514 s that time because the machine was busy).

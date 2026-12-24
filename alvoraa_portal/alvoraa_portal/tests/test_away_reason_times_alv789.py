@@ -236,9 +236,14 @@ class AwayTimes(base.PunchFixCase):
 			frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "reason"), "On Duty")
 		# control: the same words changed, reason kept, still saves
-		doc = frappe.get_doc(REQUEST, name)
-		doc.explanation = "Visiting a client, Noida"
-		doc.save(ignore_permissions=True)
+		frappe.set_user(self.emp_user)
+		try:
+			doc = frappe.get_doc(REQUEST, name)
+			doc.explanation = "Visiting a client, Noida"
+			doc.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "explanation"), "Visiting a client, Noida")
 
 	# ── times are a must on a one-day no-scan Absent day ─────────────────
 	def test_no_time_away_request_is_refused_on_a_one_day_no_scan_absent_day_at_the_employee_door_in_exact_words(self):
@@ -483,6 +488,7 @@ class AwayTimesManagerDoor(bf.BulkCase):
 
 	def test_a_failed_notice_leaves_a_log_row_with_no_times_names_or_words(self):
 		"""Security N2: the row holds the kind of error and the request name, nothing the person said or was told."""
+		frappe.db.delete("Error Log", {"reference_doctype": REQUEST})   # request names repeat between runs; old rows are not this test's
 		with mock.patch.object(held_reminders, "tell_employee", side_effect=RuntimeError("Meera 09:40 Client visit")):
 			out = self.raise_for(self.emp)
 		rows = frappe.get_all("Error Log", filters={"reference_doctype": REQUEST, "reference_name": out["name"]},

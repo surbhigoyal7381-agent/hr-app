@@ -13,6 +13,7 @@ from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import held_day, punch_fix
 from alvoraa_portal.tests import test_bulk_fix_096 as bf
 from alvoraa_portal.tests import test_no_time_request_alv770 as nt
+from alvoraa_portal.tests import test_punch_fix_087 as base
 
 REQUEST = "Attendance Request"
 ATT = "Attendance"
@@ -30,11 +31,21 @@ def setUpModule():
 	nt.setUpModule()
 
 
-class AwayTimes(nt.NoPunchDay):
+class AwayTimes(base.PunchFixCase):
+	# The ALV-770 fixtures, borrowed one by one: subclassing that case would run all of its tests again here.
+	absent_day = nt.NoPunchDay.absent_day
+	raise_as_employee = nt.NoPunchDay.raise_as_employee
+	old_request = nt.NoPunchDay.old_request
+
 	def setUp(self):
 		super().setUp()
 		for field in (held_day.PROOF_FIX, held_day.PROOF_HELD):
 			frappe.db.set_value("Company", self.h.company, field, 0, update_modified=False)
+
+	def rule_set(self):
+		if frappe.db.exists("Alvoraa Payroll Rule Set", self.h.company):
+			frappe.delete_doc("Alvoraa Payroll Rule Set", self.h.company, force=True, ignore_permissions=True)
+		return nt.NoPunchDay.rule_set(self)
 
 	def clear_day(self):
 		frappe.db.delete(REQUEST, {"employee": self.emp})
@@ -179,12 +190,10 @@ class AwayTimes(nt.NoPunchDay):
 		self.clear_day()
 		# a day somebody marked by hand: the day sheet cannot take times, so the request keeps working as it did
 		att = self.h._attendance(self.emp, status="Absent", in_time=False)
-		frappe.db.set_value(ATT, att.name, "owner", "Administrator", update_modified=False)
-		frappe.db.set_value(ATT, att.name, "creation", frappe.utils.add_days(frappe.utils.now(), -1), update_modified=False)
 		att.submit()
-		hand = punch_fix.day_state(self.emp, self.day)
-		if hand:   # the fixture decides whether it reads as hand-marked; the control only counts when it does
-			self.assertTrue(self.raise_as_employee("On Duty", "Client visit")["name"])
+		frappe.db.set_value(ATT, att.name, "owner", self.hr, update_modified=False)
+		self.assertEqual(punch_fix.day_state(self.emp, self.day), "hand", "control: the fixture reads as hand-marked")
+		self.assertTrue(self.raise_as_employee("On Duty", "Client visit")["name"])
 		self.clear_day()
 		# a request that was filed before this rule and is still waiting is still approved
 		self.absent_day()

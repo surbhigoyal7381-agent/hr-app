@@ -97,7 +97,7 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		anil = self.emp("Anil208")
 		self.assign(anil, seat.name)
 		out = register.free_seats(anil, None)
-		self.assertEqual(out, {"ended": 1, "deleted": 0})
+		self.assertEqual(out, {"ended": 1, "deleted": 0, "waiting_until": None})
 		self.assertEqual(str(self.links(anil)[0].to_date), add_days(nowdate(), -1))
 		self.assertEqual(api._people_in(seat.name, nowdate()), [])
 
@@ -120,14 +120,48 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		self.leave(anil, "2026-12-05")
 		self.assertEqual(self.links(anil), [])
 
-	def test_a_future_last_day_keeps_them_until_then(self):
+	def test_a_future_last_day_writes_nothing_until_the_owner_decides(self):
+		"""ALV-791's privacy rule: a stored future end date can be read by anybody who may read
+		the assignment, and gives away a notice the chart hides."""
 		seat = self.pos("Store Manager Ambala 208", seats=1)
 		anil = self.emp("Anil208")
 		self.assign(anil, seat.name)
 		future = add_days(nowdate(), 10)
 		self.leave(anil, future)
+		self.assertIsNone(self.links(anil)[0].to_date)
+		self.assertEqual(register.free_seats(anil, future),
+		                 {"ended": 0, "deleted": 0, "waiting_until": future})
+
+	def test_the_one_marked_place_turns_future_dates_back_on(self):
+		seat = self.pos("Store Manager Ambala 208", seats=1)
+		anil = self.emp("Anil208")
+		self.assign(anil, seat.name)
+		future = add_days(nowdate(), 10)
+		with mock.patch.object(register, "WRITE_FUTURE_LAST_DAY", True):
+			self.leave(anil, future)
 		self.assertEqual(str(self.links(anil)[0].to_date), future)
-		self.assertEqual([p["employee"] for p in api._people_in(seat.name, nowdate())], [anil])
+
+	def test_a_person_who_is_not_left_never_loses_a_link_that_began_after_a_stale_last_day(self):
+		"""The contract for a caller such as a nightly job: a rehire with an old relieving_date."""
+		seat = self.pos("Store Manager Ambala 208", seats=2)
+		old, new = self.pos("Old Seat 208", seats=1), seat
+		person = self.emp("Rehired208")
+		self.assign(person, old.name, from_date="2026-01-01", weight=60)
+		self.assign(person, new.name, from_date="2026-12-10", is_primary=0, weight=40)
+		out = register.free_seats(person, "2026-12-05")
+		self.assertEqual((out["ended"], out["deleted"]), (1, 0))
+		by = {r.position: r for r in self.links(person)}
+		self.assertEqual(str(by[old.name].to_date), "2026-12-05")
+		self.assertIsNone(by[new.name].to_date)
+
+	def test_ending_a_link_leaves_a_version_row(self):
+		seat = self.pos("Store Manager Ambala 208", seats=1)
+		anil = self.emp("Anil208")
+		link = self.assign(anil, seat.name)
+		self.leave(anil, "2026-12-20")
+		versions = frappe.get_all("Version", filters={"ref_doctype": ASSIGNMENT, "docname": link.name},
+		                          pluck="data")
+		self.assertTrue(any("to_date" in v and "2026-12-20" in v for v in versions))
 
 	def test_a_second_run_changes_nothing(self):
 		seat = self.pos("Store Manager Ambala 208", seats=1)
@@ -135,7 +169,8 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		self.assign(anil, seat.name)
 		doc = self.leave(anil, "2026-12-20")
 		doc.save(ignore_permissions=True)
-		self.assertEqual(register.free_seats(anil, "2026-12-20"), {"ended": 0, "deleted": 0})
+		self.assertEqual(register.free_seats(anil, "2026-12-20"),
+		                 {"ended": 0, "deleted": 0, "waiting_until": None})
 		self.assertEqual(str(self.links(anil)[0].to_date), "2026-12-20")
 
 	def test_an_earlier_last_day_entered_later_pulls_the_end_back_but_a_later_one_does_not_extend_it(self):

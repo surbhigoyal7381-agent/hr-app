@@ -958,7 +958,14 @@ def _end(a, out_from, leaving=False):
 			.format(frappe.bold(a.employee_name or a.employee),
 			        a.from_date, out_from))
 
+	# The doctype tracks changes, and `db_set` writes no Version row, so the
+	# history would show only a new `modified`. Keep the "before" copy and write
+	# the row by hand (slice 208). A full `save()` would also run
+	# `_check_position_not_overfilled`, which refuses to end a link because OTHER
+	# people over-fill the seat - the opposite of what ending it is for.
+	a._doc_before_save = frappe.get_doc(ASSIGNMENT, a.name)
 	a.db_set("to_date", last_day)
+	a.save_version()
 
 	# GIVE THE APPROVALS BACK. Cover borrows the leave and expense approvals of
 	# the team being covered, and handing them back is half of ending it.
@@ -1010,29 +1017,55 @@ def free_seats_of_leaver(doc, method=None):
 			message=f"Employee {doc.name}: {type(e).__name__}")
 
 
+# DECISION PENDING (owner, ALV-793 with ALV-791). A person marked Left with a last day
+# that is still in the future. True: the end date is written now. The link then ends by
+# itself on that day, but the date sits on the assignment, which every role with Read on
+# Alvoraa Position Assignment can read (HR Manager and System Manager, and any role a tenant
+# adds). The chart hides the same notice from most readers (`_may_see_who_is_leaving`).
+# False: the link stays open until the day has passed and a later call closes it - this
+# function, called again from a nightly job, or by saving the employee again. Until the
+# owner decides, nothing future is written.
+WRITE_FUTURE_LAST_DAY = False
+
+
 def free_seats(employee, last_day=None):
 	"""End every seat `employee` holds on `last_day` (the last day they held it).
 
+	`hrms.alvoraa_org_structure.register.free_seats(employee, last_day=None)`. Returns
+	`{"ended": n, "deleted": n, "waiting_until": date or None}`.
+
 	With no last day, they are out from today. Every kind of link goes: part
-	weight, acting, additional charge, a second seat. A link that never began
-	before they left is deleted, as `_let_go_of` does. A link already ending on
+	weight, acting, additional charge, a second seat. A link already ending on
 	or before that day is left alone, so running it twice changes nothing.
-	Returns how many links were ended and how many deleted.
+
+	WHO MAY CALL IT, AND WITH WHAT. Safe to call for a person who is NOT Left
+	(a nightly job, say, with a `relieving_date` that has passed):
+	  - A link that began AFTER the last day is deleted ONLY when the employee's
+	    status is Left (it was never held). For anybody else it is left alone, so a
+	    stale last day after a rehire cannot remove a seat they hold now.
+	  - A last day in the future writes nothing unless WRITE_FUTURE_LAST_DAY is on;
+	    the date comes back as `waiting_until`.
+	The caller decides whether the person has really gone. This does not check.
 	"""
-	last = getdate(last_day) if last_day else add_days(getdate(nowdate()), -1)
+	today = getdate(nowdate())
+	last = getdate(last_day) if last_day else add_days(today, -1)
+	if last > today and not WRITE_FUTURE_LAST_DAY:
+		return {"ended": 0, "deleted": 0, "waiting_until": str(last)}
+	gone = frappe.db.get_value("Employee", employee, "status") == "Left"
 	ended = deleted = 0
 	for r in frappe.get_all(ASSIGNMENT, filters={"employee": employee},
 	                        fields=["name", "from_date", "to_date"], limit_page_length=0):
 		if r.to_date and str(r.to_date) <= str(last):
 			continue
 		if r.from_date and str(r.from_date) > str(last):
-			frappe.delete_doc(ASSIGNMENT, r.name, force=True, ignore_permissions=True,
-			                  delete_permanently=True)
-			deleted += 1
+			if gone:
+				frappe.delete_doc(ASSIGNMENT, r.name, force=True, ignore_permissions=True,
+				                  delete_permanently=True)
+				deleted += 1
 			continue
 		_end(frappe.get_doc(ASSIGNMENT, r.name), add_days(last, 1), leaving=True)
 		ended += 1
-	return {"ended": ended, "deleted": deleted}
+	return {"ended": ended, "deleted": deleted, "waiting_until": None}
 
 
 # ── advertising a seat ───────────────────────────────────────────────────────

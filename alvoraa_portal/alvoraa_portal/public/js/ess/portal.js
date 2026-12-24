@@ -9471,6 +9471,7 @@ document.addEventListener("keydown", function (e) {
   var first = f[0], last = f[f.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, ov, first, last);
 });
 
 /* ── Pending for you ──────────────────────────────────────────────────── */
@@ -12435,6 +12436,7 @@ document.addEventListener("keydown", function (e) {
   var first = able[0], last = able[able.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, OCS.dlg, first, last);
 });
 
 /* Organisation settings: the switch. Off asks first; on is one tap. */
@@ -18156,6 +18158,7 @@ document.addEventListener("keydown", function (e) {
   var first = able[0], last = able[able.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, drawer, first, last);
 });
 
 /* The Positions table and the seat tray: a name opens the one mini profile. */
@@ -18198,6 +18201,17 @@ function lvHost(html) {
   host.innerHTML = html;
 }
 
+/* ALV-802: Safari's Tab skips buttons, so it never lands on a popup's last
+   button and the wrap below never fires: Tab walked out to the page behind,
+   where Escape no longer closes the popup. After the browser moves focus,
+   pull it back inside if it left. The browser's own Tab is kept, so Tab
+   still steps through the parts of a date field. */
+function keepTabInside(e, box, first, last) {
+  setTimeout(function () {
+    if (box && box.isConnected && !box.contains(document.activeElement)) (e.shiftKey ? last : first).focus();
+  }, 0);
+}
+
 /* Tab stays inside the open sheet or dialog; Escape closes it. */
 function lvKeys(e, close) {
   if (e.key === "Escape") { e.stopPropagation(); close(); return; }   /* a sheet under this one stays open */
@@ -18208,6 +18222,7 @@ function lvKeys(e, close) {
   var first = f[0], last = f[f.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, box, first, last);
 }
 
 /* the Scorecard header, note and card ------------------------------------- */
@@ -19550,6 +19565,7 @@ document.addEventListener("keydown", function (e) {
     var last = go.disabled ? keep : go;
     if (e.shiftKey && document.activeElement === keep) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); keep.focus(); }
+    else keepTabInside(e, dlg, keep, last);
   }
 });
 
@@ -21910,6 +21926,7 @@ window.hdlKeys = function (e) {
   var first = f[0], last = f[f.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else keepTabInside(e, document.getElementById("pfx-sheet"), first, last);
 };
 
 window.hdlClose = function () {

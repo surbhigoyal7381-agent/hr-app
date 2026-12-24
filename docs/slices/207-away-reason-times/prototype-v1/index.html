@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slice 207 (ALV-789) prototype v1 - times on On Duty, Work From Home, Field Work, Training</title>
+<style>
+/* Tokens copied from design_system.html (light, dark) and the phone values from ess/frame.css (max-width:768px). */
+:root{--bg:#F8F6F3;--surface:#FFFFFF;--surface2:#F0EDE8;--border:#E4E0D9;--border2:#C9C3B9;--text:#2D2622;--text2:#5A544E;--text3:#736D65;--primary:#5B4B8A;--primary-lt:#EDEAF4;--green:#1B7F5A;--green-lt:#E8F4EF;--red:#B3261E;--red-lt:#FBEAE8;--amber:#94600F;--amber-lt:#FBF1E0;
+--font:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;--r:10px;--r-sm:6px;--r-full:999px;--fs-xs:12px;--fs-sm:13px;--fs-base:15px;--fs-md:16px;--fs-lg:18px;--fs-xl:24px}
+:root[data-theme="dark"]{--bg:#1A1815;--surface:#221E1B;--surface2:#2C2724;--border:#332F2B;--border2:#464039;--text:#F0EDE8;--text2:#C4BEB6;--text3:#A8A199;--primary:#A99AD4;--primary-lt:#2A2438;--green:#5DBF97;--green-lt:#12332A;--red:#F08A82;--red-lt:#3A1C1A;--amber:#E0A94A;--amber-lt:#33280F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:var(--fs-base);line-height:1.55}
+.rv{max-width:760px;margin:0 auto;padding:12px 12px 4px;font-size:13px}
+.rv h1{font-size:16px;margin:0 0 4px}
+.rv p{margin:2px 0 8px;color:var(--text2)}
+.rv .grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.rv .grp b{font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;min-width:78px}
+.rv button{font:inherit;font-size:13px;min-height:32px;padding:0 10px;border:1px solid var(--border2);border-radius:var(--r-full);background:var(--surface);color:var(--text);cursor:pointer}
+.rv button[aria-pressed="true"]{background:var(--primary);color:var(--surface);border-color:var(--primary)}
+.rv .note{background:var(--amber-lt);color:var(--text);border-radius:var(--r-sm);padding:8px 10px;margin:8px 0}
+.phone{width:390px;max-width:100%;margin:8px auto 40px;background:var(--surface);border:1px solid var(--border2);border-radius:18px;overflow:hidden;position:relative}
+.bar{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:var(--surface2);border-bottom:1px solid var(--border);font-size:var(--fs-sm);color:var(--text2)}
+.tag{display:inline-block;font-size:var(--fs-xs);font-weight:700;border-radius:var(--r-full);padding:1px 8px;background:var(--amber-lt);color:var(--amber);border:1px solid var(--amber)}
+.pg{padding:14px 16px 24px}
+h2{font-size:var(--fs-lg);margin:0 0 2px}
+.sub{color:var(--text2);font-size:var(--fs-base);margin:0 0 10px}
+.chip{display:inline-block;font-size:var(--fs-sm);font-weight:700;padding:2px 10px;border-radius:var(--r-full)}
+.chip.abs{background:var(--red-lt);color:var(--red)}.chip.ok{background:var(--green-lt);color:var(--green)}.chip.wait{background:var(--primary-lt);color:var(--primary)}
+/* from panels.css */
+.pfx{margin:8px 0}
+.pfx-msg{font-size:var(--fs-lg);line-height:24px;margin:12px 0}
+.pfx-quiet{color:var(--text3);font-size:13px;font-weight:400;margin:4px 0 0}
+.pfx-big{width:100%;min-height:56px;border:0;border-radius:var(--r);background:var(--primary);color:var(--surface);font:inherit;font-size:var(--fs-lg);font-weight:700;cursor:pointer}
+.pfx-lnk{background:none;border:0;color:var(--primary);font:inherit;font-weight:600;font-size:14px;min-height:44px;padding:0 4px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.pfx-sub{font-size:13px;color:var(--text2);line-height:20px;margin:4px 0 0}
+.pfx-scans{display:grid;gap:8px;margin:12px 0 16px}
+.pfx-scan{display:flex;gap:12px;align-items:center;font-size:var(--fs-lg);padding:10px 12px;border-radius:var(--r);background:var(--surface2)}
+.pfx-scan b{min-width:44px}.pfx-scan.new{background:var(--primary-lt);border:2px dashed var(--primary)}
+.pfx-scan .pfx-quiet{display:inline;margin:0}
+.pfx-q{font-size:var(--fs-md);font-weight:700;margin:16px 0 8px}.pfx-q.first{margin-top:12px}
+.pfx-req{font-weight:400;font-size:12px;color:var(--text3);margin-left:6px}
+.pfx-pick{display:flex;gap:8px}
+.pfx-pick label{flex:1;display:flex;flex-direction:column;gap:4px;font-size:var(--fs-base);color:var(--text2);font-weight:600}
+.pfx-pick select{min-height:56px;font:inherit;font-size:var(--fs-xl);font-weight:700;text-align:center;border-radius:var(--r);border:2px solid var(--primary);background:var(--surface);color:var(--text);padding:0 8px;width:100%}
+.pfx-says2{margin:12px 0 0;padding:12px;border-radius:var(--r);background:var(--green-lt);font-size:var(--fs-md);line-height:24px}
+.pfx-says2.empty{display:none}.pfx-says2.bad{background:var(--red-lt);color:var(--red);font-weight:600}
+.ac-form{border-top:1px solid var(--border);padding-top:12px;margin-top:4px}
+.ac-form select,.ac-form textarea,.ac-form input{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);width:100%;max-width:420px}
+.ac-form .pfx-pick select{font-size:var(--fs-xl);min-height:56px;border:2px solid var(--primary);border-radius:var(--r);padding:0 8px}
+.ac-form textarea{min-height:88px;resize:vertical}
+.form-label{display:block;font-size:var(--fs-xs);font-weight:700;color:var(--text2);margin:10px 0 6px;text-transform:uppercase;letter-spacing:.07em}
+.form-label:first-child{margin-top:0}
+.bk-quiet{font-weight:400;text-transform:none;letter-spacing:0;color:var(--text3)}
+.ac-help{font-size:var(--fs-xs);color:var(--text3);margin:5px 0 10px;line-height:1.5}
+.ac-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.ac-acts-r{justify-content:flex-end;max-width:420px}
+.ac-you{font-size:var(--fs-base);color:var(--text);background:var(--primary-lt);border-radius:var(--r-sm);padding:8px 10px;margin:6px 0 10px;line-height:1.5;max-width:420px}
+.ac-err{color:var(--red);background:var(--red-lt);border-radius:var(--r-sm);font-weight:600;font-size:var(--fs-base);padding:8px 10px;margin:8px 0;max-width:420px}
+.btn{font:inherit;font-size:var(--fs-base);font-weight:600;min-height:44px;padding:0 18px;border-radius:var(--r-sm);cursor:pointer}
+.btn-primary{background:var(--primary);color:var(--surface);border:1.5px solid var(--primary)}
+.btn-outline{background:transparent;color:var(--primary);border:1.5px solid var(--primary)}
+.ev{border:1px dashed var(--border2);border-radius:var(--r-sm);padding:10px;color:var(--text3);font-size:var(--fs-sm);margin:8px 0;max-width:420px}
+.toast{position:absolute;left:12px;right:12px;bottom:12px;background:var(--text);color:var(--surface);border-radius:var(--r-sm);padding:10px 12px;font-size:var(--fs-base);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* HR card (apRowHtml / apPunchFacts) */
+.ap{border:1px solid var(--border);border-radius:var(--r);padding:12px;margin:10px 0}
+.ap-l1{font-size:var(--fs-md);color:var(--text)}
+.ap-l2{color:var(--text2);font-size:var(--fs-base);line-height:1.4;margin-top:4px;overflow-wrap:anywhere}.ap-l2 b{color:var(--text);font-weight:600}
+.ap-ok{background:var(--green-lt);border-radius:var(--r-sm);padding:0 6px}
+.sam{font-size:var(--fs-xs);color:var(--text3)}
+</style></head>
+<body>
+<div class="rv" data-rv-root>
+<h1>Slice 207 prototype v1 <span class="tag">Sample: made-up people</span></h1>
+<p>Review controls below are not part of the product. The phone below is the product, drawn with the portal's phone sizes (body 15 px, fields 16 px, 44 px targets). The form is live: choose a reason, pick times, press the button.</p>
+<div class="grp" data-rv-grp="emp"><b>Meera</b></div>
+<div class="grp" data-rv-grp="mgr"><b>Her manager</b></div>
+<div class="grp" data-rv-grp="oth"><b>Others</b></div>
+<div class="grp"><b>Look</b><button type="button" data-rv-theme aria-pressed="false">Dark</button></div>
+<div class="note" id="rv-note"></div>
+</div>
+<div class="phone" id="phone" aria-live="off"></div>
+<script>
+"use strict";
+var DAY = "Fri 11 Dec";
+var ALL = [["Forgot to Punch In","You were at work but did not clock in."],["Forgot to Punch Out","You clocked in but did not clock out, so the day looks short."],["Missed Punch Both Ways","Neither clock-in nor clock-out was recorded."],["Marked Absent by Mistake","The day shows as absent but you worked it."],["Work From Home","You worked, from somewhere that is not the office."],["On Duty","Official work away from your usual place of work."],["Field Work","Client visit, site visit or delivery."],["Training","A course, workshop or certification."],["Other","Anything the reasons above do not cover. Please explain below."]];
+var AWAY = ["Work From Home","On Duty","Field Work","Training"];
+var SHIFT = {day:{txt:"9:00 AM to 6:00 PM",from:300,to:1320},night:{txt:"10:00 PM to 6:00 AM",from:1200,to:2040}};
+var S;
+function base(){return {who:"emp",view:"form",reason:"",h:null,m:null,ap:"AM",h2:null,m2:null,ap2:"AM",explain:"",lastN:0,shift:"day",refusal:"",scans:false,toast:""};}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function pad(n){return ("0"+n).slice(-2);}
+function fmt(t){t=t%1440;var h=Math.floor(t/60),m=t%60,a=h>=12?"PM":"AM";h=h%12||12;return h+":"+pad(m)+" "+a;}
+function chosen(x){var h=S["h"+x],m=S["m"+x],ap=S["ap"+x];if(h===null||m===null)return null;return ((h%12)+(ap==="PM"?12:0))*60+m;}
+function picked(){var out=[],sh=SHIFT[S.shift],night=S.shift==="night";[""," 2"].forEach(function(_,i){var t=chosen(i?"2":"");if(t!==null&&night&&t<sh.from)t+=1440;out.push(t);});return out;}
+var NAME="Meera";
+function verdict(){
+  var ts=picked(),sh=SHIFT[S.shift],mgr=S.who==="mgr",who=mgr?NAME:null;
+  if(ts[0]===null||ts[1]===null)return {text:"",bad:false,ok:false};
+  if(Math.abs(ts[0]-ts[1])<5)return {text:"The two times are the same. Pick when "+(mgr?NAME+" came in, and when "+NAME+" left.":"you came in, and when you left."),bad:true,ok:false};
+  if(!mgr){for(var i=0;i<2;i++)if(ts[i]<sh.from||ts[i]>sh.to)return {text:fmt(ts[i])+" is outside the shift\u2019s punch window, which runs "+fmt(sh.from)+" to "+fmt(sh.to)+". Enter the time you really came in or left.",bad:true,ok:false};}
+  if(ts[1]<ts[0])return {text:mgr?NAME+" left before coming in. Check the two times.":"You left before you came in. Check the two times.",bad:true,ok:false};
+  var t=mgr?NAME+" came at <b>"+fmt(ts[0])+"</b>. It will be "+NAME+"\u2019s <b>IN</b>. "+NAME+" left at <b>"+fmt(ts[1])+"</b>. It will be "+NAME+"\u2019s <b>OUT</b>."
+          :"You came at <b>"+fmt(ts[0])+"</b>. It will be your <b>IN</b>. You left at <b>"+fmt(ts[1])+"</b>. It will be your <b>OUT</b>.";
+  if(ts[1]>=1440)t+=" "+fmt(ts[1])+" is on the next day.";
+  return {text:t,bad:false,ok:true};
+}
+function picker(x){
+  var H=S["h"+x],M=S["m"+x],AP=S["ap"+x],hr="",mn="",i;
+  for(i=1;i<=12;i++)hr+='<option value="'+i+'"'+(H===i?" selected":"")+'>'+i+'</option>';
+  for(i=0;i<60;i+=5)mn+='<option value="'+i+'"'+(M===i?" selected":"")+'>'+pad(i)+'</option>';
+  return '<div class="pfx-pick"><label>Hour<select aria-label="Hour" data-pk="h'+x+'"><option value="">--</option>'+hr+'</select></label>'
+   +'<label>Minute<select aria-label="Minute" data-pk="m'+x+'"><option value="">--</option>'+mn+'</select></label>'
+   +'<label>AM / PM<select aria-label="AM or PM" data-pk="ap'+x+'"><option'+(AP==="AM"?" selected":"")+'>AM</option><option'+(AP==="PM"?" selected":"")+'>PM</option></select></label></div>';
+}
+function many(){return S.who==="mgr"&&S.lastN>0;}
+function timesBlock(){
+  var mgr=S.who==="mgr",v=verdict();
+  if(many())return '<div class="ac-you" id="tm" role="status">No times for several days. They may stay held.<br>For hours, send one day at a time.</div>';
+  return '<div id="tm">'
+   +'<p class="pfx-q first">'+(mgr?"When did "+NAME+" come in?":"When did you come in?")+'<span class="pfx-req">Required</span></p>'+picker("")
+   +'<p class="pfx-q">'+(mgr?"When did "+NAME+" leave?":"When did you leave?")+'<span class="pfx-req">Required</span></p>'+picker("2")
+   +'<p class="ac-help">'+(mgr?"HR sees these as times you typed for "+NAME+", not scans.":"HR sees these as times you typed, not scans.")+'</p>'
+   +'<div id="says" class="pfx-says2'+(v.bad?" bad":"")+(v.text?"":" empty")+'" role="'+(v.bad?"alert":"status")+'" aria-live="polite">'+v.text+'</div></div>';
+}
+function lastBox(){
+  var d=["Fri 11 Dec","Sat 12 Dec","Sun 13 Dec"];
+  return '<label class="form-label" for="last">Last day <span class="bk-quiet">Up to 7 days</span></label>'
+   +'<select id="last" data-last>'+d.map(function(x,i){return '<option value="'+i+'"'+(S.lastN===i?" selected":"")+'>'+x+'</option>';}).join("")+'</select>'
+   +'<p class="ac-help">First day: '+DAY+'. Leave the last day as it is to ask for one day only.</p>'
+   +(S.lastN>0?'<p class="ac-help">Covers '+(S.lastN+1)+' days, '+DAY+' to '+d[S.lastN]+'.</p>':"");
+}
+function form(){
+  var mgr=S.who==="mgr",list=S.scans?ALL:ALL.filter(function(r){return AWAY.indexOf(r[0])>=0;});
+  var r=ALL.filter(function(x){return x[0]===S.reason;})[0],away=AWAY.indexOf(S.reason)>=0&&!S.scans;
+  var becomes=S.reason==="Work From Home"?"Work From Home":"Present";
+  return '<div class="ac-form" id="form"><label class="form-label" for="reason">What went wrong?</label>'
+   +'<select id="reason" data-reason><option value="">Choose a reason\u2026</option>'+list.map(function(x){return '<option'+(S.reason===x[0]?" selected":"")+'>'+x[0]+'</option>';}).join("")+'</select>'
+   +(mgr?lastBox():"")
+   +'<p class="ac-help">'+(r?esc(r[1])+" <b>The day would be marked "+becomes+".</b>":"Pick the one that matches. It decides what the day becomes if HR agrees.")+'</p>'
+   +(away?timesBlock():"")
+   +(mgr?'<label class="form-label" for="explain">Reason <span class="pfx-req">Required</span></label><textarea id="explain" data-explain placeholder="Say briefly what happened.">'+esc(S.explain)+'</textarea>'
+        :'<label class="form-label" for="explain">Anything HR should know</label><textarea id="explain" data-explain placeholder="Say briefly what happened.">'+esc(S.explain)+'</textarea>')
+   +(mgr?'<p class="ac-you">HR decides this. Your name goes on the request, so they know you are standing behind it.</p>':'<div class="ev">File block: unchanged, not drawn.</div>')
+   +'<p class="ac-err" id="refusal" role="alert" tabindex="-1"'+(S.refusal?"":" hidden")+'>'+esc(S.refusal)+'</p>'
+   +'<div class="ac-acts'+(mgr?" ac-acts-r":"")+'">'+(mgr?'<button class="btn btn-outline" data-act="cancel">Cancel</button>':"")
+   +'<button class="btn btn-primary" data-act="send">Ask HR to fix this day</button>'+(mgr?"":'<button class="btn btn-outline" data-act="cancel">Cancel</button>')+'</div></div>';
+}
+function dayPanel(){
+  var mgr=S.who==="mgr";
+  if(S.scans)return '<h2>'+DAY+'</h2><p class="sub"><span class="chip ok">Present</span> &nbsp;Shift 9:00 AM to 6:00 PM</p><div class="pfx-scans"><div class="pfx-scan"><b>IN</b><span>9:12 AM <span class="pfx-quiet">machine</span></span></div><div class="pfx-scan"><b>OUT</b><span>6:40 PM <span class="pfx-quiet">machine</span></span></div></div><p class="pfx-sub">Nothing to do on this day.</p>'
+    +'<p><button class="pfx-lnk" type="button">Something wrong? Tell HR</button></p>'+form();
+  var sh=SHIFT[S.shift].txt;
+  if(mgr)return '<h2>'+NAME+' Rao</h2><p class="sub">'+DAY+' &middot; <span class="chip abs">Absent</span> &middot; Shift '+sh+'</p><p class="pfx-sub">There are no scans on this day.</p>'+form();
+  return '<h2>'+DAY+'</h2><p class="sub"><span class="chip abs">Absent</span> &nbsp;Shift '+sh+'</p>'
+   +'<div class="pfx"><p class="pfx-msg">There are no scans on this day. Your shift is '+sh+'.<br><span class="pfx-quiet">Did you work? Add when you came in and when you left.</span></p>'
+   +'<button type="button" class="pfx-big" data-act="noop">Add missing time</button></div>'
+   +'<p><button class="pfx-lnk" type="button">Something wrong? Tell HR</button></p>'+form();
+}
+function sent(){
+  var ts=picked();
+  return '<h2>'+DAY+'</h2><p class="sub"><span class="chip wait">Waiting for HR</span></p>'
+   +'<div class="pfx-scans"><div class="pfx-scan new"><b>IN</b><span>'+fmt(ts[0])+' <span class="pfx-quiet">(you asked for this)</span></span></div><div class="pfx-scan new"><b>OUT</b><span>'+fmt(ts[1])+' <span class="pfx-quiet">(you asked for this)</span></span></div></div>'
+   +'<p class="pfx-sub">Reason: '+esc(S.explain||"Client visit, Noida")+'</p><p><button class="pfx-lnk" type="button">Take it back</button></p>'
+   +'<p class="pfx-sub">Nothing changes until HR says yes.</p>';
+}
+function card(name,reason,facts,after,btn){return '<div class="ap"><div class="ap-l1"><b>'+name+'</b> &middot; '+reason+' &middot; '+DAY+'</div>'+facts+'<div class="ap-l2">If approved: <span class="ap-ok">'+after+'</span></div>'+(btn?'<div class="ac-acts ac-acts-r"><button class="btn btn-outline">Decline</button><button class="btn btn-primary">Approve</button></div>':"")+'</div>';}
+function hr(){
+  return '<h2>Waiting for you</h2><p class="sub">Two requests. <span class="tag">Sample</span></p>'
+   +card("Meera Rao","On Duty",'<div class="ap-l2"><b>Asks to add 9:40 AM as IN, 6:15 PM as OUT</b> &middot; typed by the employee, not scanned</div><div class="ap-l2">Reason: Client visit, Noida</div><div class="ap-l2">Now: Absent &middot; 0h</div>',"9:40 AM to 6:15 PM &middot; Present &middot; 8h 35m &middot; paid",1)
+   +card("Dev Kulkarni","Work From Home",'<div class="ap-l2"><b>Arjun Nair (manager)</b> asked to add 9:30 AM as IN, 5:45 PM as OUT. Worked from home, laptop.</div><div class="ap-l2"><b>Asks to add 9:30 AM as IN, 5:45 PM as OUT</b> &middot; typed by Arjun Nair (manager), not scanned</div><div class="ap-l2">Now: Absent &middot; 0h</div>',"9:30 AM to 5:45 PM &middot; Work From Home &middot; 8h 15m &middot; paid",1)
+   +'<p class="pfx-sub">Both cards are the existing HR card. No new line: the reason is in the first line, the typed times in the second.</p>';
+}
+function half(){
+  return '<h2>Half day with times</h2><p class="sub">Seen on Desk or by a direct call. The phone form has no half-day box. <span class="tag">Server refusal only</span></p>'
+   +'<p class="ac-err" role="alert">A half day cannot have times. Remove one of them.</p>';
+}
+function paint(){
+  var p=document.getElementById("phone"),body;
+  if(S.view==="sent")body=sent();else if(S.view==="hr")body=hr();else if(S.view==="half")body=half();else body=dayPanel();
+  p.innerHTML='<div class="bar"><span>'+(S.view==="hr"?"HR, approvals":(S.who==="mgr"?"Arjun Nair, team":"My attendance"))+'</span><span class="tag">Sample</span></div><div class="pg">'+body+'</div>'+(S.toast?'<div class="toast" role="status">'+esc(S.toast)+'</div>':"");
+}
+var SCENES=[
+ ["emp","Start","emp0",function(){},"The Tell HR form on a day with no scan. Only the four away reasons are offered (ALV-770). No boxes yet."],
+ ["emp","On Duty","empod",function(){S.reason="On Duty";},"Two boxes appear, empty. Nothing is pre-filled."],
+ ["emp","Work From Home","empwfh",function(){S.reason="Work From Home";},"Same boxes."],
+ ["emp","Field Work","empfw",function(){S.reason="Field Work";},"Same boxes."],
+ ["emp","Training","emptr",function(){S.reason="Training";},"Same boxes."],
+ ["emp","Times filled","empok",function(){S.reason="On Duty";S.h=9;S.m=40;S.h2=6;S.m2=15;S.ap2="PM";S.explain="Client visit, Noida";},"Both picked. The line under them says what will be recorded. Change the reason: the times stay."],
+ ["emp","Left one empty","empmiss",function(){S.reason="Field Work";S.h=9;S.m=40;S.after=function(){send();};},"Send is never greyed. It says what is missing, beside the button."],
+ ["emp","Out before in","empoob",function(){S.reason="On Duty";S.h=6;S.m=15;S.ap="PM";S.h2=9;S.m2=40;},"Left at 9:40 AM, came in at 6:15 PM. Refused in words. A forgotten PM lands here too."],
+ ["emp","Outside window","empwin",function(){S.reason="On Duty";S.h=4;S.m=0;S.h2=6;S.m2=15;S.ap2="PM";},"Existing ALV-770 sentence, unchanged."],
+ ["emp","Night shift","empnight",function(){S.shift="night";S.reason="Field Work";S.h=10;S.m=5;S.ap="PM";S.h2=5;S.m2=55;},"Shift 10 PM to 6 AM. 5:55 AM is accepted and the line says it is the next day."],
+ ["emp","After sending","empsent",function(){S.view="sent";S.reason="On Duty";S.h=9;S.m=40;S.h2=6;S.m2=15;S.ap2="PM";S.explain="Client visit, Noida";S.toast="Sent to HR.";},"The existing waiting view, with the typed times marked. Existing."],
+ ["emp","Day with scans","empscan",function(){S.scans=true;S.reason="On Duty";},"Day that already has scans: the full reason list, no boxes. Unchanged."],
+ ["mgr","One day","mgr1",function(){S.who="mgr";S.reason="On Duty";S.h=9;S.m=40;S.h2=6;S.m2=15;S.ap2="PM";S.explain="Client visit, Noida. She told me by phone.";},"Same boxes, third person. Button on the right, as the portal's manager forms."],
+ ["mgr","Several days","mgr2",function(){S.who="mgr";S.reason="On Duty";S.lastN=1;S.explain="Client visits, all week.";},"Last day moved on: the boxes go, a short note takes their place."],
+ ["oth","HR decides","hr",function(){S.who="hr";S.view="hr";},"What HR sees: the reason and the two typed times."],
+ ["oth","Half day","half",function(){S.view="half";},"A refusal HR or a direct call can meet. Not reachable from the phone form."]
+];
+function load(id){
+  var sc=SCENES.filter(function(x){return x[2]===id;})[0]||SCENES[0];
+  S=base();sc[3]();paint();
+  document.getElementById("rv-note").textContent=sc[4];
+  var bs=document.querySelectorAll("[data-rv-scene]");for(var i=0;i<bs.length;i++)bs[i].setAttribute("aria-pressed",String(bs[i].getAttribute("data-rv-scene")===sc[2]));
+  if(S.after){var f=S.after;S.after=null;f();}
+}
+function send(){
+  var away=AWAY.indexOf(S.reason)>=0&&!S.scans,mgr=S.who==="mgr";
+  if(!S.reason){S.refusal="Please choose a reason.";}
+  else if(mgr&&!S.explain.trim()){S.refusal="Write a reason so HR can decide.";}
+  else if(away&&!many()){
+    var ts=picked(),v=verdict();
+    if(ts[0]===null||ts[1]===null)S.refusal=mgr?"Add when "+NAME+" came in and when "+NAME+" left.":"Add when you came in and when you left.";
+    else if(v.bad)S.refusal=v.text.replace(/<[^>]+>/g,"");
+    else S.refusal="";
+  } else S.refusal="";
+  if(S.refusal){S.toast="";paintKeep();var r=document.getElementById("refusal");if(r){r.hidden=false;r.focus();}return;}
+  S.toast=mgr?"Sent to HR.":"Sent to HR.";
+  if(!mgr){S.view="sent";}else{S.view="form";S.toast="Sent to HR.";}
+  paint();
+}
+function paintKeep(){paint();}
+document.addEventListener("change",function(e){
+  var t=e.target,id=t.id;
+  if(t.hasAttribute("data-pk")){var k=t.getAttribute("data-pk");S[k]=k.slice(0,2)==="ap"?t.value:(t.value===""?null:+t.value);S.refusal="";
+    var v=verdict(),s=document.getElementById("says"),r=document.getElementById("refusal");
+    if(s){s.className="pfx-says2"+(v.bad?" bad":"")+(v.text?"":" empty");s.setAttribute("role",v.bad?"alert":"status");s.innerHTML=v.text;}
+    if(r)r.hidden=true;}
+  else if(t.hasAttribute("data-reason")){S.reason=t.value;S.refusal="";paint();var el=document.getElementById("reason");if(el)el.focus();}
+  else if(t.hasAttribute("data-last")){S.lastN=+t.value;S.refusal="";paint();var el2=document.getElementById("last");if(el2)el2.focus();}
+});
+document.addEventListener("input",function(e){if(e.target.hasAttribute("data-explain"))S.explain=e.target.value;});
+document.addEventListener("click",function(e){
+  var b=e.target.closest("[data-act]");if(b){var a=b.getAttribute("data-act");if(a==="send")send();else if(a==="cancel"){S=base();S.view="form";document.getElementById("rv-note").textContent="Cancel closes the form.";paint();}return;}
+  var sc=e.target.closest("[data-rv-scene]");if(sc){location.hash=sc.getAttribute("data-rv-scene");load(sc.getAttribute("data-rv-scene"));return;}
+  var th=e.target.closest("[data-rv-theme]");if(th){var d=document.documentElement.getAttribute("data-theme")==="dark";document.documentElement.setAttribute("data-theme",d?"light":"dark");th.setAttribute("aria-pressed",String(!d));th.textContent=d?"Dark":"Light";}
+});
+SCENES.forEach(function(sc){var g=document.querySelector('[data-rv-grp="'+sc[0]+'"]');var b=document.createElement("button");b.type="button";b.setAttribute("data-rv-scene",sc[2]);b.setAttribute("aria-pressed","false");b.textContent=sc[1];g.appendChild(b);});
+load((location.hash||"").slice(1)||"emp0");
+</script></body></html>

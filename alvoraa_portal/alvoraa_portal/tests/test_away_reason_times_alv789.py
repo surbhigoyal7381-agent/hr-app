@@ -114,7 +114,7 @@ class AwayTimes(base.PunchFixCase):
 	def test_a_half_day_cannot_carry_times_and_a_range_cannot_either(self):
 		self.absent_day()
 		self.refused(lambda: self.raise_with_times("On Duty", half_day=1, half_day_date=self.day),
-		             "A half day cannot carry times")
+		             "A half day cannot have times")
 		frappe.set_user(self.emp_user)
 		try:
 			self.refused(lambda: ac.raise_correction(self.day, frappe.utils.add_days(self.day, 1), "On Duty", "Training week",
@@ -122,6 +122,23 @@ class AwayTimes(base.PunchFixCase):
 			             "Times can be added to one day at a time")
 		finally:
 			frappe.set_user("Administrator")
+
+	def test_left_before_came_in_is_refused_in_words_for_the_employee_and_for_hr_and_is_not_swapped(self):
+		"""Owner point 2 (24 Dec): never record the earlier time as IN quietly on a day shift."""
+		self.absent_day()
+		self.refused(lambda: self.raise_with_times("On Duty", times=("18:15", "09:40")),
+		             "You left before you came in. Check the two times.")
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "from_date": self.day}))
+		frappe.set_user(self.hr)
+		try:
+			with self.assertRaises(frappe.ValidationError) as cm:
+				frame = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+				                        "reason": "On Duty", "explanation": "Client visit", "alvoraa_missing_time": "18:15",
+				                        punch_fix.SECOND: "09:40", "alvoraa_review_status": "Waiting"})
+				frame.insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertIn("left before coming in. Check the two times.", str(cm.exception))
 
 	# ── times are a must on a one-day no-scan Absent day ─────────────────
 	def test_no_time_away_request_is_refused_on_a_one_day_no_scan_absent_day_at_the_employee_door_in_exact_words(self):

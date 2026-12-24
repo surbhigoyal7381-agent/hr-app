@@ -525,8 +525,7 @@ def validate(doc, method=None):
 		refuse_no_time_on_no_punch_day(doc, "filing")
 		# ALV-789 (owner, 24 Dec): a half day is not judged from typed times. Said on every door.
 		if doc.reason in AWAY_REASONS and held_day._has_time(doc) and cint(doc.half_day):
-			frappe.throw(_("A half day cannot carry times. Send the times without the half day, or send the half "
-			               "day without times."))
+			frappe.throw(_("A half day cannot have times. Remove one of them."))
 	if doc.docstatus or not is_punch_fix(doc):
 		return
 
@@ -602,6 +601,15 @@ def _in_order(doc, row, aside):
 		logs = counted(doc.employee, doc.from_date, aside)
 		first = logs[0].time if logs else None
 		a, b = (held_day.extra_when(shift, doc.from_date, t, first) for t in times)
+		if a > b and doc.reason in AWAY_REASONS and doc.is_new():
+			# ALV-789 (owner, 24 Dec): the two boxes are "came in" and "left". Sorting them quietly would record the
+			# opposite of what the person typed (a 12-hour clock left on AM, say). A night shift is not affected:
+			# `extra_when` has already moved its early-morning time to the next day, so it is in order here.
+			login = frappe.db.get_value("Employee", doc.employee, "user_id")
+			if frappe.session.user == login:
+				frappe.throw(_("You left before you came in. Check the two times."))
+			first_name = (frappe.db.get_value("Employee", doc.employee, "employee_name") or "").split(" ")[0] or _("They")
+			frappe.throw(_("{0} left before coming in. Check the two times.").format(first_name))
 		if a > b:
 			times.reverse()
 			doc.alvoraa_missing_time = times[0].strftime("%H:%M:%S")

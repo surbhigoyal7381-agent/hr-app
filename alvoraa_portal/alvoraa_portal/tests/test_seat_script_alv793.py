@@ -14,11 +14,11 @@ import frappe
 
 import hrms.alvoraa_org_structure.register as register
 from alvoraa_portal.tests.test_leaver_seat_208 import Seat208
-from hrms.alvoraa_org_structure.tests.test_org_structure import _gender, ensure_company
+from hrms.alvoraa_org_structure.tests.test_org_structure import _company, _gender
 
 ASSIGNMENT = register.ASSIGNMENT
 AS_AT = "2026-12-24"
-COMPANY = "S208 Script Co"
+COMPANY = None     # the site's own first company, set in setUp: a new company would change what _company() returns for every later test module
 
 
 def script():
@@ -37,7 +37,8 @@ def script():
 class TestTheSeatScript(Seat208):
 	def setUp(self):
 		super().setUp()
-		ensure_company(COMPANY, "S208S")
+		global COMPANY
+		COMPANY = _company()
 		self.script = script()
 		self.out = tempfile.mkdtemp(prefix="alv793-test-")
 		self.north, self.south = self.branch("S208 North"), self.branch("S208 South")
@@ -119,9 +120,11 @@ class TestTheSeatScript(Seat208):
 			self.assertTrue(os.path.exists(os.path.join(self.out, name)), name)
 		text = open(os.path.join(self.out, "1-leavers-to-free.csv"), encoding="utf-8-sig").read()
 		self.assertIn("Marked Inactive - please confirm", text)
-		self.assertEqual(sorted(r["employee"] for r in plan["leavers"]), sorted([self.anil, self.idle]))
-		self.assertEqual([r["employee"] for r in plan["deletes"]], [self.early])
-		self.assertEqual([r["employee"] for r in plan["look"]], [self.u5])
+		mine = {self.anil, self.idle, self.early, self.u5}
+		self.assertEqual(sorted(r["employee"] for r in plan["leavers"] if r["employee"] in mine),
+		                 sorted([self.anil, self.idle]))
+		self.assertEqual([r["employee"] for r in plan["deletes"] if r["employee"] in mine], [self.early])
+		self.assertIn(self.u5, [r["employee"] for r in plan["look"]])
 
 	def test_apply_is_refused_without_a_dry_run_and_when_the_plan_has_moved(self):
 		with self.assertRaises(SystemExit):

@@ -8267,12 +8267,12 @@ function acAtRender() {
     + '<p class="pfx-q" id="ac-at-q2">' + gpEsc(mgr ? drT("When did {0} leave?", [name]) : drT("When did you leave?")) + req + "</p>"
     + '<div role="group" aria-labelledby="ac-at-q2">' + pfxPicker("2", acAT, "acAtPick(&quot;") + "</div>"
     + '<p class="ac-help">' + gpEsc(mgr ? drT("HR sees these as times you typed for {0}, not scans.", [name]) : drT("HR sees these as times you typed, not scans.")) + "</p>"
-    + '<div id="ac-at-says" class="pfx-says2' + (v.bad ? " bad" : "") + (v.text ? "" : " empty") + '" role="' + (v.bad ? "alert" : "status") + '" aria-live="polite">' + v.text + "</div>";
+    + '<div id="ac-at-says" class="pfx-says2' + (v.bad ? " bad" : "") + (v.text ? "" : " empty") + '" role="' + (v.bad ? "alert" : "status") + '" aria-live="polite">' + (v.bad ? gpEsc(v.text) : v.text) + "</div>";   /* a red line is plain text; a green one is already escaped markup */
 }
 window.acAtPick = function (key, v) {
   acAT[key] = key.slice(0, 2) === "ap" ? v : (v === "" ? null : +v);
   var v2 = acAtVerdict(), says = document.getElementById("ac-at-says"), r = document.getElementById("ac-refusal");
-  if (says) { says.innerHTML = v2.text; says.className = "pfx-says2" + (v2.bad ? " bad" : "") + (v2.text ? "" : " empty"); says.setAttribute("role", v2.bad ? "alert" : "status"); }
+  if (says) { says.innerHTML = v2.bad ? gpEsc(v2.text) : v2.text; says.className = "pfx-says2" + (v2.bad ? " bad" : "") + (v2.text ? "" : " empty"); says.setAttribute("role", v2.bad ? "alert" : "status"); }
   if (r) { r.textContent = ""; r.style.display = "none"; }
 };
 
@@ -8349,6 +8349,8 @@ window.acSubmit = async function (date) {
     var tv = acAtVerdict(), ab = document.getElementById("ac-refusal"), nm = acAtName();
     var say = tv.ok ? "" : tv.bad ? tv.text
       : other ? drT("Add when {0} came in and when {0} left.", [nm]) : drT("Add when you came in and when you left.");
+    /* The server wants words with a timed request, and the box looks optional: say so first, in the server's own sentence. */
+    if (!say && !other && !(explain || "").trim()) say = drT("Say why, so HR can decide. A reason is needed on every request.");
     if (say) {
       if (ab) { ab.textContent = say.replace(/<[^>]+>/g, ""); ab.style.display = ""; ab.focus(); }
       return;

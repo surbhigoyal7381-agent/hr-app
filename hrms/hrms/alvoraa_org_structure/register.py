@@ -934,16 +934,12 @@ def end_assignment(name, on_date=None):
 	return _end(a, getdate(on_date or nowdate()))
 
 
-def _end(a, out_from, leaving=False):
+def _end(a, out_from):
 	"""End one assignment from `out_from`, with no permission check.
 
 	The body of `end_assignment`, kept apart so a person marked Left can have
 	their seats ended by the Employee save (slice 208) without needing a right
 	on positions. The caller has already decided this is allowed.
-
-	`leaving` is for that caller: somebody who has gone does not carry on
-	approving, so their cover's approvals come back when their last day is
-	today as well as when it is past.
 	"""
 	last_day = add_days(out_from, -1)
 
@@ -981,8 +977,7 @@ def _end(a, out_from, leaving=False):
 	# Only once the cover is genuinely over: an end date still in the future
 	# means they are covering until then, and the approvals are still theirs.
 	restored = 0
-	if a.get("delegated_approvals") and (
-			str(last_day) < str(nowdate()) or (leaving and str(last_day) == str(nowdate()))):
+	if a.get("delegated_approvals") and str(last_day) < str(nowdate()):
 		restored = len(a.delegated_approvals)
 		a.restore_delegation()
 
@@ -1023,16 +1018,12 @@ def free_seats_of_leaver(doc, method=None):
 	frappe.db.release_savepoint(point)
 
 
-# DECISION PENDING (owner, ALV-793 with ALV-791). A person marked Left with a last day
-# that is still in the future. True: the end date is written now. The link then ends by
-# itself on that day, but the date sits on the assignment, which every role with Read on
-# Alvoraa Position Assignment can read (HR Manager and System Manager, and any role a tenant
-# adds). The chart hides the same notice from most readers (`_may_see_who_is_leaving`).
-# False: the link stays open until the day has passed and a later call closes it - this
-# function, called again from a nightly job, or by saving the employee again. Until the
-# owner decides, nothing future is written.
-WRITE_FUTURE_LAST_DAY = False
-
+# DECIDED (owner, 24 Dec 2026, ALV-793 with ALV-791: "store nothing now, the nightly check empties
+# the seat"). A last day that has not passed yet (tomorrow, or today itself: the cut-off is
+# "strictly before today") writes nothing. The date stays on the Employee record, where the
+# chart already hides it from most readers; storing it on the assignment would let every role
+# that can read assignments see it. The ALV-791 nightly job calls free_seats again once the
+# day has passed.
 
 def free_seats(employee, last_day=None):
 	"""End every seat `employee` holds on `last_day` (the last day they held it).
@@ -1051,15 +1042,15 @@ def free_seats(employee, last_day=None):
 	  - A link that began AFTER the last day is deleted ONLY when the employee's
 	    status is Left (it was never held). For anybody else it is left alone, so a
 	    stale last day after a rehire cannot remove a seat they hold now.
-	  - A last day in the future writes nothing unless WRITE_FUTURE_LAST_DAY is on;
-	    the date comes back as `waiting_until`.
+	  - A last day that is today or later writes nothing; the date comes back as
+	    `waiting_until`, and the nightly job calls this again once it has passed.
 	The caller decides whether the person has really gone. This does not check.
 	"""
 	today = getdate(nowdate())
 	if not last_day:
 		last_day = frappe.db.get_value("Employee", employee, "relieving_date")
 	last = getdate(last_day) if last_day else add_days(today, -1)
-	if last > today and not WRITE_FUTURE_LAST_DAY:
+	if last >= today:
 		return {"ended": 0, "deleted": 0, "waiting_until": str(last)}
 	gone = frappe.db.get_value("Employee", employee, "status") == "Left"
 	ended = deleted = 0
@@ -1073,7 +1064,7 @@ def free_seats(employee, last_day=None):
 				frappe.delete_doc(ASSIGNMENT, r.name, force=True, ignore_permissions=True)
 				deleted += 1
 			continue
-		_end(frappe.get_doc(ASSIGNMENT, r.name), add_days(last, 1), leaving=True)
+		_end(frappe.get_doc(ASSIGNMENT, r.name), add_days(last, 1))
 		ended += 1
 	return {"ended": ended, "deleted": deleted, "waiting_until": None}
 

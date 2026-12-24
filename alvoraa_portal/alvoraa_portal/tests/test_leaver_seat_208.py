@@ -132,7 +132,7 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		self.assertTrue(frappe.db.exists("Deleted Document",
 		                                 {"deleted_doctype": ASSIGNMENT, "deleted_name": link.name}))
 
-	def test_a_future_last_day_writes_nothing_until_the_owner_decides(self):
+	def test_a_future_last_day_writes_nothing(self):
 		"""ALV-791's privacy rule: a stored future end date can be read by anybody who may read
 		the assignment, and gives away a notice the chart hides."""
 		seat = self.pos("Store Manager Ambala 208", seats=1)
@@ -144,14 +144,15 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		self.assertEqual(register.free_seats(anil, future),
 		                 {"ended": 0, "deleted": 0, "waiting_until": future})
 
-	def test_the_one_marked_place_turns_future_dates_back_on(self):
+	def test_a_last_day_of_today_writes_nothing_either(self):
+		"""Owner's cut-off is "strictly before today": the seat is emptied by the nightly check."""
 		seat = self.pos("Store Manager Ambala 208", seats=1)
 		anil = self.emp("Anil208")
 		self.assign(anil, seat.name)
-		future = add_days(nowdate(), 10)
-		with mock.patch.object(register, "WRITE_FUTURE_LAST_DAY", True):
-			self.leave(anil, future)
-		self.assertEqual(str(self.links(anil)[0].to_date), future)
+		self.leave(anil, nowdate())
+		self.assertIsNone(self.links(anil)[0].to_date)
+		self.assertEqual(register.free_seats(anil, nowdate()),
+		                 {"ended": 0, "deleted": 0, "waiting_until": nowdate()})
 
 	def test_a_person_who_is_not_left_never_loses_a_link_that_began_after_a_stale_last_day(self):
 		"""The contract for a caller such as a nightly job: a rehire with an old relieving_date."""
@@ -237,11 +238,11 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		self.assign(anil, b.name, weight=50, is_primary=0)
 		real, calls = register._end, []
 
-		def second_one_fails(link, out_from, leaving=False):
+		def second_one_fails(link, out_from):
 			calls.append(link.name)
 			if len(calls) == 2:
 				raise RuntimeError("boom")
-			return real(link, out_from, leaving=leaving)
+			return real(link, out_from)
 
 		with mock.patch.object(register, "_end", side_effect=second_one_fails):
 			self.leave(anil, "2026-12-20")
@@ -262,7 +263,7 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		frappe.set_user("Administrator")
 		self.assertEqual(str(self.links(anil)[0].to_date), "2026-12-20")
 
-	def test_an_acting_links_handed_over_approvals_come_back_when_the_last_day_is_today(self):
+	def test_an_acting_links_handed_over_approvals_come_back_when_the_last_day_has_passed(self):
 		boss_seat = self.pos("Boss Seat 208", seats=1)
 		team_seat = self.pos("Team Seat 208", parent=boss_seat.name, seats=1)
 		acting = self.emp("Acting208")
@@ -274,7 +275,7 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		link.db_update()
 		for row in link.delegated_approvals:
 			row.db_update()
-		self.leave(acting, nowdate())
+		self.leave(acting, add_days(nowdate(), -1))
 		self.assertEqual(frappe.db.count("Alvoraa Delegated Approval", {"parent": link.name}), 0)
 
 	def test_after_the_leaver_goes_a_replacement_can_take_the_seat(self):

@@ -13,8 +13,8 @@ status: BUILT LOCALLY. Not pushed. Nothing run on dev or production. The DTC scr
 
 ## Bad news first
 
-1. **One owner decision is still open and is built as a single switch, set to the safe side.** A person marked Left with a last day still in the future: `WRITE_FUTURE_LAST_DAY = False` in `register.py`. With it off, nothing is written until the day has passed, so the leaver stays on the chart until something calls `free_seats` again. **Nothing in this slice calls it again.** The other session's nightly job is meant to. Until it exists, a future-dated leaver keeps the seat past their last day unless HR saves the Employee again.
-2. **`test_register_fill_194.test_the_seat_reports_the_soonest_last_day` fails.** It is not caused by this work (see "Test runs"): it hard-codes 1 Nov 2026, which is now in the past.
+1. **Slice 208 alone does not free a future-dated leaver's seat, and must not go to DTC production before the ALV-791 nightly job is on the same build.** Owner, 24 Dec 2026: "store nothing now, the nightly check empties the seat". A person marked Left with a last day that has not passed writes nothing; the leaver stays on the chart until the nightly job calls `free_seats` after that day. **Nothing in this slice calls it again.** A last day equal to today also waits: that is my reading of her ALV-791 cut-off "strictly before today" as relayed, not her own words.
+2. `test_register_fill_194.test_the_seat_reports_the_soonest_last_day` was red (hard-coded 1 Nov 2026). It passes now: ALV-791's commit `221e8057` made the test dates not expire (62 run, 2 skipped, OK, run on this head).
 3. **The script has run only against a made-up fixture** on a test site. Nobody has read its sheets with real data, and the 10 Inactive DTC rows have no last day, so those depend on the owner reading the sheet.
 4. **Joiner auto-seat is a new way for a seat link to be created without anyone holding a right on positions.** The saver of an Employee with a chosen designation and branch can end up in a seat. It writes nothing on the Employee (no approvals, no reports_to). Flagged for the reviewer.
 
@@ -35,22 +35,18 @@ No new DocType, field, endpoint, scheduled job, cache or index. No reader of sea
 `hrms.alvoraa_org_structure.register.free_seats(employee, last_day=None)` returns `{"ended": n, "deleted": n, "waiting_until": date or None}`.
 - With no `last_day`, the employee's own `relieving_date` is used when one is set; with neither, the last day is yesterday (they are out from today).
 - A link that began after the last day is deleted only when the employee's status is Left. For anyone else it is left alone, so a stale relieving date after a rehire cannot remove a seat. The delete is not permanent: the link goes to Deleted Documents (review S7).
-- A last day later than today writes nothing and comes back as `waiting_until` (until the switch is turned on).
+- A last day that is today or later writes nothing and comes back as `waiting_until`. No switch (owner, 24 Dec 2026).
 - A link already ending on or before the last day is left alone, so a second call changes nothing.
 - It does not decide whether the person has really gone. The caller does.
 - No permission check; it is meant to be called from a hook or a job.
 
-## The future-last-day question (for the owner)
+## The future-last-day decision (owner, 24 Dec 2026)
 
-Proven from the code: `to_date` on `Alvoraa Position Assignment` is readable by the roles with Read on that doctype: HR Manager and System Manager in the shipped file, and any role a tenant adds in Role Permissions Manager (this repo's own tests add HR User). The seat APIs I read (`what_they_hold`, `where_does_this_person_sit`, `position_table`, `_people_in`) read `to_date` but do not return it; the cover report `long_running_cover` does, for HR only. The chart's `leaving` flag comes from `Employee.relieving_date` and is gated by `_may_see_who_is_leaving`.
+Her words: "store nothing now, the nightly check empties the seat". Built as one behaviour, no switch (`WRITE_FUTURE_LAST_DAY` and its test are deleted). Why it was asked: `to_date` on `Alvoraa Position Assignment` is readable by every role with Read on that doctype (HR Manager, System Manager, and any role a tenant adds), which can be wider than who may see the notice on the chart, so a stored future date could leak it. The date stays on `Employee.relieving_date`.
 
-| | A: write the date now (`WRITE_FUTURE_LAST_DAY = True`) | B: leave open until the day has passed (the built default) |
-|---|---|---|
-| The seat empties | By itself on the day, no job needed | Only when something calls `free_seats` after the day: the nightly job, or another save of the Employee |
-| Who can read the notice date | Anyone with Read on the assignment, which can be wider than who may see the notice on the chart | Nobody extra: the notice stays on the Employee record |
-| Risk | A notice leaks through the Desk list or report view | A gap of up to a day, or longer if the nightly job is late; the leaver is still drawn |
-
-Also for the owner: a last day equal to today is written now (it is not a future date). The ALV-791 wording was "strictly before today". Say if today should wait too.
+- Last day before today: written now, seat shows Vacant from the next day.
+- Last day today or later: nothing written; `free_seats` returns `waiting_until`. **Today waiting is my reading** of "strictly before today", not her words.
+- The ALV-791 nightly job (other session) must call `free_seats(employee)` for people whose last day has passed. **Slice 208 must not reach DTC production before that job is on the same build.** `_end` lost its `leaving` argument because a last day of today can no longer reach it.
 
 ## Acceptance, against the approved decisions
 
@@ -74,7 +70,7 @@ Also for the owner: a last day equal to today is written now (it is not a future
 
 ## Test runs
 
-Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `test_site` made fresh with erpnext, hrms and alvoraa_portal. **alvoraa_goals is not installed on it.** Run on the head after the review fixes, which is rebased on `origin/dev` at `e272696d`. The rebase brought in **four** commits (`3dee3e6e`, `e1848b43`, `b7d41e08`, `e272696d`); none touches my files (checked with `git diff --stat`).
+Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `test_site` made fresh with erpnext, hrms and alvoraa_portal. **alvoraa_goals is not installed on it.** Run on the head after the review fixes, which is rebased on `origin/dev` at `e272696d`. The rebase brought in **four** commits (`3dee3e6e`, `e1848b43`, `b7d41e08`, `e272696d`), and a later one two more from ALV-791 (`221e8057`, `e6f77bf1`: portal.js, a portal test, `test_register_fill_194.py`, docs). None touches my files. The ALV-791 commit fixes the date test that was red, which now passes (62 run, 2 skipped, OK).
 
 | Module | Result |
 |---|---|
@@ -86,7 +82,7 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 | `hrms...tests.test_org_structure` | 33, OK |
 | `hrms...tests.test_reach` | 13, OK |
 | `hrms...tests.test_register_194` | 38, OK |
-| `hrms...tests.test_register_fill_194` | 62 run, 2 skipped, **1 failure** |
+| `hrms...tests.test_register_fill_194` | 62 run, 2 skipped, OK (after ALV-791's date fix came in) |
 | `test_unseated_071` | 12, OK |
 | `test_positions_064` | 17, OK |
 | `test_joiner_joined_189` (handover) | 70, OK |
@@ -96,8 +92,8 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 | `test_alv627_also_on_positions` | 8, OK |
 | `test_portal_security_010` | 45 run, **13 errors** (goals app missing); the 5-test class beside it, OK after raising the `register.py` bypass ceiling 4 to 5 (see below) |
 
-**The two red results, and why I say they are not from this change:**
-- `test_register_fill_194.test_the_seat_reports_the_soonest_last_day`: `AssertionError: '2026-12-31' != '2026-11-01'`. The test stores 1 Nov 2026 as a future last day; the screen only counts last days from today (24 Dec) on. Date rot. Proven by running it alone and reading its code. **Not run on a clean `origin/dev`**, so "not mine" is read from the code, not from a control run.
+**The red result, and why I say it is not from this change:**
+- (Resolved: `test_register_fill_194` is green once ALV-791's `221e8057` is in.)
 - `test_portal_security_010`: all 13 errors are `No module named 'frappe.core.doctype.individual_goal'`, the goals app that my site does not have. Environment gap, read from the 13 tracebacks (I opened the first two in full). Not re-run with alvoraa_goals installed.
 
 **A real catch by an existing test:** `test_sec16_ignore_permissions_does_not_grow` failed with `5 not less than or equal to 4 : hrms/alvoraa_org_structure/register.py`: `free_seats` added a fifth `ignore_permissions`. I raised the ceiling to 5 with a comment saying why (the never-held delete, for a Left person, by an HR User with no right on positions). This is a security-ceiling change for the security engineer to accept.
@@ -106,7 +102,7 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 
 **Break tests (each new test seen failing for its own reason once; a break was made on the committed code and undone):**
 - Part 1 and 2, 11 breaks: pin test (hook does nothing), delegation restore today, never-held delete, extends-instead-of-shortens, Inactive frees, permission check on the hook path, first-pick-of-several, room check, fallback not called, branch ignored, hook error raises. All failed the expected test. One did **not** at first: removing the room check passed, because the doctype refuses a full seat anyway. Added `test_a_full_seat_beside_one_with_room_leaves_only_the_one_with_room`; the break then failed it.
-- Future-day and contract round, 4 breaks: future date written, delete for any employee, no Version row, switch default on. All failed.
+- Future-day and contract round, 4 breaks: future date written, delete for any employee, no Version row, switch default on. All failed. (The switch was deleted afterwards; the future-day test and the new today test stand.)
 - Script, 6 breaks: touches another field, dry run applies, plan fingerprint ignored, skip list ignored, no seat raise, sheets allowed inside the repo. All failed. The last (and the seat raise) ended in an error, not an assertion failure, because the break made the run crash in another way; still red because of the break. The undo test failed on a real bug in its own first run (a parent was deleted before its child), which I fixed.
 
 **Not run:** `ruff` is non-blocking in CI; checked with the pinned 0.6.9: `register.py` has 7 findings before and after my change (none new), `hiring.py` 0 both. `scripts/check_app_integrity.py`: "1378 checks, OK". The DOM tests (`scripts/run_dom_tests.js`) were not run: no JavaScript was changed.
@@ -123,9 +119,9 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 | Security | n/a | neutral, one flag | No endpoint added. Ending a link needs no right on positions, as intended (the actor already passed Employee permission; an HR User at DTC has none on positions, proven by test). `ignore_permissions` is used in `free_seats` (delete) and `_seat` (insert), the same bypass `place_hire` already had. The new thing is that the joiner route needs no HR link to the seat (flag 4 above). |
 | Reliability | seats never freed | improves | Hook cannot fail the Employee save (try/except, id only in the log); a second call changes nothing; the fallback logs and says so rather than failing the hire. A future-dated leaver can stay (flag 1). |
 | Scalability | n/a | neutral | Month-end mass "Left" is one small loop per person. Script commits per 50. |
-| Maintainability | n/a | neutral | One function split, one hook, one fallback, one switch. `_seat` removes a duplicate insert block. |
+| Maintainability | n/a | neutral | One function split, one hook, one fallback. `_seat` removes a duplicate insert block. |
 | Data integrity | leavers counted as filling seats | improves | History kept (to_date, not delete) except never-held links; Version row now written; undo file. Residual: `is_group` on a parent that gets its first new child is set by Frappe and not undone. |
-| Compliance / privacy | leaver name and photo stayed on charts | improves | Leaver gone from charts the next day. Sheets hold real names and are refused inside the repo; no name goes to a log (ids only). The future-date switch is the privacy item. |
+| Compliance / privacy | leaver name and photo stayed on charts | improves | Leaver gone from charts the next day. Sheets hold real names and are refused inside the repo; no name goes to a log (ids only). Not storing a future last day is the privacy item. |
 
 ## For the security engineer's acceptance (review S8)
 
@@ -156,7 +152,7 @@ Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), si
 
 | Gap | Label |
 |---|---|
-| Future-dated leaver waits for a second call (decision above) | temporary debt; the nightly job or the owner's choice of A removes it |
+| Future-dated leaver waits for the ALV-791 nightly job (decision above) | temporary debt; that job removes it. **Do not ship to DTC production without it.** |
 | Inactive people are never freed by the hook; the 10 DTC rows are handled by the script only | intentional trade-off (owner's decision 2) |
 | A person marked Left through `db_set` (Employee Transfer does this) skips the hook | temporary debt; the sheets catch today's rows, decision 10 chose no detector |
 | Re-activated person is not put back | intentional trade-off |

@@ -86,11 +86,11 @@ def build_plan(frappe, company, as_at, skip=()):
 			                     "Not touched by this run."})
 			continue
 		end = str(e.relieving_date) if (e.status == "Left" and e.relieving_date) else day_before
-		if end > as_at:
-			# A last day still to come is not written (ALV-791 rule, and the owner has not
-			# decided on WRITE_FUTURE_LAST_DAY). The person stays in the seat until a later run.
+		if end >= as_at:
+			# A last day that is today or later is not written (owner, 24 Dec 2026: the nightly
+			# check empties the seat). The person stays in the seat until a later run.
 			plan["look"].append({"employee": a.employee, "why": "Marked Left with a last day that has not "
-			                     "come yet ({0}). Their seat is not touched; run this again after that "
+			                     "passed yet ({0}). Their seat is not touched; run this again after that "
 			                     "day.".format(end)})
 			continue
 		row = {"link": a.name, "employee": a.employee, "position": a.position,
@@ -347,7 +347,7 @@ def apply_plan(frappe, plan, out_dir, run_id):
 	for batch in [plan["leavers"][i:i + CHUNK] for i in range(0, len(plan["leavers"]), CHUNK)]:
 		for r in batch:
 			register._end(frappe.get_doc("Alvoraa Position Assignment", r["link"]),
-			              add_days(r["end_date"], 1), leaving=True)
+			              add_days(r["end_date"], 1))
 		frappe.db.commit()
 		done += len(batch)
 	for r in plan["deletes"]:

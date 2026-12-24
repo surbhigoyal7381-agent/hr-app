@@ -1,0 +1,81 @@
+# ALV-789 (slice 207): On Duty, Work From Home, Field Work and Training take in and out times
+
+Worktree `/Users/mac/hr-app/.claude/worktrees/alv-789-away-reason-times`, branch `slice/alv-789-away-reason-times`, rebased on origin/dev e272696d (ALV-790 came in: `portal.js`, `panels.css`, a test; nothing of mine touched). Local only. Nothing pushed, nothing deployed.
+
+## What was built (file by file)
+
+| File | What | Rung |
+|---|---|---|
+| `alvoraa_portal/alvoraa_portal/attendance_correction.py` | `_away_time_fields`: for the four reasons, with a time, keeps the reason, turns the two times into `alvoraa_missing_time` + second time, refuses a range ("Times can be added to one day at a time..."), refuses two times if the site cannot take a second. `raise_correction` and `raise_for_report` take `missing_time_2` and use it. The client never sends In/Out | new code, ~40 lines |
+| `alvoraa_portal/alvoraa_portal/punch_fix.py` | (1) times are a must on a one-day request on a no-scan Absent day that can take times (`_no_time_on_no_punch_day`, filing only); (2) a half day with times is refused; (3) the stamped manager door may put two times on a report's day (`_hr_on_a_no_scan_day`); (4) `apply` keeps "Work From Home" as the status; (5) an away request whose second time is before the first is refused in words instead of swapped | extend |
+| `alvoraa_portal/alvoraa_portal/public/js/ess/portal.js` | the two time boxes inside the Tell HR form (employee) and the manager's "Raise for a report" form: `acAtMode`, `acAtVerdict`, `acAtRender`, hooks in `acForm`, `acReasonHelp`, `bkLast`, `acPfPaint`, and `acSubmit` | extend |
+| `scripts/run_dom_tests.js` | registers the new DOM test, expected count 81 to 82 | config |
+| Tests | see below | |
+| `.claude/context/ux-learnings.md`, `01b-ux-design.md`, `prototype-v1/` | the designer's files, committed with this work | |
+
+No new DocType, field, patch or hook. No migrate needed.
+
+## The 14 decisions (approved 24 Dec) and where each lives
+
+1 times a must on a one-day no-scan Absent day: `_no_time_on_no_punch_day`. 2 no times on a day with scans: unchanged. 3 no pre-fill: the boxes start empty. 4 range: no times, the note in the form, server refuses times on a range. 5 slice-096 bulk: untouched (stamped door, no time, still "may"). 6 night shift: reused ALV-770 code (`extra_when`), tested by a new jsdom check (22:05 / 05:55 sent as typed). 7 half day with times refused: "A half day cannot have times. Remove one of them." 8 no shift: no boxes, as today. 9 cancel after approval refused: existing `refuse_cancel`, tested. 10 Work From Home keeps its status: `apply`. 11 late marks: same as a missed-punch fix (answer below). 12 old waiting no-time requests still approvable: refusal at filing only, tested. 13 existing held On Duty days: separate step, not done. 14 boxes inside the Tell HR form: built.
+
+The three points she added on 24 Dec: (1) several days: "No times for several days. They may stay held." and "For hours, send one day at a time."; (2) "Left before came in" refused in words on screen AND on the server (employee: "You left before you came in. Check the two times."; HR / manager: "{first name} left before coming in. Check the two times."); a night shift is not affected; (3) Work From Home keeps "Work From Home" on the "day would be marked" line.
+
+## Differences from the prototype (for the owner to accept or send back)
+
+1. The manager's reason list is NOT cut to the four on a one-day request. It stays as today. Cutting it would take away reasons the slice-096 stamped door still allows.
+2. The manager's "Last day" control is the existing date input, not the prototype's drop-down.
+3. The time pickers start at AM / AM, as the prototype draws. The older ALV-770 pickers start at PM. Not unified.
+4. Each picker has a hidden group name (`role="group"` with `aria-labelledby`) so a screen reader says "When did you come in". Not drawn, added for accessibility.
+5. The manager form checks the order of the two times on screen, but not the shift window (the page has no window for a report's day, the prototype also has none). On a manager's night shift the order check is left to the server.
+6. When the boxes show, the page's own proof check is skipped. The server's rule for typed requests decides and its sentence shows beside the button.
+7. The manager form decides "this day has no scans" from the month list's day fields (status Absent, no scans, a shift, no leave). There is no server flag for it. The server still decides in the end.
+
+## Payload
+
+Own: `raise_correction(from_date, reason, explanation, missing_time="HH:MM", missing_time_2="HH:MM", file_id)` (no `to_date`). Manager: `raise_for_report(employee, from_date, to_date, reason, explanation, missing_time, missing_time_2)`. Never `missing_log`.
+
+## Acceptance, honestly
+
+All 14 decisions and the three points are met in code. Not met or not proven: a real phone (not checked); "existing held On Duty days" (decision 13, not built, separate step).
+
+## The seven dimensions, against the code I wrote
+
+| Dimension | Before | After | Why |
+|---|---|---|---|
+| Performance | n/a | neutral | A one-day filing of the four reasons adds two reads (`day_row`, `counted`). Ranges and approvals unchanged. Not measured. No new loop |
+| Security | n/a | neutral, one widened door | A manager can add times to a direct report's day. Held by: direct reports only, the stamp set only by `raise_for_report` and cleared on every other door (`stamp_acting_fields`; a test breaks that and watches the forged-stamp test fail), HR-only decision, raiser cannot decide, window, no-future and "two times only from the employee, HR or the stamped door". The manager is held to the employee's limits (`_keep_to_what_can_be_added`) |
+| Reliability | n/a | improves | Fewer approved days that stay Held. `apply` is the existing atomic one |
+| Scalability | n/a | neutral | One day per request |
+| Maintainability | n/a | neutral | The four names are in `punch_fix.AWAY_REASONS` and `portal.js` `AC_AWAY4`. Two copies, noted |
+| Data integrity | n/a | improves | Approved days carry real punches (marked ADDED, shown as typed) and hours. The Work From Home status is kept, so org figures do not lose those days |
+| Compliance / privacy | n/a | neutral | No new field. No log line carries a name, time or reason text. A self-typed time is a working-time record; counsel's view not asked (not checked) |
+
+## Things the owner asked me to close
+
+- **`next-time.js`**: it calls `raise_correction` with dates, reason and explanation only, no times, so it gets nothing new. On a one-day no-scan Absent day it now meets the refusal sentence, which its sheet shows as text. (Read, not run. I did not re-check whether that page is live.)
+- **Slice-177 levels**: `attendance_levels.stamp_rule` stamps by company rule and who raised it, never by reason. Under rule `manager_only`, an employee's request WITH times is a punch fix, so it is stamped "Manager then HR"; without times it was manager-only. A request raised by a manager or HR is "hr_only". So an employee's away request with times needs HR's word too (read, not run).
+- **Late marks**: a typed punch earns no green and no overtime (ALV-492, `payroll_rules.py` `typed_first_in` and `typed_last_out`, the refusal of the morning green at :1084). Late (red) marks and quarters come from the typed times, as for any missed-punch fix. An On Duty start typed 09:45 on a 09:00 shift is late. Not changed (read, not run).
+- **Monthly limit**: counts these requests as before. **Proof**: `proof_needed` uses the typed-request setting once times are sent, so a company can now be asked for proof where it was not (the "fix" switch versus the "held" switch).
+
+## Tests
+
+New: `test_away_reason_times_alv789.py` (18 Python tests, two classes) and `portal_away_times_789_test.js` (38 checks). Older tests that filed an away request with no time on a no-scan day now file it "as a request that predates the rule" (`predated()` / `desk_doc(predate=True)` / `old_request`), not by changing the reason again: `test_attendance_proof_103`, `_103_b`, `test_attendance_correction` (one place, `CorrectionCase.setUp`, which also covers `test_decide_refusals_alv434`), `test_bulk_fix_096` (one test), and the ALV-770 tests (the FILING sentence, one test replaced in two files).
+
+Break tests (each seen to fail, then restored): Python, removal of the no-time away refusal (2 failed), manager door closed (3), `stamp_acting_fields` no longer clears the stamp (1), Work From Home status lost (1), half day allowed (1), range allowed (1), out-before-in swapped quietly (1), away times ignored (11). JS: the missing-time refusal removed (8), the several-days hook (1), toast suppression (1), manager payload (1), own payload (2), the several-days sentence (1). The Python break runs print counts only, so which tests failed is inferred from the counts and the one-to-one design of the tests, not read by name.
+
+An honest finding: the first version had an extra "portal filing flag" test in `_hr_on_a_no_scan_day`. Breaking it changed nothing, because `stamp_acting_fields` already stops a forged stamp. I deleted it (subtract pass) and the forged-stamp test now guards the real mechanism.
+
+## Shortcuts and debts
+
+- **The two copies of the four reasons** (Python, JS): acceptable simplification.
+- **A missed-punch request (not an away reason) with the second time before the first is still swapped quietly.** Unchanged from ALV-770. Intentional trade-off, said here so it is not a surprise.
+- **Server rule and form ship together.** The server's "times are a must" sentence points to the new boxes. Shipping the server without the phone form would block On Duty on a one-day no-scan day. Dangerous if split: do not.
+- **Test fixtures**: the "predates the rule" patch is a test-only patch. Temporary debt until the old tests are rewritten around a day with scans.
+
+## What ran (all on `ci_site` in my own container, after the last code change unless marked)
+
+Python, all OK: new module 18; ALV-770 trio 34 + 31 + 17; `test_attendance_correction` 151; `test_bulk_fix_096` 44; `test_attendance_proof_103` 27; `_103_b` 24; `test_decide_refusals_alv434` 4; `test_attendance_doors_085` 16; `test_company_scope_085` 20; `test_leave_063_rules` 43; `test_punch_fix_simplify_qa` 20; `test_decided_as_045` 20; `test_decline_scope` 11; `test_withdraw_after_decline` 6.
+`test_held_day_085`: 52 ran, 6 failed. All 6 say "the backfill script is not at .../scripts/alv392_held_backfill_grace.py": my container does not mount `scripts/`. Not caused by this change (cause read in the output; not run against a container that has the folder).
+DOM: the whole runner, 82 run, 0 failed (includes the new 38-check file). `node --check` on `portal.js` OK.
+Not run: the ~36 other test files that mention the four reasons; a real phone.

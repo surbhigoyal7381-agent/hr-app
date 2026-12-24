@@ -134,12 +134,19 @@ function pick(h, m, ap, h2, m2, ap2) {
   const h2 = open(true, Object.assign({}, DAY, { punches: [{ at: "09:00", log_type: "IN", set_aside: true }] })); choose(h2, "On Duty");
   check(byId(h2, "ac-times").querySelectorAll(".pfx-pick").length === 2, "a scan set aside does not count: boxes shown (the server counts the same way)");
 
-  // 7. no reason written, times chosen, employee: what happens (the form says the box is optional)
-  host = open(true, DAY); choose(host, "On Duty"); pick(9, 40, "AM", 6, 15, "PM"); byId(host, "ac-explain").value = "";
-  n = count("raise_correction"); window.acSubmit("2026-12-11"); await waitFor("raise_correction", n);
-  console.log("  INFO  employee, times, empty 'Anything HR should know': calls made =", count("raise_correction") - n,
-              "| label text:", txt(doc.querySelector(".ac-host label[for=ac-explain], .ac-host .form-label:last-of-type")));
-  check(count("raise_correction") - n === 1, "FINDING-CHECK: the page lets an own request with times go with no written reason (server then refuses it)");
+  // 7. D3 (fixed): no reason written, times chosen, own request -> stopped on the page, in the server's sentence, nothing sent
+  host = open(true, DAY); choose(host, "On Duty"); pick(9, 40, "AM", 6, 15, "PM"); byId(host, "ac-explain").value = "   ";
+  n = count("raise_correction"); window.acSubmit("2026-12-11"); await settle(200);
+  const rf = byId(host, "ac-refusal");
+  check(count("raise_correction") === n, "D3: an own timed request with no words sends nothing");
+  check(txt(rf) === "Say why, so HR can decide. A reason is needed on every request." && rf.style.display !== "none" && doc.activeElement === rf, "D3: the server's sentence beside the button, focus on it (said: " + txt(rf) + ")");
+  check(!byId(host, "ac-send").disabled, "D3: Send is not greyed");
+  byId(host, "ac-explain").value = "Client visit"; n = count("raise_correction"); window.acSubmit("2026-12-11"); await waitFor("raise_correction", n);
+  check(count("raise_correction") === n + 1, "D3 control: the same form with words goes");
+  // the manager's own form: an empty reason was already stopped (existing toast), no times sent
+  host = open(false, DAY); choose(host, "On Duty"); pick(9, 40, "AM", 6, 15, "PM"); byId(host, "ac-explain").value = "";
+  const k0 = count("raise_for_report"); window.acSubmit("2026-12-11"); await settle(200);
+  check(count("raise_for_report") === k0, "manager with no reason: nothing sent (existing rule)");
 
   // 8. a name that carries markup must not be written into the page as markup
   window._features = { time_24h: false };
@@ -148,6 +155,8 @@ function pick(h, m, ap, h2, m2, ap2) {
   check(!window.__owned && !byId(host, "ac-at-says").querySelector("img"), "markup in the person's name does not become an element in the order-of-times line");
   window.acAtPick("h2", "6"); window.acAtPick("m2", "15"); window.acAtPick("ap2", "PM"); window.acAtPick("h", "6"); window.acAtPick("m", "15"); window.acAtPick("ap", "PM");
   check(!byId(host, "ac-at-says").querySelector("img"), "nor in the same-times line");
+  choose(host, "Field Work");   // switching reason redraws the boxes with the red line already in them
+  check(!byId(host, "ac-at-says").querySelector("img"), "nor when the boxes are redrawn with a red line in them");
   window.acAtPick("h", "9"); window.acAtPick("m", "40"); window.acAtPick("ap", "AM");
   check(!byId(host, "ac-at-says").querySelector("img"), "nor in the green line");
 

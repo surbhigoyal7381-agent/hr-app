@@ -3164,7 +3164,9 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 		try:
 			frappe.db.savepoint("held_told")
 			held_reminders.tell_employee(doc.as_dict())
-		except Exception:
+		except Exception as e:
 			frappe.db.rollback(save_point="held_told")
-			frappe.log_error(title="Held notice failed", reference_doctype=REQUEST, reference_name=doc.name)
+			# Our own short message: a bare log_error stores the failing code's local values (times, names, the note).
+			frappe.log_error(title="Held notice failed", message="The notice could not be written (%s)." % type(e).__name__,
+			                 reference_doctype=REQUEST, reference_name=doc.name)
 	return _shape(doc.as_dict())

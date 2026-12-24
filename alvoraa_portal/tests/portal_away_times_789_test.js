@@ -260,6 +260,30 @@ const FIX = "Sent to HR.";
   window.acSubmit("2026-12-11"); await settle(250);
   check(count("raise_correction") === beforeProof + 1, "F1 control: with neither switch on the same request is sent");
 
+  // N1 (architect, 24 Dec): the file box says what Send will say. Only the held-day switch on: required while the boxes show.
+  host = open(true, DAY);
+  window.acState.data.proof_fix = false; window.acState.data.proof_away = true;
+  if (byId(host, "ac-file")) window.evInit("ac-file", "dayfix", {required: false});   /* what the page's own render does with proof_fix */
+  choose(host, "On Duty");
+  check(/Required/.test(txt(byId(host, "ac-file"))) && !/Attaching one is your choice/.test(txt(byId(host, "ac-file"))),
+        "N1: with the time boxes showing and only the held-day switch on, the file box says proof is required (said: " + txt(byId(host, "ac-file")).slice(0, 120) + ")");
+  choose(host, "Other");
+  check(/Attaching one is your choice/.test(txt(byId(host, "ac-file"))), "N1 control: with no time boxes the box follows the ordinary switch (optional)");
+
+  // N2 (architect, 24 Dec): after "Say why" the next send that loses the connection shows the lost-connection message, not the old line.
+  host = open(true, DAY); choose(host, "On Duty");
+  pick(9, 40, "AM", 6, 15, "PM");
+  byId(host, "ac-explain").value = "";
+  window.acSubmit("2026-12-11"); await settle(120);
+  check(/Say why/.test(txt(byId(host, "ac-refusal"))), "N2 set-up: the old red line is there");
+  byId(host, "ac-explain").value = "Client visit";
+  doc.querySelectorAll("#toast-wrap .toast").forEach(t => t.remove());
+  NETFAIL = true; const toastsN2 = 0;
+  window.acSubmit("2026-12-11"); await settle(250);
+  NETFAIL = false;
+  check(!/Say why/.test(txt(byId(host, "ac-refusal"))) && toasts().slice(toastsN2).some(x => /reach|connection|Could not/i.test(x)),
+        "N2: the old line is gone and the lost-connection message shows (line: " + JSON.stringify(txt(byId(host, "ac-refusal"))) + ", toasts: " + JSON.stringify(toasts().slice(toastsN2)) + ")");
+
   console.log("### away times DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

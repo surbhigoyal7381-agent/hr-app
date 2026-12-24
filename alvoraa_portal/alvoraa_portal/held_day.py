@@ -75,7 +75,9 @@ FIELDS = {
 		                "proof. Requests already sent are not affected."},
 		{"fieldname": PROOF_HELD, "fieldtype": "Check", "default": "1",
 		 "label": "Require Proof On Held-Day Fixes", "insert_after": PROOF_FIX,
-		 "description": "Same, for the fix an employee sends for a held day (a missing punch). "
+		 "description": "Same, for the fix an employee sends for a held day (a missing punch), and for their own "
+		                "On Duty, Work From Home, Field Work or Training request that has times: those need "
+		                "proof when either this or the setting above is ticked. "
 		                "Pay stays held, not cut, while proof is missing."},
 		{"fieldname": "alvoraa_proof_note", "fieldtype": "HTML", "insert_after": PROOF_HELD,
 		 "depends_on": "eval:doc.alvoraa_require_proof_fix || doc.alvoraa_require_proof_held",

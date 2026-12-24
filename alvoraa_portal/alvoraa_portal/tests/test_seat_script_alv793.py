@@ -90,6 +90,7 @@ class TestTheSeatScript(Seat208):
 		self.future = p("Future208", self.clerk, self.sales, s)
 		self.hand_a = p("HandA208", self.clerk, self.accounts, n)      # only fit is a manager's seat
 		self.hand_b = p("HandB208", self.clerk, self.accounts, s)      # only fit has a line pointing at it
+		self.hand_c = p("HandC208", self.clerk, self.accounts, n)      # second person for the manager's seat
 
 		self.pm = self.seat("Manager Sales North 208", self.manager, self.sales, n, 2)
 		self.pc = self.seat("Cashier Sales North 208", self.cashier, self.sales, n, 2)
@@ -146,9 +147,14 @@ class TestTheSeatScript(Seat208):
 		self.assertEqual(set(hand) & {self.hand_a, self.hand_b}, {self.hand_a, self.hand_b})
 		self.assertIn("manager's seat", hand[self.hand_a]["why"])
 		self.assertIn("reporting line", hand[self.hand_b]["why"])
-		self.assertFalse({self.hand_a, self.hand_b} & {r["employee"] for r in plan["seating"]})
+		self.assertFalse({self.hand_a, self.hand_b, self.hand_c} & {r["employee"] for r in plan["seating"]})
 		sheet = open(os.path.join(self.out, "7-hr-to-seat-by-hand.csv"), encoding="utf-8-sig").read()
 		self.assertIn(self.hand_a, sheet)
+		# the gap: the manager's seat has 1 place and 2 people wait, so HR must raise it by 1 first
+		self.assertEqual((hand[self.hand_a]["free"], hand[self.hand_a]["waiting"], hand[self.hand_a]["raise_by"]),
+		                 (1, 2, 1))
+		self.assertEqual(hand[self.hand_b]["raise_by"], 0)
+		self.assertIn("HR must raise the seat by", sheet)
 
 	def test_apply_is_refused_without_a_dry_run_and_when_the_plan_has_moved(self):
 		with self.assertRaises(SystemExit):
@@ -272,19 +278,19 @@ class TestTheSeatScript(Seat208):
 		self.assertTrue(frappe.db.exists("Deleted Document",
 		                                 {"deleted_doctype": ASSIGNMENT, "deleted_name": link}))
 
-	def test_undo_is_refused_when_nothing_of_the_run_is_on_this_site(self):
-		"""An undo file from a copy of the same site: same name, same company, but not this site's run."""
+	def test_undo_is_refused_on_a_copy_the_run_never_touched(self):
+		"""A copy taken before the run. Its undo file is the real one, untouched; only the site differs:
+		HR has edited one seat count there."""
 		import json
 
 		self.go()
 		self.go(apply=True)
 		path = os.path.join(self.out, "undo.json")
 		saved = json.load(open(path))
-		# What this site would look like to a run it never made: no run id, nothing ended, deleted or
-		# made, and every seat count as it is now.
-		json.dump(dict(saved, run="zzzzzzzz", started="2999-01-01 00:00:00", ended=[], deleted=[],
-		               new_positions=[], seats_before=dict(self.seats())), open(path, "w"))
-		after = self.rows()
+		self.go(undo=True)                         # the site is now as it was before the run
+		frappe.db.delete("Deleted Document", {"deleted_doctype": ("in", [ASSIGNMENT, "Alvoraa Position"])})
+		frappe.db.set_value("Alvoraa Position", self.pc, "seats", 7)
+		json.dump(saved, open(path, "w"))
 		with self.assertRaises(SystemExit):
 			self.go(undo=True)
-		self.assertEqual(self.rows(), after)
+		self.assertEqual(frappe.db.get_value("Alvoraa Position", self.pc, "seats"), 7)

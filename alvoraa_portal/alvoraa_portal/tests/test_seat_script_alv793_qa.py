@@ -302,7 +302,8 @@ class ScriptQARoundTwo(ScriptBase):
 		frappe.db.commit()
 		plan = self.go()
 		self.assertIn(who, [r["employee"] for r in plan["by_hand"]])
-		self.assertIn("only fitting seat", [r for r in plan["by_hand"] if r["employee"] == who][0]["why"])
+		# D8: the reason says the true thing - two seats fit and the roomier one is a manager's seat
+		self.assertIn("2 seats fit", [r for r in plan["by_hand"] if r["employee"] == who][0]["why"])
 
 	def test_a_new_position_under_a_by_hand_manager_still_reports_to_the_managers_seat(self):
 		"""HR seats the manager later. The team's new position must not be left hanging."""

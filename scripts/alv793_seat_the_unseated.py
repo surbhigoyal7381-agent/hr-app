@@ -141,6 +141,7 @@ def build_plan(frappe, company, as_at, skip=()):
 		if p.status == "Active" and in_effect(p):
 			by_key.setdefault((p.designation or None, p.department or None, p.branch or None), []).append(p)
 
+	by_hand_seat = {}       # person left for HR -> the seat they would fit
 	planned = {}            # existing position -> people added
 	groups = {}             # key -> members
 	where = {}              # employee -> ("existing", name) or ("new", key)
@@ -171,11 +172,25 @@ def build_plan(frappe, company, as_at, skip=()):
 				                     "Choose one by hand.".format(len(have))})
 				continue
 		if target.name in hand_seats:
+			# The person is not seated, but the seat they would fit is remembered: the new positions
+			# made for their team report to it (D7).
+			by_hand_seat[name] = target.name
 			plan["by_hand"].append({"employee": name, "position": target.name, "why": "HR to seat by hand: "
-			                        "the only fitting seat is " + hand_seats[target.name] + "."})
+			    + (("the only fitting seat is " if len(have) == 1 else
+			        "{0} seats fit; the one with most room, {1}, is ".format(len(have), target.name))
+			       + hand_seats[target.name]) + "."})
 			continue
 		planned[target.name] = planned.get(target.name, 0) + 1
 		where[name] = ("existing", target.name)
+
+	waiting = {}
+	for r in plan["by_hand"]:
+		waiting[r["position"]] = waiting.get(r["position"], 0) + 1
+	for r in plan["by_hand"]:
+		places = float(positions[r["position"]].seats or 0)
+		free = places - filled.get(r["position"], 0.0)
+		r.update({"places": places, "free": free, "waiting": waiting[r["position"]],
+		          "raise_by": max(0, math.ceil(waiting[r["position"]] - free - 0.01))})
 
 	for pos, n in sorted(planned.items()):
 		need = filled.get(pos, 0.0) + n
@@ -202,7 +217,7 @@ def build_plan(frappe, company, as_at, skip=()):
 		w = where.get(employee)
 		if w:
 			return titles.get(w[1]) if w[0] == "new" else w[1]
-		return primary_seat.get(employee)
+		return primary_seat.get(employee) or by_hand_seat.get(employee)
 
 	parents = {}
 	for key, t in titles.items():
@@ -312,8 +327,10 @@ def write_sheets(frappe, plan, out_dir):
 	     [[n.get(r["employee"], ""), r["employee"], r["why"]] for r in plan["look"]])
 
 	_csv(os.path.join(out_dir, "7-hr-to-seat-by-hand.csv"),
-	     ["Name", "Employee ID", "Seat", "Why they are not seated by this run"],
-	     [[n.get(r["employee"], ""), r["employee"], r["position"], r["why"]] for r in plan["by_hand"]])
+	     ["Name", "Employee ID", "Seat", "Why they are not seated by this run", "Places in the seat",
+	      "Free places now", "People waiting for it", "HR must raise the seat by"],
+	     [[n.get(r["employee"], ""), r["employee"], r["position"], r["why"], "{0:g}".format(r["places"]),
+	       "{0:g}".format(r["free"]), r["waiting"], r["raise_by"]] for r in plan["by_hand"]])
 
 	with open(os.path.join(out_dir, "summary.txt"), "w") as f:
 		f.write("Leavers freed: {0} ({1} left, {2} marked Inactive)\n".format(
@@ -336,6 +353,14 @@ def write_sheets(frappe, plan, out_dir):
 POSITION_FIELDS = ("position_title", "company", "status", "is_key_position", "reports_to_position",
                    "department", "designation", "grade", "branch", "cost_center", "effective_from",
                    "effective_to", "notes")
+
+
+def _mark(frappe, doctype, name, run_id, what):
+	"""A note carrying the run tag on a record the run changed. Undo looks for these: a seat count
+	that merely differs, or a position with the same title, is not proof the run happened here."""
+	frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": doctype,
+	                "reference_name": name,
+	                "content": TAG + run_id + ") " + what}).insert(ignore_permissions=True)
 
 
 def snapshot(frappe, company):
@@ -374,6 +399,7 @@ def apply_plan(frappe, plan, out_dir, run_id, operator=None):
 		for r in batch:
 			register._end(frappe.get_doc("Alvoraa Position Assignment", r["link"]),
 			              add_days(r["end_date"], 1))
+			_mark(frappe, "Alvoraa Position Assignment", r["link"], run_id, "ended")
 		frappe.db.commit()
 		done += len(batch)
 	for r in plan["deletes"]:
@@ -382,6 +408,7 @@ def apply_plan(frappe, plan, out_dir, run_id, operator=None):
 	frappe.db.commit()
 	for r in plan["raises"]:
 		frappe.db.set_value("Alvoraa Position", r["position"], "seats", r["to"])
+		_mark(frappe, "Alvoraa Position", r["position"], run_id, "seat count raised")
 	frappe.db.commit()
 
 	made, pending = set(), list(plan["new_positions"])
@@ -396,6 +423,7 @@ def apply_plan(frappe, plan, out_dir, run_id, operator=None):
 				"status": "Active", "seats": p["seats"], "designation": p["designation"],
 				"department": p["department"], "branch": p["branch"],
 				"reports_to_position": p["parent"]}).insert(ignore_permissions=True)
+			_mark(frappe, "Alvoraa Position", p["title"], run_id, "position made")
 			made.add(p["title"])
 		pending = [p for p in pending if p["title"] not in made]
 	frappe.db.commit()
@@ -419,6 +447,19 @@ def apply_plan(frappe, plan, out_dir, run_id, operator=None):
 	        "existing_positions_changed_beyond_seats": changed}
 
 
+def _has_marks(frappe, undo):
+	"""Is this run's own mark on this site? Its tagged seat links or notes, or a link it deleted that is
+	still gone."""
+	tag = TAG + undo["run"] + "%"
+	return bool(
+		frappe.db.exists("Alvoraa Position Assignment", {"reason": ("like", tag)})
+		or frappe.db.exists("Comment", {"content": ("like", tag)})
+		or any(not frappe.db.exists("Alvoraa Position Assignment", r["name"])
+		       and frappe.db.exists("Deleted Document", {"deleted_doctype": "Alvoraa Position Assignment",
+		                                                  "deleted_name": r["name"]})
+		       for r in undo["deleted"]))
+
+
 def undo_run(frappe, out_dir, company, run=None):
 	"""Undo one run: the one named by `run`, else the newest undo file in the folder."""
 	found = []
@@ -426,6 +467,7 @@ def undo_run(frappe, out_dir, company, run=None):
 		if n.startswith("undo") and n.endswith(".json"):
 			with open(os.path.join(out_dir, n)) as f:
 				found.append(json.load(f))
+	found_all = found
 	found = [u for u in found if not run or u["run"] == run]
 	if not found:
 		sys.exit("Refused: no undo file{0} in {1}.".format(" for run " + run if run else "", out_dir))
@@ -434,23 +476,17 @@ def undo_run(frappe, out_dir, company, run=None):
 	if undo.get("site") != frappe.local.site or undo.get("company") != company:
 		sys.exit("Refused: this undo file was written for another site or company. Use the undo file "
 		         "from the run you mean to undo.")
-	# A copy of the same site keeps the same name, so the check above would pass there. The run's own
-	# seat links (found by its run id) or a history row written on an ended link since the run
-	# started exist only on the site where it ran.
-	# Any write of the run counts, because a run can stop half way: seat links it made, a history row
-	# on a link it ended, a link it deleted, a position it made, or a seat count it raised.
-	seated_here = frappe.db.exists("Alvoraa Position Assignment", {"reason": ("like", TAG + run + "%")})
-	ended_here = bool(undo["ended"]) and frappe.db.exists("Version", {
-		"ref_doctype": "Alvoraa Position Assignment",
-		"docname": ("in", [r["link"] for r in undo["ended"]]),
-		"creation": (">=", undo["started"])})
-	deleted_here = any(not frappe.db.exists("Alvoraa Position Assignment", r["name"]) for r in undo["deleted"])
-	made_here = any(frappe.db.exists("Alvoraa Position", t) for t in undo["new_positions"])
-	raised_here = any(frappe.db.get_value("Alvoraa Position", pos, "seats") != seats
-	                  for pos, seats in undo["seats_before"].items())
-	if not (seated_here or ended_here or deleted_here or made_here or raised_here):
-		sys.exit("Refused: nothing from run {0} is on this site, so this undo file is from another copy "
-		         "of it. Use the undo file from the run you mean to undo.".format(run))
+	# A copy of the same site keeps the same name, so the check above would pass there. Only a real
+	# mark of the run counts (see `_has_marks`), never a seat count that merely differs.
+	if not _has_marks(frappe, undo):
+		sys.exit("Refused: nothing marked with run {0} is on this site (nothing was written yet, or this "
+		         "undo file is from another copy of it). Use the undo file from the run you mean to "
+		         "undo.".format(run))
+	# Undoing an older run under a later one that still stands leaves seats over full.
+	for later in found_all:
+		if later["started"] > undo["started"] and later["run"] != run and _has_marks(frappe, later):
+			sys.exit("Refused: run {0} was made after run {1} and still stands. Undo the newest first "
+			         "(--undo --run {0}).".format(later["run"], run))
 	for name in frappe.get_all("Alvoraa Position Assignment",
 	                           filters={"reason": ("like", TAG + run + "%")}, pluck="name"):
 		frappe.delete_doc("Alvoraa Position Assignment", name, force=True, ignore_permissions=True,
@@ -474,6 +510,7 @@ def undo_run(frappe, out_dir, company, run=None):
 	for row in undo["deleted"]:
 		if not frappe.db.exists("Alvoraa Position Assignment", row["name"]):
 			frappe.get_doc(dict(row, doctype="Alvoraa Position Assignment")).db_insert()
+	frappe.db.delete("Comment", {"content": ("like", TAG + run + "%")})      # the run's marks go with it
 	frappe.db.commit()
 	print("Undone: run {0}.".format(run))
 

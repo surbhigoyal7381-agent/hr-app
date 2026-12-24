@@ -1,5 +1,116 @@
 # Slice 207 (ALV-789) - senior architect review
 
+## Round 2 verdict: SHIP WITH FIXES (head `2505c2a2`)
+
+**My two blockers are fixed. Nothing left blocks. Two one-line page faults should be fixed before the push to dev, and one owner decision (F4) is needed before production.** Ship means ready to ask for the go-ahead; it is not permission to push.
+
+Reviewed 25 Dec 2026. Compared with `origin/dev` `f8ad2925`, which is also the merge base, so there is no conflict today. No bench, container or server used.
+
+### The example: what still goes wrong
+
+Meera's company asks for proof on missing-time fixes only. She was at a client on Thursday.
+
+| Step | What she sees |
+|---|---|
+| 1. Picks On Duty, fills 9:40 AM and 6:15 PM | The file box says "Attaching one is your choice - HR can fix the day without it" |
+| 2. Presses the button | "Your company needs proof for this fix. Attach proof above, or ask your manager to raise it for you." |
+
+The rule is right. The box above it says the opposite.
+
+### Round 1 findings, checked again
+
+| Item | State | How I checked |
+|---|---|---|
+| R1 CI check | **Closed** | `check_app_integrity.py`: 1375 checks, OK |
+| R2 locked day | **Closed** for the employee | My probe: 0 pickers, 1 call sent with no times |
+| R3 lost connection | **Mostly closed**, see N2 | My probe |
+| R4 card word | **Closed** | `final_status` is used by `card` (`punch_fix.py:1186`) and `apply` (`:1915`); the approvals list passes the reason. Test compares card and stored day; read, not run |
+| R5 approver words | **Closed** | My probe: "Asha Verma clears it first, then HR decides..." |
+| R6 tell the person | **Closed** | Full review below |
+| R7 rebase | **Closed** | Count 84, 84 test files on disk |
+| R8 proof setting | Rule closed, label open: N1 | My probe |
+| R12 test patch | **Closed** | One copy for the new uses, only the four reasons, filing only |
+| Security F2 (words needed) | **Closed** | Read `_keep_away_rules_on_every_door` |
+| Security F3 (edits) | **Partly closed**, see N3 | Read |
+
+### New findings
+
+**N1. P2. The file box contradicts the new proof rule. Proven in jsdom.** `portal.js:6231` sets the box from `proof_fix` only. With only the missing-time switch on, the page says a file is optional and then refuses without one. The notes call this cosmetic; it is a false statement to the person. It does not show when both switches are on, which is the default.
+*Fix:* use `proof_away` for the label while the time boxes show. Add one DOM check.
+
+**N2. P2. An old red line hides a lost connection. Proven in jsdom.** Meera forgets the words and reads "Say why, so HR can decide." She types them and presses again, but the connection is lost. No message comes, and the old line still tells her to say why. The new check at the end of `acSubmit` sees old text in the box and takes it for a fresh answer.
+*Fix:* clear the box just before the call is sent.
+
+**N3. P3. Times can still be taken off in two edits. Proven by reading, not run.** `_keep_away_rules_on_every_door` runs only when the new reason is one of the four. Through the API a person can (1) change the reason to Other and clear the times, then (2) change it back to On Duty. A no-time half day with the tick then removed does the same. HR can also clear the times on a manager-filed request, because the refusal skips stamped requests. HR still decides and sees no times, and the day ends as it did before this slice. Safe to ship; the notes should not say it cannot be done.
+
+**N4. P4.** If an employee changes the reason on their own waiting request from a missed punch to On Duty, the proof mark is not worked out again (`attendance_proof._kind_changed` compares only "has times"). API only. Read, not run. Also, the help text on the company setting "Require Proof On Held-Day Fixes" (`held_day.py:78`) still speaks only of held days; it now also covers timed On Duty requests.
+
+### Owner decision 1: "ask for proof if either switch is on"
+
+**Built correctly for the person's own request. Proven by reading.** The same rule is used by the portal call, the document hook and the page. An unreadable setting still means yes. Missed-punch requests and requests with no time keep their own single switch.
+
+**Is the engineer right that a manager's or HR's filing never asked for proof? Yes.** `_needs_proof` starts with "did the person raise this themselves", and that line is the same on `origin/dev`. `raise_for_report` has no way to attach a file. Slice 103 chose this, and the refusal itself says "or ask your manager to raise it for you".
+
+**It is a gap the owner should be told about.** Before this slice a manager's away request carried only a status. Now it carries hours, with no file, at a company that asks every employee for one. Slice 103's brief (line 58) gave two safeguards for asking no proof: the written reason and the employee's Confirm. A manager's added time asks for no Confirm (`punch_fix.py`, `manager_adds`), so only the first one applies here. HR's approval, the manager's name on the card and the new notice still stand. One question for her: *is a manager's word enough, or should HR's card also say "no proof attached"?* Safe to ship meanwhile.
+
+### Owner decision 2: "tell the person at once with both times"
+
+| Question | Answer |
+|---|---|
+| Savepoint | Right. Set after the request is saved; a failure undoes only the notice (`attendance_correction.py:3160-3169`) |
+| Failure | Logged by request id, the filing stands, and the morning job tries again. That job runs **only where held reminders are on**; elsewhere a failed notice is lost |
+| Duplicates | None found. One notice per request, checked by request id at filing and in the morning. A second press is refused as a second request |
+| Several days | No notice, because those carry no times. Same as today |
+| Person with no login | No notice; the "I told them in person" tick still applies |
+| HR filing on Desk | No notice, as for a held day |
+| Other companies' held-day reminders | **Not changed.** Reminder rows, their marker and their clean-up are untouched. The wording changes only for the four reasons. The morning job reads two more fields |
+| Which companies get it | All of them. It does not depend on the reminder setting, the same as the held-day notice |
+| Privacy | Read by that person only; no email; phone push carries no text (`web_push.py:1`) |
+
+One weak point: if HR then changes the times (F4), the person keeps a notice with the **old** times and is not told again.
+
+### The four items left open
+
+| Item | Safe to ship undecided? | Why |
+|---|---|---|
+| R9 manager's row shows only the first time | **Yes** | HR always decides a timed request and sees both times |
+| R10 night shift before the day sheet loads | **Yes** | Corrects itself when the sheet loads; nothing wrong is stored |
+| R11 "Not right" loses Work From Home | **Yes** | Hours and pay are right; one Work From Home day is counted as Present |
+| F4 HR edits a manager-filed request's times, then approves | **On dev yes. Before production she should decide** | One person can set and approve hours, and the person's notice then shows the old times. HR could edit before; the hours and the notice are new. I recommend: HR declines instead of editing, as for an employee's own request |
+
+### Prototype differences on this head: yes or no
+
+| # | Difference | My advice |
+|---|---|---|
+| 1 | Manager's one-day reason list is the full list, not four | Yes |
+| 2 | Manager's Last day is a date box, and the line shows the year | Yes |
+| 3 | New boxes start AM / AM as drawn; Add missing time starts PM | Yes |
+| 4 | Hidden names for screen readers | Yes |
+| 5 | Several days also shows the older long line and an Absent count | Yes |
+| 6 | Manager's blue line, and the several-days button, use today's product words | Yes |
+| 7 | Night shift uses the shift start until the day sheet loads (R10) | Yes |
+| 8 | Real file box where the prototype had a placeholder | Yes, after N1 |
+| 9 | "Please choose a reason." and the manager's "Write a reason..." are pop-ups, not beside the button | Yes |
+| 10 | After sending, the day closes instead of showing the waiting view | Yes |
+| 11 | The manager's sent message is longer | Yes |
+| 12 | At companies with a manager rule, the button and grey line name the manager | Yes |
+
+Gone since round 1: the card saying Present for Work From Home, and the skipped proof check. Already accepted: the reason is required. New words she has not seen: "Your supervisor added On Duty 9:40 AM and 6:15 PM for 11 Dec. HR will decide. Tell HR if this is wrong."
+
+### What I ran, and what I did not
+
+**Ran:** the integrity and API path checks; eight DOM files (the two new ones 48 and 38, plus no-punch, levels, proof, acting, bulk and Safari Tab), 0 failed; my own probe for R2, R3, R5, N1 and N2.
+
+The tester was editing the two QA files in this worktree while I worked, so my run of the QA DOM file may not be the committed copy.
+
+**Not checked:** any Python test; the test report on this branch covers an older head, so I have seen **no independent test result for the two owner decisions**. Also not checked: the whole app suite, the full DOM runner, a real phone, company settings, the notice on a real screen. Compliance stays partly reviewable: no product brief, `01c` or functional spec, and counsel has not been asked about self-typed times.
+
+**Subtract pass:** nothing in this round needs deleting. I dropped two wording nits.
+
+---
+
+# ROUND 1 (kept for history; head `ba4c8f16`)
+
 **Verdict: BLOCK. Two small faults stop it: one automatic check (CI) fails because of this branch, and on a day HR marked by hand the phone form no longer lets a person ask at all.** Four more should be fixed in the same round. The core, two typed times becoming two real punches after HR approves, reads correctly.
 
 Reviewed 24 Dec 2026. Worktree `.claude/worktrees/alv-789-away-reason-times`, head `ba4c8f16`, against `origin/dev` `f8ad2925` (fetched today), merge base `e272696d`. Tier 1. No bench, no container, no server used.

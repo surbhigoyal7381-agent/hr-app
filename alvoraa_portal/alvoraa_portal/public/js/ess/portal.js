@@ -17554,8 +17554,12 @@ function mpfPaint() {
     : '<span class="mpf-face"><span class="mpf-ini" aria-hidden="true">'
       + esc(initials(name)) + "</span></span>";
   document.getElementById("ed-name").textContent = name;
+  /* ALV-790: job role, branch and the joining date beside the name. Branch and date come from the rows the
+     organisation chose to show (mpfValue), so a detail that is not ticked is not here either. */
+  var since = mpfValue(d, "date_of_joining");
   document.getElementById("ed-role").textContent =
-    [d.designation, mpfValue(d, "branch")].filter(Boolean).join(" · ");
+    [d.designation, mpfValue(d, "branch"), since ? drT("Since {0}", [fmtDate(since)]) : ""]
+      .filter(Boolean).join(" · ");
 
   document.getElementById("ed-body").innerHTML = '<div class="mpf-body">'
     + mpfLeftLine(d) + mpfList(d) + mpfDocs(d) + "</div>";

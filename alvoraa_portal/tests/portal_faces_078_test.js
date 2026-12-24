@@ -284,6 +284,20 @@ async function openMyProfile(routes) {
       && drawer.getAttribute("aria-modal") === "true"
       && drawer.getAttribute("aria-labelledby") === "ed-name",
       "078 AC-59: the drawer is a named modal dialog");
+  /* ALV-790: the name, and under it job role, branch and joining date, sit beside the photograph. */
+  yes($("ed-name").textContent === "Kiran Sandhu", "ALV-790: the name is beside the photograph");
+  yes($("ed-role").textContent === "Cashier · Noida Sector 18 · Since 1 Apr 2024",
+      "ALV-790: job role, branch and joining date are under the name: got <" + $("ed-role").textContent + ">");
+  /* And they can be SEEN: the strip is --surface, so nothing on it may be coloured --surface or see-through white. */
+  {
+    const css = require("fs").readFileSync(require("path").join(__dirname, "../alvoraa_portal/public/css/ess/panels.css"), "utf8");
+    const rule = sel => (css.match(new RegExp("\\." + sel + "\\{([^}]*)\\}")) || [])[1] || "";
+    yes(/background:var\(--surface\)/.test(rule("emp-drawer-head")), "ALV-790: the strip is still --surface (if this changes, re-check the three colours below)");
+    for (const sel of ["emp-drawer-name", "emp-drawer-role", "emp-drawer-close"]) {
+      const colour = (rule(sel).match(/(?:^|;)\s*color:([^;]+)/) || [])[1] || "";
+      yes(!!colour && !/--surface|255,\s*255,\s*255|#fff/i.test(colour), "ALV-790: ." + sel + " has a colour that shows on the strip: got <" + colour + ">");
+    }
+  }
   const dl = drawer.querySelector(".mpf-dl");
   yes(!!dl, "the ticked details render as a definition list");
   const dts = [...drawer.querySelectorAll(".mpf-dl dt")].map(d => d.textContent);

@@ -584,8 +584,7 @@ def _hr_on_a_no_scan_day(doc):
 	user = frappe.session.user
 	login = frappe.db.get_value("Employee", doc.employee, "user_id")
 	hr = user == "Administrator" or held_day._filed_by_hr(user, login)
-	managers_door = bool(frappe.flags.get("alvoraa_portal_filing") and doc.get(ac.ACTING_BY)
-	                     and doc.reason in AWAY_REASONS)
+	managers_door = bool(doc.get(ac.ACTING_BY) and doc.reason in AWAY_REASONS)
 	if user == login or not (hr or managers_door) or not held_day._has_time(doc) or aside_names(doc):
 		return False
 	row = day_row(doc.employee, doc.from_date)

@@ -185,6 +185,35 @@ function pick(h, m, ap, h2, m2, ap2) {
     check(body && keys(body) === "employee,explanation,from_date,reason,to_date" && body.to_date === "2026-12-14", "several days " + r + ": the old five keys and the range (" + (body && keys(body)) + ")");
   }
 
+  // 11. round 3, owner decision "ask for proof if either switch is on": the page says what the server says.
+  //     (fix, away) are the two figures month() gives the page. away is true when EITHER switch is on, so (T,F) never happens.
+  const proofSays = h => txt(byId(h, "ac-refusal"));
+  for (const [fix, away, timedAsked] of [[false, false, false], [false, true, true], [true, true, true]]) {
+    const h = open(true, DAY); choose(h, "On Duty"); pick(9, 40, "AM", 6, 15, "PM");
+    byId(h, "ac-explain").value = "Client visit";
+    window.acState.data.proof_fix = fix; window.acState.data.proof_away = away;
+    const n = count("raise_correction");
+    window.acSubmit("2026-12-11"); await waitFor("raise_correction", timedAsked ? n + 5 : n);
+    if (timedAsked) check(count("raise_correction") === n && /needs proof/.test(proofSays(h)), "proof, timed, ordinary=" + fix + " either=" + away + ": nothing sent, said first (" + proofSays(h) + ")");
+    else check(count("raise_correction") === n + 1, "proof, timed, neither switch: the request goes");
+  }
+  // a request with no times on the same company follows the ordinary figure alone (a day with a scan has no boxes)
+  const DAY_SCAN = Object.assign({}, DAY, { punches: [{ time: "09:00", log_type: "IN" }] });
+  for (const [fix, away, asked] of [[false, true, false], [true, true, true]]) {
+    const h = open(true, DAY_SCAN); choose(h, "On Duty");
+    byId(h, "ac-explain").value = "Client visit";
+    window.acState.data.proof_fix = fix; window.acState.data.proof_away = away;
+    const n = count("raise_correction");
+    window.acSubmit("2026-12-11"); await waitFor("raise_correction", asked ? n + 5 : n);
+    check(asked ? (count("raise_correction") === n && /needs proof/.test(proofSays(h))) : count("raise_correction") === n + 1,
+          "proof, no times, ordinary=" + fix + " held-day only=" + (away && !fix) + ": " + (asked ? "asked" : "not asked (the ordinary switch alone decides)"));
+  }
+  // a manager is never asked, whatever the figures say
+  { const h = open(false, DAY); choose(h, "On Duty"); pick(9, 40, "AM", 6, 15, "PM"); byId(h, "ac-explain").value = "x";
+    window.acState.data.proof_fix = true; window.acState.data.proof_away = true;
+    const n = count("raise_for_report"); window.acSubmit("2026-12-11"); await waitFor("raise_for_report", n);
+    check(count("raise_for_report") === n + 1, "proof: a manager's timed request is not stopped by the company's proof figures"); }
+
   console.log("### away times QA DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

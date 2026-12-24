@@ -8,6 +8,7 @@ nothing from any real file.
 
 import importlib.util
 import os
+import stat
 import tempfile
 
 import frappe
@@ -294,3 +295,86 @@ class TestTheSeatScript(Seat208):
 		with self.assertRaises(SystemExit):
 			self.go(undo=True)
 		self.assertEqual(frappe.db.get_value("Alvoraa Position", self.pc, "seats"), 7)
+
+	# ── review round: one run per folder, a trail that stays, no seat lowered under its people ──
+
+	def test_a_second_apply_into_a_folder_that_holds_an_undo_file_is_refused(self):
+		"""One folder takes one run. The operator is told to use a new folder; nothing is written."""
+		self.go()
+		self.go(apply=True)
+		kept = open(os.path.join(self.out, "undo.json")).read()
+		self.person("Late208", self.guard, self.sales, self.north)          # something for a second run to do
+		frappe.db.commit()
+		plan = self.go()
+		self.assertTrue(plan["seating"], "control: a second run would have work to do")
+		before = (self.rows(), self.seats())
+		with self.assertRaises(SystemExit) as why:
+			self.go(apply=True)
+		self.assertIn("new --out-dir", str(why.exception))
+		self.assertEqual((self.rows(), self.seats()), before)
+		self.assertEqual(sorted(n for n in os.listdir(self.out) if n.startswith("undo")), ["undo.json"])
+		self.assertEqual(open(os.path.join(self.out, "undo.json")).read(), kept)
+
+	def _notes(self, like):
+		return frappe.db.count("Comment", {"content": ("like", like)})
+
+	def test_undo_keeps_the_runs_notes_as_undone_and_none_still_counts_as_a_mark(self):
+		self.go()
+		self.go(apply=True)
+		run = self.script.json.load(open(os.path.join(self.out, "undo.json")))["run"]
+		marks = self._notes(self.script.NOTE + run + ":%")
+		self.assertGreater(marks, 0, "control: the run wrote notes")
+		self.assertEqual(self._notes("Seated%"), 0, "a note on an ended link must not read as a seating")
+		self.go(undo=True)
+		self.assertEqual(self._notes(self.script.NOTE + run + ":%"), 0)
+		self.assertEqual(self._notes("Undone: " + self.script.NOTE + run + ":%"), marks)
+		with self.assertRaises(SystemExit):        # nothing left that counts, so a second undo is refused
+			self.go(undo=True)
+
+	def test_undo_writes_a_history_row_for_a_reopened_link_and_a_restored_seat_count(self):
+		link = frappe.db.get_value(ASSIGNMENT, {"employee": self.anil})
+		versions = lambda dt, name: frappe.db.count("Version", {"ref_doctype": dt, "docname": name})
+		self.go()
+		self.go(apply=True)
+		before = (versions(ASSIGNMENT, link), versions("Alvoraa Position", self.pc))
+		self.go(undo=True)
+		self.assertEqual(versions(ASSIGNMENT, link), before[0] + 1)
+		self.assertEqual(versions("Alvoraa Position", self.pc), before[1] + 1)
+
+	def test_undo_does_not_lower_a_seat_below_the_people_now_in_it(self):
+		"""HR seated somebody by hand after the run. The seat count stays; everything else is undone."""
+		import contextlib
+		import io
+
+		self.go()
+		self.go(apply=True)
+		self.assertEqual(dict(self.seats())[self.pc], 3.0)
+		hand = self.person("HandSeated208", self.cashier, self.sales, self.north)
+		frappe.db.set_value("Alvoraa Position", self.pc, "seats", 4)       # HR raised it, then seated
+		self.assign(hand, self.pc)
+		frappe.db.commit()
+		said = io.StringIO()
+		with contextlib.redirect_stdout(said):
+			self.go(undo=True)
+		self.assertEqual(dict(self.seats())[self.pc], 4.0)
+		self.assertIn(self.pc, said.getvalue())
+		self.assertEqual(frappe.db.get_value(ASSIGNMENT, {"employee": self.anil}, "to_date"), None)
+		self.assertFalse(frappe.db.exists(ASSIGNMENT, {"employee": self.u1}))
+
+	def test_only_the_scripts_own_files_are_made_private_and_the_umask_is_given_back(self):
+		fresh = os.path.join(self.out, "made-by-the-script")
+		stranger = os.path.join(self.out, "somebody-elses.txt")
+		open(stranger, "w").write("x")
+		os.chmod(stranger, 0o644)
+		os.chmod(self.out, 0o755)
+		old = os.umask(0o022)
+		try:
+			self.script.run("test_site", COMPANY, fresh, as_at=AS_AT, _in_test_site=True)
+			self.go()
+			after = os.umask(0o022)
+		finally:
+			os.umask(old)
+		self.assertEqual(after, 0o022, "the script left its own umask behind")
+		self.assertEqual(stat.S_IMODE(os.stat(fresh).st_mode), 0o700)
+		self.assertEqual(stat.S_IMODE(os.stat(stranger).st_mode), 0o644)
+		self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o755)

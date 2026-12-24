@@ -19,6 +19,7 @@ One company at a time. Three things, in this order:
             --site <site> --company "<company>" --out-dir /path/outside/the/repo/alv793
     APPLY:  add --apply   (refused unless the dry run ran and the plan is the same now)
     UNDO:   --undo --out-dir the same folder
+    One folder takes one run. A second apply into a folder that holds undo.json is refused.
 
 Leave out anybody by listing their Employee IDs, one per line, in --skip-file. They are then
 not freed and not seated. The dry run and the apply must be given the same file.
@@ -47,7 +48,11 @@ import sys
 CHUNK = 50
 PLAN_FILE = "plan.json"
 UNDO_FILE = "undo.json"
-TAG = "Seated from the reporting structure (ALV-793 run "
+TAG = "Seated from the reporting structure (ALV-793 run "     # the reason on a seat link the run makes
+NOTE = "ALV-793 seat clean-up run "                            # the start of every note the run writes
+OWN_FILES = ("1-leavers-to-free.csv", "2-links-to-delete.csv", "3-positions-to-add.csv",
+             "4-people-to-seat.csv", "5-seat-counts-to-raise.csv", "6-needs-a-look.csv",
+             "7-hr-to-seat-by-hand.csv", "summary.txt", PLAN_FILE, UNDO_FILE)
 
 
 # ── the plan ─────────────────────────────────────────────────────────────────
@@ -360,7 +365,7 @@ def _mark(frappe, doctype, name, run_id, what):
 	that merely differs, or a position with the same title, is not proof the run happened here."""
 	frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": doctype,
 	                "reference_name": name,
-	                "content": TAG + run_id + ") " + what}).insert(ignore_permissions=True)
+	                "content": NOTE + run_id + ": " + what}).insert(ignore_permissions=True)
 
 
 def snapshot(frappe, company):
@@ -385,11 +390,7 @@ def apply_plan(frappe, plan, out_dir, run_id, operator=None):
 	        "deleted": json.loads(json.dumps(deleted_rows, default=str)),
 	        "seats_before": seats_before,
 	        "new_positions": [p["title"] for p in plan["new_positions"]]}
-	# Never overwrite an earlier run's undo file: a later run in the same folder gets its own.
-	path = os.path.join(out_dir, UNDO_FILE)
-	if os.path.exists(path):
-		path = os.path.join(out_dir, "undo-{0}.json".format(run_id))
-	with open(path, "w") as f:
+	with open(os.path.join(out_dir, UNDO_FILE), "w") as f:
 		json.dump(undo, f)
 		f.flush()
 		os.fsync(f.fileno())
@@ -450,28 +451,22 @@ def apply_plan(frappe, plan, out_dir, run_id, operator=None):
 def _has_marks(frappe, undo):
 	"""Is this run's own mark on this site? Its tagged seat links or notes, or a link it deleted that is
 	still gone."""
-	tag = TAG + undo["run"] + "%"
 	return bool(
-		frappe.db.exists("Alvoraa Position Assignment", {"reason": ("like", tag)})
-		or frappe.db.exists("Comment", {"content": ("like", tag)})
+		frappe.db.exists("Alvoraa Position Assignment", {"reason": ("like", TAG + undo["run"] + "%")})
+		or frappe.db.exists("Comment", {"content": ("like", NOTE + undo["run"] + ":%")})
 		or any(not frappe.db.exists("Alvoraa Position Assignment", r["name"])
 		       and frappe.db.exists("Deleted Document", {"deleted_doctype": "Alvoraa Position Assignment",
 		                                                  "deleted_name": r["name"]})
 		       for r in undo["deleted"]))
 
 
-def undo_run(frappe, out_dir, company, run=None):
-	"""Undo one run: the one named by `run`, else the newest undo file in the folder."""
-	found = []
-	for n in sorted(os.listdir(out_dir)):
-		if n.startswith("undo") and n.endswith(".json"):
-			with open(os.path.join(out_dir, n)) as f:
-				found.append(json.load(f))
-	found_all = found
-	found = [u for u in found if not run or u["run"] == run]
-	if not found:
-		sys.exit("Refused: no undo file{0} in {1}.".format(" for run " + run if run else "", out_dir))
-	undo = max(found, key=lambda u: u["started"])
+def undo_run(frappe, out_dir, company):
+	"""Undo the run whose undo file is in the folder (one run per folder)."""
+	path = os.path.join(out_dir, UNDO_FILE)
+	if not os.path.exists(path):
+		sys.exit("Refused: there is no undo file in {0}.".format(out_dir))
+	with open(path) as f:
+		undo = json.load(f)
 	run = undo["run"]
 	if undo.get("site") != frappe.local.site or undo.get("company") != company:
 		sys.exit("Refused: this undo file was written for another site or company. Use the undo file "
@@ -479,14 +474,9 @@ def undo_run(frappe, out_dir, company, run=None):
 	# A copy of the same site keeps the same name, so the check above would pass there. Only a real
 	# mark of the run counts (see `_has_marks`), never a seat count that merely differs.
 	if not _has_marks(frappe, undo):
-		sys.exit("Refused: nothing marked with run {0} is on this site (nothing was written yet, or this "
-		         "undo file is from another copy of it). Use the undo file from the run you mean to "
-		         "undo.".format(run))
-	# Undoing an older run under a later one that still stands leaves seats over full.
-	for later in found_all:
-		if later["started"] > undo["started"] and later["run"] != run and _has_marks(frappe, later):
-			sys.exit("Refused: run {0} was made after run {1} and still stands. Undo the newest first "
-			         "(--undo --run {0}).".format(later["run"], run))
+		sys.exit("Refused: nothing marked with run {0} is on this site (nothing was written yet, it was "
+		         "undone already, or this undo file is from another copy of it). Use the undo file from "
+		         "the run you mean to undo.".format(run))
 	for name in frappe.get_all("Alvoraa Position Assignment",
 	                           filters={"reason": ("like", TAG + run + "%")}, pluck="name"):
 		frappe.delete_doc("Alvoraa Position Assignment", name, force=True, ignore_permissions=True,
@@ -502,45 +492,63 @@ def undo_run(frappe, out_dir, company, run=None):
 		for t in gone:
 			frappe.delete_doc("Alvoraa Position", t, force=True, ignore_permissions=True)
 		left = [t for t in left if t not in gone]
+	kept = []
 	for pos, seats in undo["seats_before"].items():
-		frappe.db.set_value("Alvoraa Position", pos, "seats", seats)
+		if not frappe.db.exists("Alvoraa Position", pos):
+			continue
+		# HR may have seated somebody by hand since the run. Never lower a seat below the people in it.
+		held = sum(frappe.get_all("Alvoraa Position Assignment", filters={"position": pos, "to_date": ("is", "not set")},
+		                          pluck="weight") or [0]) / 100.0
+		if held > seats:
+			kept.append(pos)
+			continue
+		doc = frappe.get_doc("Alvoraa Position", pos)
+		doc.db_set("seats", seats)
+		doc.save_version()
 	for r in undo["ended"]:
 		if str(frappe.db.get_value("Alvoraa Position Assignment", r["link"], "to_date")) == r["to_date"]:
-			frappe.db.set_value("Alvoraa Position Assignment", r["link"], "to_date", r["to_date_before"])
+			doc = frappe.get_doc("Alvoraa Position Assignment", r["link"])
+			doc.db_set("to_date", r["to_date_before"])
+			doc.save_version()
 	for row in undo["deleted"]:
 		if not frappe.db.exists("Alvoraa Position Assignment", row["name"]):
 			frappe.get_doc(dict(row, doctype="Alvoraa Position Assignment")).db_insert()
-	frappe.db.delete("Comment", {"content": ("like", TAG + run + "%")})      # the run's marks go with it
+	# The run's notes stay as the trail, marked as undone. They no longer count as a mark of a run.
+	for name, content in frappe.get_all("Comment", filters={"content": ("like", NOTE + run + ":%")},
+	                                    fields=["name", "content"], as_list=True):
+		frappe.db.set_value("Comment", name, "content", "Undone: " + content, update_modified=False)
 	frappe.db.commit()
 	print("Undone: run {0}.".format(run))
+	for pos in kept:
+		print("NOT undone: the seat count of {0} stays as it is. People were seated in it since the run, "
+		      "and fewer places than people is not allowed. Lower it by hand once they have moved.".format(pos))
+	return {"seat_counts_kept": kept}
 
 
 # ── the command ──────────────────────────────────────────────────────────────
 
 def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=None,
-        _in_test_site=None, operator=None, run_id=None):
+        _in_test_site=None, operator=None):
 	"""`_in_test_site` is for tests only; the command line never sets it."""
 	out_dir = os.path.abspath(out_dir)
 	repo = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 	if out_dir.startswith(repo + os.sep) or out_dir == repo:
 		sys.exit("Refused: the sheets hold real names. Keep --out-dir outside the repository.")
-	os.umask(0o077)       # sheets and undo file hold real names: readable by their owner only
-	os.makedirs(out_dir, exist_ok=True)
-	# `umask` only covers new files. A folder or a sheet left from an earlier run keeps its old mode.
-	os.chmod(out_dir, 0o700)
-	for n in os.listdir(out_dir):
-		if os.path.isfile(os.path.join(out_dir, n)):
-			os.chmod(os.path.join(out_dir, n), 0o600)
 
 	import frappe
 
 	if not _in_test_site:
 		frappe.init(site=site)
 		frappe.connect()
+	# Sheets and the undo file hold real names: readable by their owner only. A folder the script
+	# makes is 0700. A folder that was already there, and files that are not the script's, are
+	# left as they are.
+	old_umask = os.umask(0o077)
 	try:
+		os.makedirs(out_dir, exist_ok=True)
 		frappe.set_user("Administrator")
 		if undo:
-			return undo_run(frappe, out_dir, company, run_id)
+			return undo_run(frappe, out_dir, company)
 		skip = []
 		if skip_file:
 			with open(skip_file) as f:
@@ -560,6 +568,9 @@ def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=N
 				           "operator": operator or getpass.getuser()}, f)
 			print("Dry run: nothing was changed. Sheets are in " + out_dir + ". Add --apply to do it.")
 			return plan
+		if os.path.exists(os.path.join(out_dir, UNDO_FILE)):
+			sys.exit("Refused: this folder already holds the undo file of an earlier run. One folder takes "
+			         "one run. Use a new --out-dir: run the dry run there, read its sheets, then apply.")
 		if not os.path.exists(plan_path):
 			sys.exit("Refused: run the dry run first, with the same --out-dir.")
 		with open(plan_path) as f:
@@ -575,10 +586,14 @@ def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=N
 		operator = operator or getpass.getuser()
 		print("Run id {0}, operator {1}.".format(run_id, operator))
 		out = apply_plan(frappe, plan, out_dir, run_id, operator)
-		print("Done: {0}. Undo file is in {1} (undo-<run id>.json if an earlier run is there).".format(out, out_dir))
+		print("Done: {0}. Undo file is in {1}.".format(out, out_dir))
 		out["plan"] = plan
 		return out
 	finally:
+		for n in OWN_FILES:
+			if os.path.exists(os.path.join(out_dir, n)):
+				os.chmod(os.path.join(out_dir, n), 0o600)
+		os.umask(old_umask)
 		if not _in_test_site:
 			frappe.destroy()
 
@@ -592,10 +607,9 @@ def main():
 	ap.add_argument("--apply", action="store_true")
 	ap.add_argument("--undo", action="store_true")
 	ap.add_argument("--operator")
-	ap.add_argument("--run", help="with --undo: the run id to undo (default: the newest in the folder)")
 	a = ap.parse_args()
 	run(a.site, a.company, a.out_dir, apply=a.apply, undo=a.undo, skip_file=a.skip_file,
-	    operator=a.operator, run_id=a.run)
+	    operator=a.operator)
 
 
 if __name__ == "__main__":

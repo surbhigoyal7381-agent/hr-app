@@ -125,17 +125,6 @@ class ScriptQA(ScriptBase):
 			self.go(apply=True)
 		self.assertEqual((self.state(), self.load("undo.json")), (after, undo))
 
-	def test_a_later_run_in_the_same_folder_keeps_the_first_runs_undo_file(self):
-		"""The "needs a look" sheet says to run the script again later. That must not cost the undo."""
-		self.full_seat_and_two_unseated()
-		self.go()
-		self.go(apply=True)
-		first = self.load("undo.json")["run"]
-		self.go()             # "is there anything left?"
-		self.go(apply=True)   # nothing to do, or a few late joiners
-		kept = [self.load(n)["run"] for n in os.listdir(self.out) if n.startswith("undo")]
-		self.assertIn(first, kept, "the first run can no longer be undone; undo files kept are from runs " + repr(kept))
-
 	def test_undo_puts_every_field_back(self):
 		f = self.full_seat_and_two_unseated(leaver=True)
 		frappe.db.set_value(ASSIGNMENT, {"employee": f.gone}, "to_date", "2026-12-30")
@@ -228,55 +217,7 @@ class ScriptQA(ScriptBase):
 
 
 class ScriptQARoundTwo(ScriptBase):
-	"""The undo after the fix round: which file it takes, what order, and which site it accepts."""
-
-	def two_runs(self):
-		"""Run 1 raises the keeper seat and makes the porter seat. Run 2 adds one more person to each."""
-		self.full_seat_and_two_unseated()
-		s0 = self.state()
-		self.go()
-		self.go(apply=True)
-		first = self.load("undo.json")["run"]
-		s1 = self.state()
-		self.person("Zq208LateKeeper", self.role_a)
-		self.person("Zq208LatePorter", self.role_b)
-		frappe.db.commit()
-		self.go()
-		self.go(apply=True)
-		return first, s0, s1
-
-	def over_filled(self):
-		held = {}
-		for r in frappe.get_all(ASSIGNMENT, fields=["position", "weight", "to_date"], limit_page_length=0):
-			if not r.to_date:
-				held[r.position] = held.get(r.position, 0) + r.weight / 100.0
-		return {p: (n, frappe.db.get_value(POSITION, p, "seats")) for p, n in held.items()
-		        if n > frappe.db.get_value(POSITION, p, "seats") + 0.01}
-
-	def test_newest_first_then_the_first_run_restores_everything(self):
-		first, s0, s1 = self.two_runs()
-		self.go(undo=True)
-		self.assertEqual(self.state(), s1)
-		self.go(undo=True, run_id=first)
-		self.assertEqual(self.state(), s0)
-
-	def test_today_a_second_undo_with_no_run_named_is_refused(self):
-		"""The newest file stays after it is undone, so the first run has to be named."""
-		first, s0, s1 = self.two_runs()
-		self.go(undo=True)
-		with self.assertRaises(SystemExit):
-			self.go(undo=True)
-		self.assertEqual(self.state(), s1)
-
-	def test_undoing_the_first_run_under_a_later_one_is_refused_or_leaves_no_seat_over_full(self):
-		first, s0, s1 = self.two_runs()
-		s2 = self.state()
-		try:
-			self.go(undo=True, run_id=first)
-		except SystemExit:
-			self.assertEqual(self.state(), s2)
-			return
-		self.assertEqual(self.over_filled(), {})
+	"""The undo after the fix round: which site it accepts."""
 
 	def test_undo_is_refused_on_a_copy_where_the_run_never_happened_but_a_seat_count_changed(self):
 		"""A copy taken before the run, on which HR then edited one seat count."""

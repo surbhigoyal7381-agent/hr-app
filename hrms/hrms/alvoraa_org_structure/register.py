@@ -955,8 +955,8 @@ def _end(a, out_from):
 			        a.from_date, out_from))
 
 	# The doctype tracks changes, and `db_set` writes no Version row, so the
-	# history would show only a new `modified`. Keep the "before" copy and write
-	# the row by hand (slice 208). A full `save()` would also run
+	# history would show only a new `modified`. `save_version()` at the end
+	# writes that row (slice 208). A full `save()` would also run
 	# `_check_position_not_overfilled`, which refuses to end a link because OTHER
 	# people over-fill the seat - the opposite of what ending it is for.
 	a.db_set("to_date", last_day)

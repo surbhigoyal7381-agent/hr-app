@@ -1,5 +1,81 @@
 # Slice 207 (ALV-789) - senior architect review
 
+## Round 3 verdict: SHIP WITH FIXES (head `cc75a566`)
+
+**The server refuses all four reasons for today on every door I traced. But one page was missed: the "Attendance Request" page still opens with today filled in and offers all four. It also takes tomorrow's date, with no times.** Fix the page (T1) before the push to dev. T2 and T3 need the owner's answer before production. Nothing here loses data or shows anyone something private.
+
+25 Dec 2026. Read: `git diff 2505c2a2..cc75a566` and the code around it. **Reading only: I ran no tests**, so every test result for this head is not checked by me. "Proven" below means read in the code. Paths are under `alvoraa_portal/alvoraa_portal/`.
+
+### The example (made-up person)
+
+Meera is at a client on Thursday. There is no scanner there.
+
+| Step | What happens now |
+|---|---|
+| 1. Thursday 7 PM, she opens Thursday in My Attendance | The four reasons are not in the list. The line says to send it tomorrow. **As the owner asked** |
+| 2. She opens "Attendance Request" in the side menu instead | Today is filled in, On Duty is offered. She writes everything, presses Submit, and only then is refused. **What the owner said she did not want (T1)** |
+| 3. On that page she picks On Duty for Friday, a day early | Accepted, with no times (T2) |
+| 4. Friday morning, Thursday not marked yet, she opens Thursday | On Duty is offered with **no time boxes**, and it is accepted with no times (T3) |
+
+| Who | Before this change | After it |
+|---|---|---|
+| Meera, My Attendance, today | could send with no times | stopped before she fills anything |
+| Meera, Attendance Request page, today | could send with no times | refused after she fills everything |
+| Meera, next day, day marked Absent | types both times | same |
+| Meera, next day, day not marked yet | sent with no times | **same, still no times** |
+| Arjun, her manager, one person | could send for today | stopped before he fills anything |
+| Arjun, several people at once | could send for today | refused person by person after he sends |
+
+### Findings, worst first
+
+**T1. P2, fix before dev. Two forms, and one more sheet, still let the person fill everything and then refuse. Proven.**
+- **Attendance Request page.** `templates/includes/ess/parts/requests.html:67` lists the four by hand; `loadAttReqPanel` (`public/js/ess/portal.js`, about 16694) fills both dates with today. The side menu shows it to anyone who may create a request (`hr_api.py:1802`), and the Employee role may.
+- **Several people at once.** `bkRender` (`portal.js:22257`) offers all of `BK_SIX`, and its last day may be today. The server refuses each row.
+- **The new-look sheet**, `public/js/ess/next-time.js:644`, lists every reason and sends the whole run of days, which can include today.
+
+*Smallest fix:* on the first two, leave the four out and show the same line when the dates include today. Add one page check for each. If the new-look page is not in use yet, write it down for later; I did not check who has it.
+
+**T2. P2, owner decision. The rule stops today but not tomorrow. Proven.** `refuse_away_today` (`punch_fix.py:1208`) looks only for today. My Attendance and the manager's form refuse a future day themselves. The Attendance Request page (`hr_api.submit_attendance_request`, `:3103`), Desk and REST do not, and the stock check is told to allow future dates. So a person can get round the rule by asking one day early.
+*Question for her:* "May someone ask for On Duty, Work From Home, Field Work or Training **before** the day?" Planned training is a fair reason to say yes. If no, the date test becomes "today or later".
+
+**T3. P2, owner decision. "Send this tomorrow, with both times" is not always true. Proven.** Times are asked for only once the day is marked Absent (`_no_time_on_no_punch_day`, `punch_fix.py:1224`; `acAtMode`, `portal.js:8205`). If tomorrow comes before the day is marked, the page shows no boxes and takes the request with no times. The same-day gap has moved to the next morning, not closed. How often a company's days are still unmarked next morning: **not checked**.
+*Question for her:* "Should a past day that is not marked yet be refused too?" Do not switch the whole rule to "not marked": some days are never marked (a day off, a person with no shift), and those people could then never ask. If she says yes, refuse only a working day with a shift and no mark.
+
+**T4. P2, owner should know. With a filing limit of 0 ("today only") the four reasons can never be sent. Proven.** Today is refused by the new rule and yesterday by the limit, so "Send this tomorrow" is false. The two settings are separate: one for the employee, one for the manager.
+
+| Limit | Can the four be sent? |
+|---|---|
+| Empty, the default in code | Yes, any past day |
+| 0 | **No**, by that person. Exceptions: the employee's own joining day once it is past, and HR filing for them |
+| 1 | Yes, back to the last working day only |
+
+The tests hide this. `test_attendance_correction.py:1723` and `:2123` set the limit to 0 and file On Duty for today; they pass only because the new rule is switched off there. I did not read any company's setting. *Fix:* check both settings on the live companies before release. If none is 0, add one sentence to the setting's help text.
+
+**T5. P3. The line can be wrong when today is already marked, and the list can end up empty. Proven by reading; how often is not checked.** The rule never looks at the mark. If a morning shift is marked Absent the same evening, the line still says "not marked yet". On the person's own day, one filter removes the four (`portal.js:8143`) and another removes the rest (`:7222`), leaving only the blank choice. "Add missing time" still works, so she is not stuck. *Fix:* say "These reasons can be sent from tomorrow." It is true every time, but it changes the owner's approved words, so ask her.
+
+**T6. P3. A saved request can be moved onto today. Proven.** The rule asks only new requests (`punch_fix.py:524`). A request with no times, filed for yesterday, can be moved to today through Desk or REST. So can one filed as "Other" and then changed to On Duty. A request with times cannot: its date and reason are locked. HR still decides. *Fix, one line:* also ask when the dates or the reason changed.
+
+**T7. P4. Two small page gaps. Proven.** A page left open past midnight keeps yesterday's idea of today. A manager's range that starts last month and ends today is not filtered, because `acTodayIso` reads only the month on screen. The server refuses both correctly.
+
+### The six questions
+
+1. **Every door?** For **today**, yes on the server: portal own, manager one day, range, several people, the Attendance Request page, Desk and REST go through `raise_correction`, `raise_for_report` or `validate`. Import, amend and copy make a new document, so they are covered too (**inferred**, no test). Not covered: moving a saved request (T6) and asking a day early (T2). Page side: T1.
+2. **What is "today"?** The site's clock, not the phone's. Just after midnight, yesterday opens at once. A night shift that began yesterday belongs to yesterday, so it is allowed; if it is not marked yet, T3 applies. Already marked: T5. **Keep the rule on the date**, as she said it; T3 explains why "not marked" alone would be worse.
+3. **Filing limit:** T4.
+4. **Is `todayable()` too broad?** It switches off this one rule and nothing else, which is acceptable. It covers every test built on `CorrectionCase`, and it hides T4. The rule has its own tests without the switch: portal, Desk-style insert for three kinds of user, a range, a manager for one day and several, and page checks. One of the four new tests uses the switch once, only to set up an old request. Missing: the Attendance Request page, several people, a limit of 0.
+5. **The small fixes:** all right. The file box label (N1) and the old red line (N2) are closed. The reason of a request with times is locked (N3, N4). The failure log no longer holds times or names. Still open and small: a half day with no times whose tick is then removed, and HR clearing times on a manager's request. The new help text reaches a company only when a migrate runs.
+6. **New differences from the prototype:** only the owner's change, meaning the four reasons left out for today and the one line. The file box now says "Required" when Send will ask for proof; that corrects a wrong label. None needs a new yes.
+
+### Still open from before
+
+F4 (HR edits a manager's times, then approves it) still needs the owner before production.
+
+**What to delete:** nothing. **Done well:** the refusal comes before the proof question, so nobody attaches a file for nothing, and the page takes "today" from the server.
+
+**Not checked:** any test run, a real phone, company settings, how soon days are marked at each company.
+
+---
+
 ## Round 2 verdict: SHIP WITH FIXES (head `2505c2a2`)
 
 **My two blockers are fixed. Nothing left blocks. Two one-line page faults should be fixed before the push to dev, and one owner decision (F4) is needed before production.** Ship means ready to ask for the go-ahead; it is not permission to push.

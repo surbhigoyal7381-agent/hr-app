@@ -36,7 +36,8 @@ from frappe.utils import add_days, getdate, nowdate
 
 from alvoraa_portal import punch_fix
 from alvoraa_portal.payroll_rules import evaluate_day
-from alvoraa_portal.payroll_rules_apply import ADDED_BY_REQUEST, _punches, judge as judge_day, prepare
+from alvoraa_portal.payroll_rules_apply import ADDED_BY_REQUEST, _punches, prepare
+from alvoraa_portal.payroll_rules_apply import judge as judge_day
 from alvoraa_portal.tests import test_night_shift_length_alv679 as alv679
 from alvoraa_portal.tests.test_payroll_flags import _employee, _rule_set, setUpModule  # noqa: F401
 from alvoraa_portal.tests.test_payroll_rules import DTC_SLABS

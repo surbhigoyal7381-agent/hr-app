@@ -12,7 +12,7 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, nowdate
 
 from alvoraa_portal import attendance_correction as ac
-from alvoraa_portal.tests.utils import ensure_gender, predated, today_is
+from alvoraa_portal.tests.utils import ensure_gender, predated, today_is, todayable
 
 SHIFT = "AC Test Shift"          # 09:00-18:00, nine hours
 
@@ -200,9 +200,9 @@ class CorrectionCase(FrappeTestCase):
 	def setUp(self):
 		# ALV-789: these tests are about other rules. A one-day request with no time on a no-scan Absent day is now
 		# refused at filing for everyone, so they file as a request that predates that: only the filing check is off.
-		patcher = predated()
-		patcher.start()
-		self.addCleanup(patcher.stop)
+		for patcher in (predated(), todayable()):   # todayable: the window tests must reach today (ALV-789, 25 Dec)
+			patcher.start()
+			self.addCleanup(patcher.stop)
 		self.company = _company()
 		# Slice 103: proof is on by default; these tests are about other rules.
 		frappe.db.set_value("Company", self.company, {"alvoraa_require_proof_fix": 0,

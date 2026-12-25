@@ -277,3 +277,13 @@ Rebased onto `origin/dev` first. Six commits came in (ALV-815: `day_marks.py`, `
 | Not timed: Mac was at load 47 during the runs, so durations in the table are not a measure | acceptable simplification |
 | No browser check of the chart after the change | not done |
 | The Version row for the ended link records `to_date` and `modified` only | acceptable simplification |
+
+## Rebased on ALV-782 (25 Dec 2026)
+
+`origin/dev` moved by 6 commits (tip `410be5ea`, all ALV-782: an Employee save forgets only what depends on that employee). Rebased with no conflict.
+
+- **Files that came in (8):** `alvoraa_portal/overrides/employee.py`, three tests (`test_employee_cache_782.py` new, `test_employee_save_speed_724.py`, `test_mark_left_speed_197.py`) and four docs in `docs/slices/alv-782-narrow-cache-clear/`. Neither `hooks.py` nor any org-structure file changed.
+- **Handler order and savepoint:** unchanged. Our `free_seats_of_leaver` is still the last Employee `on_update` entry in `hooks.py` and still runs inside its own savepoint. ALV-782 only changes the body of the Employee class `on_update`, which runs before the `doc_events`; its forget step is queued for after the commit, so our hook runs before it.
+- **Stale seat after Mark Left:** the chart and register read only the database and per-request memory (`frappe.local`). The one Redis item they touch is the per-user menu key `portal_ctx_<user>`, which `register.py` clears itself on a role change and which holds no seat. Proven by a new test: `test_after_the_commit_and_the_narrow_cache_clear_the_chart_still_shows_the_seat_empty` (passes; with the hook removed it fails, so it can fail).
+- **Cost of our hook (statements):** 4 for a person with no seat, 29 for a leaver with one link. ALV-782 does not touch that path.
+- **Tests on the rebased head (qa208):** 11 earlier files plus `test_mark_left_speed_197` (7), `test_employee_cache_782` (14) and `test_employee_save_speed_724` (6) all pass; the DTC-size rehearsal is unchanged (apply 5.2 s, 2099 queries, 116 seated, undo exact); integrity check OK; name scan 0 hits.

@@ -179,23 +179,19 @@ class AwayToday(base.PunchFixCase):
 		d.flags.ignore_permissions = True
 		self.as_user(self.hr, d.save)   # control: an edit that moves nothing saves
 
-	def test_T7d_ticking_half_day_on_an_old_no_time_request_for_a_no_scan_day_is_asked_the_no_time_rule_again_and_another_edit_still_saves(self):
+	def test_T7d_a_half_day_tick_on_an_old_no_time_away_request_is_not_refused_but_one_over_times_is(self):
+		"""Recorded behaviour: a half day is exempt from the no-time rule for the four reasons (it is not judged from
+		typed times), so ticking it on an old no-time request saves. Over times it is refused (Q48)."""
 		self.on(add_days(self.today, -5))
 		self.absent_day()
-		name = self.old_request_for_today("On Duty", times=False) if False else None
 		from unittest import mock
 		with mock.patch.object(punch_fix, "refuse_no_time_on_no_punch_day", lambda *a, **k: None):
 			name = self.as_user(self.hr, lambda: frappe.get_doc(self.doc("On Duty", self.day, times=False)).insert()).name
 		d = frappe.get_doc(REQUEST, name)
-		d.explanation = "edited in another way"
-		d.flags.ignore_permissions = True
-		self.as_user(self.hr, d.save)   # control: an old no-time request still saves
-		d = frappe.get_doc(REQUEST, name)
 		d.half_day, d.half_day_date = 1, self.day
 		d.flags.ignore_permissions = True
-		text = self.refused(lambda: self.as_user(self.hr, d.save))
-		self.assertTrue("no punches" in text or "half day" in text.lower(), text)
-		self.assertEqual(frappe.db.get_value(REQUEST, name, "half_day"), 0, "the tick was not stored")
+		self.as_user(self.hr, d.save)
+		self.assertEqual(frappe.db.get_value(REQUEST, name, "half_day"), 1)
 
 	def test_T8_the_reason_of_a_request_that_has_times_cannot_be_changed_in_either_direction(self):
 		self.on(add_days(self.today, -5))

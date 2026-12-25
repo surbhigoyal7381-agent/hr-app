@@ -559,25 +559,27 @@ class TestTheSeatScript(Seat208):
 		self.assertTrue(frappe.db.exists(ASSIGNMENT, link))
 
 	def test_undo_does_not_reopen_a_link_into_a_place_that_was_filled_by_hand(self):
-		"""R3-2. The run ended Anil's link in a 2-place seat. HR then seated somebody in the free place.
-		Undo must not put Anil back: the seat would hold 3 of 2. Everything else is still undone."""
+		"""R3-2. The run ended Idle's link in a 3-place seat (Idle and Future held it). HR then seated two
+		people by hand, so all 3 places are taken. Undo must not put Idle back: that would be 4 of 3.
+		Everything else is still undone."""
 		import contextlib
 		import io
 
-		anil_link = frappe.db.get_value(ASSIGNMENT, {"employee": self.anil, "position": self.pm})
+		idle_link = frappe.db.get_value(ASSIGNMENT, {"employee": self.idle, "position": self.pl})
 		self.go()
 		self.go(apply=True)
-		hand = self.person("HandFill208", self.manager, self.sales, self.north)
-		self.assign(hand, self.pm)
+		for i in range(2):
+			self.assign(self.person("HandFill%d208" % i, self.clerk, self.sales, self.south), self.pl)
 		frappe.db.commit()
 		said = io.StringIO()
 		with contextlib.redirect_stdout(said):
 			out = self.go(undo=True)
-		self.assertEqual(str(frappe.db.get_value(ASSIGNMENT, anil_link, "to_date")), "2026-12-20")
-		self.assertEqual(out["not_put_back"], [(self.anil, self.pm)])
+		self.assertEqual(str(frappe.db.get_value(ASSIGNMENT, idle_link, "to_date")), "2026-12-23")
+		self.assertEqual(out["not_put_back"], [(self.idle, self.pl)])
 		self.assertIn("NOT put back", said.getvalue())
-		self.assertIn(self.anil, said.getvalue())
-		self.assertEqual(frappe.db.get_value(ASSIGNMENT, {"employee": self.idle}, "to_date"), None)    # the rest was undone
+		self.assertIn(self.idle, said.getvalue())
+		self.assertEqual(str(frappe.db.get_value(ASSIGNMENT, {"employee": self.anil, "position": self.pm}, "to_date")),
+		                 "2026-12-30")        # the rest was undone: Anil's own earlier end date is back
 
 	def test_a_dry_run_in_a_folder_that_holds_an_applied_run_is_refused_and_keeps_the_sheets(self):
 		"""R3-3. The approved sheets must survive: a dry run after the apply would overwrite them."""

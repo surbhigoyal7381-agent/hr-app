@@ -303,6 +303,35 @@ const FIX = "Sent to HR.";
   byId(host, "ac-last").value = "2026-12-12"; window.bkLast("ac", "2026-12-11");
   check(AWAY4.every(r => offered(host).includes(r)) && byId(host, "ac-today").hidden, "TODAY (range) control: a range that ends before today offers them again");
 
+  // T1(a): the side-menu Attendance Request page, from the browser's own clock (it has no server date)
+  const arOffered = () => [...byId(doc, "ar-reason").options].filter(o => !o.hidden && !o.disabled).map(o => o.value);
+  window.loadAttReqPanel();
+  const arSet = (f, t) => { byId(doc, "ar-from-date").value = f; byId(doc, "ar-to-date").value = t; byId(doc, "ar-to-date").onchange(); };
+  const arToday = window.localToday();
+  arSet(arToday, arToday);
+  check(AWAY4.every(r => !arOffered().includes(r)) && arOffered().includes("Other") && arOffered().includes("Outdoor Work"),
+        "TODAY (Attendance Request page): dates that include today leave the four out and keep the rest (offered: " + arOffered().join(", ") + ")");
+  check(txt(byId(doc, "ar-today")) === TODAY_LINE && !byId(doc, "ar-today").hidden, "TODAY (Attendance Request page): the line is visible straight away");
+  arSet("2020-01-01", arToday);
+  check(AWAY4.every(r => !arOffered().includes(r)) && !byId(doc, "ar-today").hidden, "TODAY (Attendance Request page): a range that ends today is the same");
+  arSet("2020-01-01", "2020-01-02");
+  check(AWAY4.every(r => arOffered().includes(r)) && byId(doc, "ar-today").hidden, "TODAY control (Attendance Request page): other days offer the four and hide the line");
+  byId(doc, "ar-reason").value = "On Duty"; arSet(arToday, arToday);
+  check(byId(doc, "ar-reason").value === "", "TODAY (Attendance Request page): a chosen away reason is cleared when the dates move onto today");
+
+  // T1(b): the several-people form
+  const bkHost = doc.createElement("div"); bkHost.id = "tr-body"; doc.body.appendChild(bkHost);
+  window.acState.reasons = REASONS;
+  const bkOffered = () => [...byId(doc, "bk-reason").options].map(o => o.value);
+  const bkToday = window.bkIso(new Date());
+  window.bk.first = window.bk.last = bkToday; window.bk.reason = "On Duty"; window.bk.data = { rows: [], total: 0 };
+  window.bkRender();
+  check(AWAY4.every(r => !bkOffered().includes(r)) && bkOffered().includes("Marked Absent by Mistake"),
+        "TODAY (several people): a range that ends today leaves the four out and keeps the rest (offered: " + bkOffered().join(", ") + ")");
+  check(txt(byId(doc, "bk-today")) === TODAY_LINE && !byId(doc, "bk-today").hidden && window.bk.reason === "", "TODAY (several people): the line shows at once and a chosen away reason is cleared");
+  window.bk.first = window.bk.last = "2020-01-01"; window.bkRender();
+  check(AWAY4.every(r => bkOffered().includes(r)) && byId(doc, "bk-today").hidden, "TODAY control (several people): other days offer the four and hide the line");
+
   console.log("### away times DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

@@ -77,6 +77,7 @@
       send: __("Send"),
       reason: __("What happened?"),
       explain: __("Tell us in your own words"),
+      notToday: __("Today is not marked yet. Send this tomorrow, with both times."),
       reasonNeeded: __("Choose what happened, so whoever reviews this knows what to look for."),
       sent: __("Sent. You will see it in your inbox."),
       punches: __("Your punches"),
@@ -641,9 +642,15 @@
        than three requests, or one request and two forgotten days. */
     var span = run(day, data.month.days);
 
+    /* ALV-789 (25 Dec): a run that reaches today leaves the four away reasons out and says why at once. The
+       site's own "today" comes with each day row. */
+    var AWAY4 = ["Work From Home", "On Duty", "Field Work", "Training"];
+    var touchesToday = data.month.days.some(function (d) { return d.today && d.date >= span.from && d.date <= span.to; });
+
     ctx.api(REASONS, {}).then(function (reasons) {
       var options = '<option value="">—</option>';
       (reasons || []).forEach(function (row) {
+        if (touchesToday && AWAY4.indexOf(row.value) >= 0) { return; }
         options += '<option value="' + esc(row.value) + '">'
           + esc(row.label || row.value) + "</option>";
       });
@@ -653,6 +660,7 @@
            placeholder, which disappears the moment somebody types. */
         + '<label class="nf-label" for="nf-fix-reason">' + esc(SAY.reason) + "</label>"
         + '<select class="nf-input" id="nf-fix-reason">' + options + "</select>"
+        + (touchesToday ? '<p class="nf-card-note" id="nf-fix-today" role="status">' + esc(SAY.notToday) + "</p>" : "")
         + '<label class="nf-label" for="nf-fix-note">' + esc(SAY.explain) + "</label>"
         + '<textarea class="nf-input" id="nf-fix-note" rows="3"></textarea>'
         + '<p class="nf-card-note" id="nf-fix-said" role="status"></p>'

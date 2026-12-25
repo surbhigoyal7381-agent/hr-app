@@ -16696,9 +16696,22 @@ function loadAttReqPanel() {
   document.getElementById("ar-from-date").value = td;
   document.getElementById("ar-to-date").value   = td;
   ["ar-from-date", "ar-to-date"].forEach(function (id) {
-    document.getElementById(id).onchange = function () { arHideRefusal(); arWindowCheck(); };
+    document.getElementById(id).onchange = function () { arHideRefusal(); arWindowCheck(); arTodayCheck(); };
   });
+  arTodayCheck();
   reloadAttReqHistory();
+}
+
+/* ALV-789 (25 Dec): dates that include today leave the four away reasons out and say why at once, so nobody fills
+   the form and is refused at the end. The browser's own clock: this page has no server date. */
+function arTodayCheck() {
+  var f = document.getElementById("ar-from-date"), t = document.getElementById("ar-to-date");
+  var sel = document.getElementById("ar-reason"), line = document.getElementById("ar-today");
+  if (!f || !t || !sel || !line) return;
+  var td = localToday(), on = !!f.value && f.value <= td && td <= (t.value || f.value);
+  Array.prototype.forEach.call(sel.options, function (o) { o.hidden = o.disabled = on && AC_AWAY4.indexOf(o.value) >= 0; });
+  if (on && AC_AWAY4.indexOf(sel.value) >= 0) sel.value = "";
+  line.hidden = !on;
 }
 
 /* Slice 084: the oldest day this person may raise for themselves, as the
@@ -22254,7 +22267,10 @@ window.bkLoad = async function () {
 
 function bkRender() {
   var body = bkEl("tr-body"); if (!body) return;
-  var d = bk.data || {rows: [], total: 0}, six = (acState.reasons || []).filter(function (o) { return BK_SIX.indexOf(o.value) >= 0; });
+  /* ALV-789 (25 Dec): a range that reaches today leaves the four away reasons out, and says why at once. The browser's own clock, as this form's `max` already uses. */
+  var tod = !!bk.last && bk.last >= bkIso(new Date());
+  var d = bk.data || {rows: [], total: 0}, six = (acState.reasons || []).filter(function (o) { return BK_SIX.indexOf(o.value) >= 0 && !(tod && AC_AWAY4.indexOf(o.value) >= 0); });
+  if (tod && AC_AWAY4.indexOf(bk.reason) >= 0) bk.reason = "";
   var html = (bk.banner ? '<div class="bk-banner ' + bk.bannerKind + '" role="status" aria-live="polite">' + gpEsc(bk.banner)
       + (bk.bannerGo ? ' <button type="button" class="btn btn-outline btn-sm" onclick="bkFirstBad()">' + gpEsc(drT("Go to the first one")) + "</button>" : "") + "</div>" : "")
     + '<div class="bk-view"><a href="#" class="bk-link" onclick="trSet(&quot;only&quot;,&quot;&quot;);return false">&larr; ' + gpEsc(drT("Back to the whole team")) + '</a><h2>' + gpEsc(drT("Ask HR to fix the same days for several people")) + "</h2>"
@@ -22269,6 +22285,7 @@ function bkRender() {
     + '<label class="form-label" for="bk-reason">' + gpEsc(drT("What went wrong?")) + '</label><select id="bk-reason" class="form-control" onchange="bkReason(this.value)">'
     + '<option value="">' + gpEsc(drT("Choose a reason...")) + "</option>" + six.map(function (o) {
         return '<option value="' + gpEsc(o.value) + '"' + (bk.reason === o.value ? " selected" : "") + ">" + gpEsc(o.value) + "</option>"; }).join("") + "</select>"
+    + '<p class="ac-help" id="bk-today" role="status"' + (tod ? "" : " hidden") + ">" + gpEsc(drT("Today is not marked yet. Send this tomorrow, with both times.")) + "</p>"
     + '<p class="ac-help" id="bk-rh">' + gpEsc(bkReasonHelp()) + "</p>"
     + '<p class="ac-help">' + gpEsc(drT("Write a reason for each person you tick. HR needs a reason on every request. HR and the person can read it. No health or family details.")) + "</p>"
     + '<label class="bk-copy"><input type="checkbox" id="bk-copy"' + (bk.copy ? " checked" : "") + ' onchange="bkCopy(this.checked)"> ' + gpEsc(drT("Use the same reason for everyone ticked")) + "</label>"

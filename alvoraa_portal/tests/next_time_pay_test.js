@@ -407,6 +407,36 @@ async function run() {
   is(span.from, "2026-08-10", "the range starts at the first absent day");
   is(span.to, "2026-08-11", "and ends at the last one in the run");
 
+  /* ALV-789 (25 Dec): a run that reaches today leaves the four away reasons out and says why before anything is
+     filled in; a run that does not reach today keeps them. */
+  const REASONS = "alvoraa_portal.attendance_correction.reasons";
+  const AWAYS = ["Work From Home", "On Duty", "Field Work", "Training"];
+  const reasonRows = ["Marked Absent by Mistake"].concat(AWAYS, ["Other"]).map((v) => ({ value: v }));
+  for (const todayInRun of [true, false]) {
+    dom = await load("#time", makeFrame(), makeCounts(), {
+      [TIME]: makeTime({ month: makeMonth({ days: [
+        day("2026-08-10", "Monday", { state: "absent", status: "Absent" }),
+        day("2026-08-11", "Tuesday", { state: "absent", status: "Absent", today: todayInRun }),
+      ] }) }),
+      [REASONS]: reasonRows,
+    });
+    screens(dom).querySelector('.nf-cal-btn[data-day="2026-08-10"]').click();
+    await settle();
+    el(dom, "nf-day-fix").click();
+    await settle();
+    const offered = [...el(dom, "nf-fix-reason").options].map((o) => o.value);
+    const line = el(dom, "nf-fix-today");
+    if (todayInRun) {
+      is(AWAYS.filter((v) => offered.includes(v)).length, 0, "ALV-789: a run that reaches today offers none of the four away reasons");
+      is(offered.includes("Other") && offered.includes("Marked Absent by Mistake"), true, "ALV-789: and keeps the other reasons");
+      is(!!line && /Today is not marked yet\. Send this tomorrow, with both times\./.test(line.textContent), true,
+         "ALV-789: and says why before anything is filled in");
+    } else {
+      is(AWAYS.filter((v) => offered.includes(v)).length, 4, "ALV-789: a run that does not reach today keeps all four away reasons");
+      is(line, null, "ALV-789: and shows no today line");
+    }
+  }
+
   /* ── AC-33: an empty month is the calendar plus a sentence ─────────────── */
 
   dom = await load("#time", makeFrame(), makeCounts(), {

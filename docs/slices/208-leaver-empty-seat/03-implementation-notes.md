@@ -199,18 +199,21 @@ Owner, 25 Dec 2026: "yes, the script seats existing people into manager seats". 
 **One worked example.** Asha (made up) is a Clerk in Accounts, North. The only Clerk seat there has 2 places, 1 held, and one other seat reports to it, so it is a manager's seat.
 1. Before: Asha went on sheet 7, and HR had to seat her by hand.
 2. Now: she is seated by the run, because the seat has a free place.
-3. If a second Clerk, Ben, also waits, 2 people want 1 free place. The run never over-fills a seat, so neither is seated. Both go on sheet 7 with "HR must raise the seat by 1".
+3. If a second Clerk, Ben, also waits, 2 people want 1 free place: short by 1. The run raises the seat by 1 and seats both. If five Clerks waited (short by 4) none would be seated; all five go on sheet 7 with "HR must raise the seat by 4".
 
 | Seat the person fits | What the run does |
 |---|---|
 | Ordinary seat | seats them; raises the seat count if needed (unchanged) |
 | Manager's seat with enough free places | seats them (new) |
-| Manager's seat with fewer free places than people waiting | seats none of them; all on sheet 7 with the places to raise (as before) |
+| Manager's seat short by 3 places or fewer (people waiting minus free places) | raises the seat and seats them all; it is on sheet 5 like any raise (owner, 25 Dec 2026: "add places when short by 3 or fewer") |
+| Manager's seat short by more than 3 | seats none of them (never the first 3 of 34); all on sheet 7 with the places to raise (as before) |
 | Seat a reporting line points at (dotted line) | sheet 7 (unchanged; her words named manager seats only) |
 
-**Security R2-1, how it is answered.** R2-1 was: the run could seat a person into a seat that becomes a manager seat later in the same run, so the by-hand rule was judged on the tree as it was. Now both kinds of seat get one rule. A manager seat is one another position reports to today, or one that a position made by this run reports to. For both, the run fills it only up to its places and never raises it. The check runs after the new positions' parents are known (`manager_seats` in `build_plan`). Test: `test_a_seat_that_becomes_a_manager_seat_in_this_run_is_judged_like_one_that_already_is`. The dotted-line rule is still judged on the tree before the run.
+**Security R2-1, how it is answered.** R2-1 was: the run could seat a person into a seat that becomes a manager seat later in the same run, so the by-hand rule was judged on the tree as it was. Now both kinds of seat get one rule. A manager seat is one another position reports to today, or one that a position made by this run reports to. For both, the same rule decides: short by 3 or fewer, the run raises it; short by more, it does not. The check runs after the new positions' parents are known (`manager_seats` in `build_plan`). Test: `test_a_seat_that_becomes_a_manager_seat_in_this_run_is_judged_like_one_that_already_is`. The dotted-line rule is still judged on the tree before the run.
 
 **Sheets:** sheet 7 and the summary line now say "a dotted-line seat, or a manager's seat with too few free places". Undo is unchanged and is exact, because it works from the undo file and the run's marks and does not care which seat a link is in.
+
+**The limit is one constant, `MANAGER_SEAT_TOP_UP = 3`, at the top of the script.** "Short by" is judged once per seat for the whole run, so a seat short by 34 gets nobody. The three raise-or-not tests: `test_a_manager_seat_short_by_the_limit_is_raised_and_all_are_seated_and_undo_is_exact` (short by 3, undo restores the seat count and rows), `test_a_manager_seat_short_by_more_than_the_limit_seats_nobody_and_is_not_raised` (short by 4), and the room test (short by 0). Sheet 7 and `summary.txt` now say "a manager's seat short by more than 3 places".
 
 **Tests changed (named):** `test_today_an_ordinary_twin_with_room_is_passed_over_for_hr` is now two tests: `test_an_ordinary_twin_goes_to_the_roomier_seat_even_when_it_is_a_managers_seat` and `..._when_the_roomier_seat_has_a_line` (the old wording still holds for a dotted-line seat). `test_a_new_position_under_a_by_hand_manager_still_reports_to_the_managers_seat` is now `test_a_new_position_under_a_manager_seated_by_the_run_reports_to_the_managers_seat`. New in `test_seat_script_alv793`: `test_a_manager_seat_with_room_is_filled_by_the_run_and_a_dotted_line_seat_is_not`, `test_a_manager_seat_with_too_few_places_is_never_over_filled_and_is_not_raised`, and the R2-1 test above.
 

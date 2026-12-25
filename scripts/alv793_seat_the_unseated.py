@@ -73,12 +73,15 @@ def build_plan(frappe, company, as_at, skip=()):
 		fields=["name", "position_title", "status", "seats", "designation", "department",
 		        "branch", "reports_to_position", "effective_from", "effective_to"],
 		limit_page_length=0)}
-	links = [a for a in frappe.get_all(
+	every_link = [a for a in frappe.get_all(
 		"Alvoraa Position Assignment", filters={"position": ("in", list(positions) or [""])},
 		fields=["name", "employee", "position", "weight", "assignment_type", "from_date",
 		        "to_date", "is_primary"],
 		limit_page_length=0)
-		if str(a.from_date) <= as_at and (not a.to_date or str(a.to_date) >= as_at)]
+		if not a.to_date or str(a.to_date) >= as_at]
+	links = [a for a in every_link if str(a.from_date) <= as_at]
+	# A link that starts later still takes its place in the seat (as hiring.py counts it).
+	starts_later = [a for a in every_link if str(a.from_date) > as_at]
 
 	plan = {"company": company, "as_at": as_at, "leavers": [], "deletes": [], "new_positions": [],
 	        "seating": [], "raises": [], "look": [], "by_hand": []}
@@ -116,9 +119,9 @@ def build_plan(frappe, company, as_at, skip=()):
 
 	# Who is seated after step 1, and how full each position is.
 	live = [a for a in links if a.name not in ending]
-	seated = {a.employee for a in live}
+	seated = {a.employee for a in live} | {a.employee for a in starts_later}     # a joiner already has a seat to come
 	filled = {}
-	for a in live:
+	for a in live + starts_later:
 		filled[a.position] = filled.get(a.position, 0.0) + float(a.weight) / 100.0
 	primary_seat = {}
 	for a in sorted(live, key=lambda r: (not r.is_primary, r.name)):
@@ -233,6 +236,7 @@ def build_plan(frappe, company, as_at, skip=()):
 	# none of them is seated and all go to HR by hand with the places to raise. Same for both kinds.
 	manager_seats = {p.reports_to_position for p in positions.values() if p.reports_to_position in positions}
 	manager_seats |= {t for t in parents.values() if t in positions}
+	shown_as_manager = manager_seats | {t for t in parents.values() if t}      # for the sheets: new seats too
 	for pos in sorted(planned):
 		short = math.ceil(filled.get(pos, 0.0) + planned[pos] - float(positions[pos].seats or 0) - 0.01)
 		if pos in manager_seats and short > MANAGER_SEAT_TOP_UP:
@@ -259,7 +263,7 @@ def build_plan(frappe, company, as_at, skip=()):
 		have_seats = float(positions[pos].seats or 0)
 		if need > have_seats + 0.01:
 			plan["raises"].append({"position": pos, "from": have_seats, "to": float(math.ceil(need - 0.01)),
-			                       "people": n})
+			                       "people": n, "manager_seat": pos in shown_as_manager})
 
 	for key, t in sorted(titles.items(), key=lambda kv: kv[1]):
 		plan["new_positions"].append({
@@ -275,6 +279,7 @@ def build_plan(frappe, company, as_at, skip=()):
 			continue
 		e = staff[name]
 		plan["seating"].append({"employee": name, "position": seat, "new": w[0] == "new",
+		                        "manager_seat": seat in shown_as_manager,
 		                        "from_date": str(e.date_of_joining or as_at)})
 	plan["hash"] = hashlib.sha256(json.dumps(
 		{k: v for k, v in plan.items() if k != "hash"}, sort_keys=True, default=str).encode()).hexdigest()
@@ -334,16 +339,17 @@ def write_sheets(frappe, plan, out_dir):
 	      for p in plan["new_positions"]])
 
 	_csv(os.path.join(out_dir, "4-people-to-seat.csv"),
-	     ["Name", "Employee ID", "Seat", "New position?", "Seat count", "Starts", "What will happen"],
+	     ["Name", "Employee ID", "Seat", "New position?", "Manager's seat?", "Seat count", "Starts", "What will happen"],
 	     [[n.get(r["employee"], ""), r["employee"], r["position"], "yes" if r["new"] else "no",
+	       "yes" if r["manager_seat"] else "no",
 	       ("{0} -> {1}".format(int(raises[r["position"]]["from"]), int(raises[r["position"]]["to"]))
 	        if r["position"] in raises else ""), r["from_date"],
 	       "{0} is put in {1} at full weight from {2}.".format(n.get(r["employee"], ""), r["position"], r["from_date"])]
 	      for r in plan["seating"]])
 
 	_csv(os.path.join(out_dir, "5-seat-counts-to-raise.csv"),
-	     ["Position", "Seats now", "Seats after", "People added", "What will happen"],
-	     [[r["position"], int(r["from"]), int(r["to"]), r["people"],
+	     ["Position", "Seats now", "Seats after", "People added", "Manager's seat?", "What will happen"],
+	     [[r["position"], int(r["from"]), int(r["to"]), r["people"], "yes" if r["manager_seat"] else "no",
 	       "The seat count goes from {0} to {1} so the {2} new person(s) fit.".format(
 		       int(r["from"]), int(r["to"]), r["people"])] for r in plan["raises"]])
 
@@ -364,6 +370,8 @@ def write_sheets(frappe, plan, out_dir):
 		f.write("Links deleted (never held): {0}\n".format(len(plan["deletes"])))
 		f.write("New positions: {0}\n".format(len(plan["new_positions"])))
 		f.write("People seated: {0}\n".format(len(plan["seating"])))
+		f.write("People this run seats into a manager's seat: {0}\n".format(
+			sum(1 for r in plan["seating"] if r["manager_seat"])))
 		f.write("Seat counts raised: {0} positions, {1} places\n".format(
 			len(plan["raises"]), int(sum(r["to"] - r["from"] for r in plan["raises"]))))
 		f.write("Left alone, needs a look: {0}\n".format(len(plan["look"])))

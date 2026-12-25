@@ -451,3 +451,84 @@ class TestTheSeatScript(Seat208):
 		finally:       # the base class cannot delete a boss before the people who report to him
 			for g in (self.u3, self.u4):
 				frappe.db.set_value("Employee", g, "reports_to", None)
+
+	# ── behaviour the architect found untested (review round 3): recorded as it is ──
+
+	def _desig(self, name):
+		return self._make("Designation", "designation_name", name)
+
+	def test_two_matching_seats_the_roomier_manager_seat_fills_first_then_the_plainer_one(self):
+		"""N2. With two or more fitting seats the room check runs first, so a manager seat is never short
+		here: it takes people while it has room, then the plainer seat takes the rest."""
+		porter = self._desig("S208 Porter")
+		people = [self.person("Porter%d208" % i, porter, self.sales, self.north) for i in range(3)]
+		mgr = self.seat("Porter Manager 208", porter, self.sales, self.north, 2)
+		plain = self.seat("Porter Plain 208", porter, self.sales, self.north, 1)
+		self.pos("Porter Child 208", parent=mgr, company=COMPANY)
+		frappe.db.commit()
+		plan = self.go()
+		got = sorted(r["position"] for r in plan["seating"] if r["employee"] in people)
+		self.assertEqual(got, sorted([mgr, mgr, plain]))
+		self.assertEqual(self._by_hand_for(plan, mgr) + self._by_hand_for(plan, plain), [])
+		self.assertNotIn(mgr, [r["position"] for r in plan["raises"]])
+
+	def test_a_seat_with_part_shares_counts_them_when_it_works_out_the_shortage(self):
+		"""A seat of 2 places holds a full link and a half link (1.5). One more person is short by 1: the
+		seat goes 2 -> 3, and the person is seated."""
+		cook = self._desig("S208 Cook")
+		held = [self.person("CookA208", cook, self.sales, self.north), self.person("CookB208", cook, self.sales, self.north)]
+		waiting = self.person("CookC208", cook, self.sales, self.north)
+		seat = self.seat("Cook Seat 208", cook, self.sales, self.north, 2)
+		self.pos("Cook Child 208", parent=seat, company=COMPANY)
+		self.assign(held[0], seat)
+		self.assign(held[1], seat, weight=50)
+		frappe.db.commit()
+		plan = self.go()
+		self.assertEqual([(r["from"], r["to"]) for r in plan["raises"] if r["position"] == seat], [(2.0, 3.0)])
+		self.assertEqual([r["position"] for r in plan["seating"] if r["employee"] == waiting], [seat])
+
+	def test_a_seat_that_is_a_managers_and_has_a_dotted_line_is_left_to_hr(self):
+		"""The dotted line wins: even with room, nobody is seated there by the run."""
+		usher = self._desig("S208 Usher")
+		who = self.person("Usher208", usher, self.sales, self.north)
+		seat = self.seat("Usher Seat 208", usher, self.sales, self.north, 3)
+		self.pos("Usher Child 208", parent=seat, company=COMPANY)
+		line = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": self.pl,
+		                       "to_position": seat, "line_type": "Functional"}).insert(ignore_permissions=True)
+		self._cleanup.append(("Alvoraa Reporting Line", line.name))
+		frappe.db.commit()
+		plan = self.go()
+		self.assertEqual(self._by_hand_for(plan, seat), [who])
+		self.assertIn("reporting line", [r for r in plan["by_hand"] if r["employee"] == who][0]["why"])
+		self.assertNotIn(who, [r["employee"] for r in plan["seating"]])
+
+	def test_a_link_that_starts_later_takes_its_place_and_its_person_is_not_seated_twice(self):
+		"""N1. The seat has 1 place and a joiner's link that begins next year. Another person waiting
+		for the seat makes it short by 1, so it is raised; the joiner is not given a second seat."""
+		baker = self._desig("S208 Baker")
+		joiner = self.person("BakerJoin208", baker, self.sales, self.north)
+		waiting = self.person("BakerWait208", baker, self.sales, self.north)
+		seat = self.seat("Baker Seat 208", baker, self.sales, self.north, 1)
+		self.assign(joiner, seat, from_date="2027-06-01")
+		frappe.db.commit()
+		plan = self.go()
+		self.assertEqual([(r["from"], r["to"]) for r in plan["raises"] if r["position"] == seat], [(1.0, 2.0)])
+		self.assertEqual([r["employee"] for r in plan["seating"] if r["position"] == seat], [waiting])
+
+	def test_sheet_4_and_sheet_5_say_which_seats_are_managers_and_the_summary_counts_the_people(self):
+		import csv
+
+		plan = self.go()
+		read = lambda f: list(csv.DictReader(open(os.path.join(self.out, f), encoding="utf-8-sig")))
+		rows = {r["Employee ID"]: r for r in read("4-people-to-seat.csv")}
+		self.assertEqual(rows[self.hand_a]["Manager's seat?"], "yes")
+		self.assertEqual(rows[self.u1]["Manager's seat?"], "no")
+		for r in plan["seating"]:
+			self.assertEqual(rows[r["employee"]]["Manager's seat?"], "yes" if r["manager_seat"] else "no")
+		count = sum(1 for r in plan["seating"] if r["manager_seat"])
+		self.assertGreaterEqual(count, 2)
+		self.assertIn("People this run seats into a manager's seat: {0}\n".format(count),
+		              open(os.path.join(self.out, "summary.txt")).read())
+		raised = {r["Position"]: r["Manager's seat?"] for r in read("5-seat-counts-to-raise.csv")}
+		self.assertEqual((raised[self.pmgr], raised[self.pc]), ("yes", "no"))
+

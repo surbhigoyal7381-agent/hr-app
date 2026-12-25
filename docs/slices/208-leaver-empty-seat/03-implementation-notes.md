@@ -70,7 +70,7 @@ Her words: "store nothing now, the nightly check empties the seat". Built as one
 
 ## Test runs
 
-Review fix round, 25 Dec 2026. Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `qa208.localhost` (erpnext, hrms, alvoraa_portal, alvoraa_goals, crm). One stream at a time. Run on the final head of this round (SHA in the report). Older rounds are in git history.
+Review fix round, 25 Dec 2026. Site: own stack `a793-*` (MariaDB 10.11.20, image `alvoraa-app:dev-52f54cf`), site `qa208.localhost` (erpnext, hrms, alvoraa_portal, alvoraa_goals, crm). One stream at a time. The table below is the review-fix round. On head `dec023cc` (after the manager-seat rules) these were green again: `test_seat_script_alv793` 22, `test_seat_script_alv793_qa` 14, `test_leaver_seat_208` 35, `test_leaver_seat_208_qa` 36, `test_hiring_064` 26, integrity 1380 checks. Round 4 (columns, count line, N1 and the new tests) is **written, not run**. Older rounds are in git history.
 
 | Module | Result |
 |---|---|
@@ -88,13 +88,13 @@ Review fix round, 25 Dec 2026. Site: own stack `a793-*` (MariaDB 10.11.20, image
 | `scripts/check_app_integrity.py` | 1380 checks, OK |
 | `check_api_paths --max 0`, `check_design_system`, `check_tracked_keys`, `check_nginx_conf` | OK |
 | `ruff 0.6.9` on `register.py` and `hiring.py` | 7 findings, as before (non-blocking in CI) |
-| DTC-size rehearsal (invented people shaped like the real file) | dry run changed nothing; apply 3.3 s: 23 freed, 3 deleted, 29 positions made, 108 seated, 43 to HR by hand; no seat over capacity; second dry run found nothing; undo exact (0 missing, 0 extra, 0 changed); every file 0600, folder 0700 |
+| DTC-size rehearsal (invented people shaped like the real file), run on head `dec023cc` after the "short by 3 or fewer" rule | dry run changed nothing; apply 4.9 s: 23 freed, 3 deleted, 29 positions made, **116 seated, 35 to HR by hand, 18 seat counts raised** (before that rule: 108 seated, 43 by hand, 16 raised); no seat over capacity; second dry run found nothing; undo exact (0 missing, 0 extra, 0 changed); files 0600, folder 0700 |
 
 Not run: the JavaScript checks (no JavaScript changed), and CI itself.
 
 **The red result, and why I say it is not from this change:**
 - (Resolved: `test_register_fill_194` is green once ALV-791's `221e8057` is in.)
-- `test_portal_security_010`: all 13 errors are `No module named 'frappe.core.doctype.individual_goal'`, the goals app that my site does not have. Environment gap, read from the 13 tracebacks (I opened the first two in full). Not re-run with alvoraa_goals installed.
+- `test_portal_security_010`: the 13 errors were the goals app missing from my first test site. On `qa208.localhost`, which has it, the file passes (45 run, OK; 5-test class beside it, OK).
 
 **A real catch by an existing test:** `test_sec16_ignore_permissions_does_not_grow` failed with `5 not less than or equal to 4 : hrms/alvoraa_org_structure/register.py`: `free_seats` added a fifth `ignore_permissions`. I raised the ceiling to 5 with a comment saying why (the never-held delete, for a Left person, by an HR User with no right on positions). This is a security-ceiling change for the security engineer to accept.
 
@@ -190,16 +190,16 @@ Each item was checked against the code first, then its test was seen to fail wit
 
 **Release order:** not to DTC production before the ALV-791 nightly job is in the same build (also at the top of 07).
 
-**Left alone on purpose, still open for the owner:** security R2-1 (the script seats existing people, managers included, into seats that become manager seats in the same run: the script logic is unchanged), who sees "Vacant", the department rule, D8, the old over-fill hole in the opening route and the doctype check, ended reporting lines and Closed child positions keeping a seat by hand, and the retention period (30 days is only a proposal).
+**Left alone on purpose, still open for the owner:** who sees "Vacant", the department rule, D8, the old over-fill hole in the opening route and the doctype check, ended reporting lines and Closed child positions keeping a seat by hand, and the retention period (30 days is only a proposal).
 
 ## Decided 25 Dec 2026: the script seats existing people into manager seats
 
 Owner, 25 Dec 2026: "yes, the script seats existing people into manager seats". Only `scripts/alv793_seat_the_unseated.py` changed. `hiring.py` is untouched: a new joiner who fits only a manager's seat or a dotted-line seat still waits in the tray for HR.
 
-**One worked example.** Asha (made up) is a Clerk in Accounts, North. The only Clerk seat there has 2 places, 1 held, and one other seat reports to it, so it is a manager's seat.
-1. Before: Asha went on sheet 7, and HR had to seat her by hand.
+**One worked example.** Zoya (made up) is a Clerk in Accounts, North. The only Clerk seat there has 2 places, 1 held, and one other seat reports to it, so it is a manager's seat.
+1. Before: Zoya went on sheet 7, and HR had to seat her by hand.
 2. Now: she is seated by the run, because the seat has a free place.
-3. If a second Clerk, Ben, also waits, 2 people want 1 free place: short by 1. The run raises the seat by 1 and seats both. If five Clerks waited (short by 4) none would be seated; all five go on sheet 7 with "HR must raise the seat by 4".
+3. If a second Clerk, Farida, also waits, 2 people want 1 free place: short by 1. The run raises the seat by 1 and seats both. If five Clerks waited (short by 4) none would be seated; all five go on sheet 7 with "HR must raise the seat by 4".
 
 | Seat the person fits | What the run does |
 |---|---|
@@ -211,11 +211,18 @@ Owner, 25 Dec 2026: "yes, the script seats existing people into manager seats". 
 
 **Security R2-1, how it is answered.** R2-1 was: the run could seat a person into a seat that becomes a manager seat later in the same run, so the by-hand rule was judged on the tree as it was. Now both kinds of seat get one rule. A manager seat is one another position reports to today, or one that a position made by this run reports to. For both, the same rule decides: short by 3 or fewer, the run raises it; short by more, it does not. The check runs after the new positions' parents are known (`manager_seats` in `build_plan`). Test: `test_a_seat_that_becomes_a_manager_seat_in_this_run_is_judged_like_one_that_already_is`. The dotted-line rule is still judged on the tree before the run.
 
-**Sheets:** sheet 7 and the summary line now say "a dotted-line seat, or a manager's seat with too few free places". Undo is unchanged and is exact, because it works from the undo file and the run's marks and does not care which seat a link is in.
+**Sheets:** sheet 7 and the summary line now say "a dotted-line seat, or a manager's seat short by more than 3 places". Undo is unchanged and is exact, because it works from the undo file and the run's marks and does not care which seat a link is in.
 
 **The limit is one constant, `MANAGER_SEAT_TOP_UP = 3`, at the top of the script.** "Short by" is judged once per seat for the whole run, so a seat short by 34 gets nobody. The three raise-or-not tests: `test_a_manager_seat_short_by_the_limit_is_raised_and_all_are_seated_and_undo_is_exact` (short by 3, undo restores the seat count and rows), `test_a_manager_seat_short_by_more_than_the_limit_seats_nobody_and_is_not_raised` (short by 4), and the room test (short by 0). Sheet 7 and `summary.txt` now say "a manager's seat short by more than 3 places".
 
-**Tests changed (named):** `test_today_an_ordinary_twin_with_room_is_passed_over_for_hr` is now two tests: `test_an_ordinary_twin_goes_to_the_roomier_seat_even_when_it_is_a_managers_seat` and `..._when_the_roomier_seat_has_a_line` (the old wording still holds for a dotted-line seat). `test_a_new_position_under_a_by_hand_manager_still_reports_to_the_managers_seat` is now `test_a_new_position_under_a_manager_seated_by_the_run_reports_to_the_managers_seat`. New in `test_seat_script_alv793`: `test_a_manager_seat_with_room_is_filled_by_the_run_and_a_dotted_line_seat_is_not`, `test_a_manager_seat_with_too_few_places_is_never_over_filled_and_is_not_raised`, and the R2-1 test above.
+**Tests changed (named):** `test_today_an_ordinary_twin_with_room_is_passed_over_for_hr` is now two tests: `test_an_ordinary_twin_goes_to_the_roomier_seat_even_when_it_is_a_managers_seat` and `..._when_the_roomier_seat_has_a_line` (the old wording still holds for a dotted-line seat). `test_a_new_position_under_a_by_hand_manager_still_reports_to_the_managers_seat` is now `test_a_new_position_under_a_manager_seated_by_the_run_reports_to_the_managers_seat`. New in `test_seat_script_alv793`: `test_a_manager_seat_with_room_is_filled_by_the_run_and_a_dotted_line_seat_is_not`, `test_a_manager_seat_short_by_the_limit_is_raised_and_all_are_seated_and_undo_is_exact`, `test_a_manager_seat_short_by_more_than_the_limit_seats_nobody_and_is_not_raised`, and `test_a_seat_that_becomes_a_manager_seat_in_this_run_is_judged_like_one_that_already_is` (the R2-1 test above).
+
+## Round 4 (architect and security round 3): written, not run
+
+- **Sheets (R3-1, M1, N5):** sheet 4 has a column "Manager's seat?" (yes/no) for each person seated. Sheet 5 has the same column for each raised seat. `summary.txt` has one line, "People this run seats into a manager's seat: N", so the owner can see who gains the wider chart view. A seat counts as a manager's seat if another position reports to it today, or a position this run makes reports to it. No logic changed.
+- **N1:** a link that starts later now counts as filling its seat (as `hiring.py` counts it), and its person counts as already seated, so a joiner with a seat to come is not given a second one. Test: `test_a_link_that_starts_later_takes_its_place_and_its_person_is_not_seated_twice`. Before this, a full seat looked empty and could be over-filled on the joining day.
+- **Behaviour recorded, not changed (N2, parts, dotted wins):** `test_two_matching_seats_the_roomier_manager_seat_fills_first_then_the_plainer_one` (the architect's "roomier manager seat short by more than 3" cannot happen with two or more fitting seats, because the room check comes first; the test records what does happen), `test_a_seat_with_part_shares_counts_them_when_it_works_out_the_shortage`, `test_a_seat_that_is_a_managers_and_has_a_dotted_line_is_left_to_hr`, and `test_sheet_4_and_sheet_5_say_which_seats_are_managers_and_the_summary_counts_the_people`.
+- None of these has been run or break-tested yet.
 
 ## Open decisions, waiting for the owner (nothing changed)
 

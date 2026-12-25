@@ -8155,7 +8155,7 @@ function acForm(x) {
     + (acState.data && acState.data.is_self === false ? bkLastBox("ac", x.date) : "")
     + '<p class="ac-help" id="ac-reason-help">Pick the one that matches. '
     + "It decides what the day becomes if HR agrees.</p>"
-    + '<p class="ac-help" id="ac-today" role="status"' + (x.today ? "" : " hidden") + ">" + gpEsc(drT("Today is not marked yet. Send this tomorrow, with both times.")) + "</p>"
+    + '<p class="ac-help" id="ac-today" role="status"' + (x.today ? "" : " hidden") + ">" + gpEsc(drT("These reasons can be sent from tomorrow, with both times.")) + "</p>"
     /* ALV-789: the two times, for the four away reasons on a one-day no-scan Absent day (acAtRender fills it). */
     + '<div id="ac-times"></div>'
     /* ALV-432: filing for somebody else needs a written reason (ALV-418,
@@ -22285,7 +22285,7 @@ function bkRender() {
     + '<label class="form-label" for="bk-reason">' + gpEsc(drT("What went wrong?")) + '</label><select id="bk-reason" class="form-control" onchange="bkReason(this.value)">'
     + '<option value="">' + gpEsc(drT("Choose a reason...")) + "</option>" + six.map(function (o) {
         return '<option value="' + gpEsc(o.value) + '"' + (bk.reason === o.value ? " selected" : "") + ">" + gpEsc(o.value) + "</option>"; }).join("") + "</select>"
-    + '<p class="ac-help" id="bk-today" role="status"' + (tod ? "" : " hidden") + ">" + gpEsc(drT("Today is not marked yet. Send this tomorrow, with both times.")) + "</p>"
+    + '<p class="ac-help" id="bk-today" role="status"' + (tod ? "" : " hidden") + ">" + gpEsc(drT("These reasons can be sent from tomorrow, with both times.")) + "</p>"
     + '<p class="ac-help" id="bk-rh">' + gpEsc(bkReasonHelp()) + "</p>"
     + '<p class="ac-help">' + gpEsc(drT("Write a reason for each person you tick. HR needs a reason on every request. HR and the person can read it. No health or family details.")) + "</p>"
     + '<label class="bk-copy"><input type="checkbox" id="bk-copy"' + (bk.copy ? " checked" : "") + ' onchange="bkCopy(this.checked)"> ' + gpEsc(drT("Use the same reason for everyone ticked")) + "</label>"

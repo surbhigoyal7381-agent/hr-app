@@ -246,7 +246,7 @@ class AwayTimes(base.PunchFixCase):
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "explanation"), "Visiting a client, Noida")
 
 	# ── owner, 25 Dec 2026: none of the four reasons can be started for today ─────────────────
-	TODAY_SENTENCE = "Today is not marked yet. Send this tomorrow, with both times."
+	TODAY_SENTENCE = "These reasons can be sent from tomorrow, with both times."
 
 	def test_the_four_reasons_cannot_be_started_for_today_on_the_portal_desk_and_rest_doors(self):
 		today = frappe.utils.nowdate()
@@ -656,10 +656,10 @@ class AwayTimesManagerDoor(bf.BulkCase):
 		for reason in ("On Duty", "Work From Home", "Field Work", "Training"):
 			self.refused(lambda: self.as_boss(lambda: ac.raise_for_report(
 				employee=self.emp, from_date=today, reason=reason, explanation="Client visit",
-				missing_time="09:40", missing_time_2="18:15")), "Today is not marked yet. Send this tomorrow, with both times.")
+				missing_time="09:40", missing_time_2="18:15")), "These reasons can be sent from tomorrow, with both times.")
 		self.refused(lambda: self.as_boss(lambda: ac.raise_for_report(
 			employee=self.emp, from_date=frappe.utils.add_days(today, -2), to_date=today, reason="On Duty",
-			explanation="Client visits")), "Today is not marked yet.")
+			explanation="Client visits")), "These reasons can be sent from tomorrow.")
 		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "to_date": today}))
 
 	def test_the_manager_door_never_asks_for_proof_whatever_the_switches_say(self):

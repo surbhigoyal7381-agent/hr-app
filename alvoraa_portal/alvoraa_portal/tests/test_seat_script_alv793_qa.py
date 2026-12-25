@@ -234,27 +234,40 @@ class ScriptQARoundTwo(ScriptBase):
 			self.go(undo=True)
 		self.assertEqual(frappe.db.get_value(POSITION, f.keeper, "seats"), 5)
 
-	def test_today_an_ordinary_twin_with_room_is_passed_over_for_hr(self):
-		"""Two seats fit. The script picks the roomier, finds it is a manager's seat and stops there."""
+	def test_an_ordinary_twin_goes_to_the_roomier_seat_even_when_it_is_a_managers_seat(self):
+		"""Owner, 25 Dec 2026: the script seats people into manager seats, within their places."""
 		a = self.seat("Zq208 Twin Manager", self.role_a, seats=5)
 		self.seat("Zq208 Twin Plain", self.role_a, seats=2)
 		self.pos("Zq208 Twin Child", parent=a, company=self.company)
 		who = self.person("Zq208Twin", self.role_a)
 		frappe.db.commit()
 		plan = self.go()
+		self.assertEqual([r["position"] for r in plan["seating"] if r["employee"] == who], [a])
+		self.assertNotIn(who, [r["employee"] for r in plan["by_hand"]])
+
+	def test_today_an_ordinary_twin_with_room_is_passed_over_for_hr_when_the_roomier_seat_has_a_line(self):
+		"""Two seats fit. The script picks the roomier, finds a reporting line points at it and stops there."""
+		a = self.seat("Zq208 Twin Dotted", self.role_a, seats=5)
+		plain = self.seat("Zq208 Twin Plain", self.role_a, seats=2)
+		line = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": plain,
+		                       "to_position": a, "line_type": "Functional"}).insert(ignore_permissions=True)
+		self._cleanup.append(("Alvoraa Reporting Line", line.name))
+		who = self.person("Zq208Twin", self.role_a)
+		frappe.db.commit()
+		plan = self.go()
 		self.assertIn(who, [r["employee"] for r in plan["by_hand"]])
-		# D8: the reason says the true thing - two seats fit and the roomier one is a manager's seat
+		# D8: the reason says the true thing - two seats fit and the roomier one has a line pointing at it
 		self.assertIn("2 seats fit", [r for r in plan["by_hand"] if r["employee"] == who][0]["why"])
 
-	def test_a_new_position_under_a_by_hand_manager_still_reports_to_the_managers_seat(self):
-		"""HR seats the manager later. The team's new position must not be left hanging."""
+	def test_a_new_position_under_a_manager_seated_by_the_run_reports_to_the_managers_seat(self):
+		"""The manager is seated by the run now. The team's new position reports to the manager's seat."""
 		a = self.seat("Zq208 Lead Seat", self.role_a, seats=2)
 		self.pos("Zq208 Lead Child", parent=a, company=self.company)
 		boss = self.person("Zq208Lead", self.role_a)
 		self.person("Zq208Member", self.role_b, boss=boss)
 		frappe.db.commit()
 		plan = self.go()
-		self.assertIn(boss, [r["employee"] for r in plan["by_hand"]])
+		self.assertEqual([r["position"] for r in plan["seating"] if r["employee"] == boss], [a])
 		self.assertEqual([p["parent"] for p in plan["new_positions"]], [a])
 
 	def test_today_a_position_the_run_makes_is_filled_even_when_it_manages_another(self):

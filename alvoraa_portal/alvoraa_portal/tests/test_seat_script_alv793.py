@@ -381,3 +381,42 @@ class TestTheSeatScript(Seat208):
 		self.assertEqual(stat.S_IMODE(os.stat(fresh).st_mode), 0o700)
 		self.assertEqual(stat.S_IMODE(os.stat(stranger).st_mode), 0o644)
 		self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o755)
+
+	# ── manager seats are filled by the run (owner, 25 Dec 2026) ──
+
+	def _by_hand_for(self, plan, seat):
+		return sorted(r["employee"] for r in plan["by_hand"] if r["position"] == seat)
+
+	def test_a_manager_seat_with_room_is_filled_by_the_run_and_a_dotted_line_seat_is_not(self):
+		frappe.db.set_value("Alvoraa Position", self.pmgr, "seats", 2)       # room for both clerks
+		plan = self.go()
+		seated = {r["employee"]: r["position"] for r in plan["seating"]}
+		self.assertEqual((seated.get(self.hand_a), seated.get(self.hand_c)), (self.pmgr, self.pmgr))
+		self.assertEqual(self._by_hand_for(plan, self.pmgr), [])
+		self.assertEqual(self._by_hand_for(plan, self.pdot), [self.hand_b])    # dotted line: still by hand
+		self.assertNotIn(self.pmgr, [r["position"] for r in plan["raises"]])
+		self.go(apply=True)
+		self.assertEqual(sorted(r.position for r in frappe.get_all(ASSIGNMENT, filters={"employee": ("in", [self.hand_a, self.hand_c])}, fields=["position"])),
+		                 [self.pmgr, self.pmgr])
+
+	def test_a_manager_seat_with_too_few_places_is_never_over_filled_and_is_not_raised(self):
+		plan = self.go()      # one free place, two people waiting
+		self.assertEqual(self._by_hand_for(plan, self.pmgr), sorted([self.hand_a, self.hand_c]))
+		self.assertNotIn(self.pmgr, [r["position"] for r in plan["raises"]])
+		self.assertFalse({self.hand_a, self.hand_c} & {r["employee"] for r in plan["seating"]})
+		self.assertEqual({r["raise_by"] for r in plan["by_hand"] if r["position"] == self.pmgr}, {1})
+
+	def test_a_seat_that_becomes_a_manager_seat_in_this_run_is_judged_like_one_that_already_is(self):
+		"""The guards' boss sits in the cashier seat, so the new guard position will report to it."""
+		for g in (self.u3, self.u4):
+			frappe.db.set_value("Employee", g, "reports_to", self.c1)
+		frappe.db.commit()
+		plan = self.go()
+		guards = [p for p in plan["new_positions"] if p["designation"] == self.guard]
+		self.assertEqual(guards[0]["parent"], self.pc, "control: the cashier seat becomes a manager seat")
+		self.assertIn(self.u1, self._by_hand_for(plan, self.pc))
+		self.assertNotIn(self.pc, [r["position"] for r in plan["raises"]])
+		frappe.db.set_value("Alvoraa Position", self.pc, "seats", 3)           # now there is room
+		plan = self.go()
+		self.assertEqual([r["position"] for r in plan["seating"] if r["employee"] == self.u1], [self.pc])
+

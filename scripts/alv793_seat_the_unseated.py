@@ -81,12 +81,10 @@ def build_plan(frappe, company, as_at, skip=()):
 
 	plan = {"company": company, "as_at": as_at, "leavers": [], "deletes": [], "new_positions": [],
 	        "seating": [], "raises": [], "look": [], "by_hand": []}
-	# Seats HR fills by hand (owner, 24 Dec 2026): a manager's seat (another position reports to it)
-	# and a seat a reporting line points at. Judged on the tree as it is before this run.
+	# Seats HR fills by hand: a seat a reporting line points at (owner, 24 Dec 2026). Judged on the
+	# tree as it is before this run. A manager's seat (another position reports to it) is filled by
+	# the run itself (owner, 25 Dec 2026), within its places: see "manager seats" below.
 	hand_seats = {}
-	for p in positions.values():
-		if p.reports_to_position in positions:
-			hand_seats.setdefault(p.reports_to_position, "a manager's seat: other positions report to it")
 	for to in frappe.get_all("Alvoraa Reporting Line", filters={"to_position": ("in", list(positions) or [""])},
 	                         pluck="to_position"):
 		hand_seats.setdefault(to, "a reporting line points at it, so its holder owes dotted-line feedback")
@@ -147,6 +145,7 @@ def build_plan(frappe, company, as_at, skip=()):
 			by_key.setdefault((p.designation or None, p.department or None, p.branch or None), []).append(p)
 
 	by_hand_seat = {}       # person left for HR -> the seat they would fit
+	fitted = {}             # person -> how many seats fit them, for the sheet's wording
 	planned = {}            # existing position -> people added
 	groups = {}             # key -> members
 	where = {}              # employee -> ("existing", name) or ("new", key)
@@ -187,22 +186,7 @@ def build_plan(frappe, company, as_at, skip=()):
 			continue
 		planned[target.name] = planned.get(target.name, 0) + 1
 		where[name] = ("existing", target.name)
-
-	waiting = {}
-	for r in plan["by_hand"]:
-		waiting[r["position"]] = waiting.get(r["position"], 0) + 1
-	for r in plan["by_hand"]:
-		places = float(positions[r["position"]].seats or 0)
-		free = places - filled.get(r["position"], 0.0)
-		r.update({"places": places, "free": free, "waiting": waiting[r["position"]],
-		          "raise_by": max(0, math.ceil(waiting[r["position"]] - free - 0.01))})
-
-	for pos, n in sorted(planned.items()):
-		need = filled.get(pos, 0.0) + n
-		have_seats = float(positions[pos].seats or 0)
-		if need > have_seats + 0.01:
-			plan["raises"].append({"position": pos, "from": have_seats, "to": float(math.ceil(need - 0.01)),
-			                       "people": n})
+		fitted[name] = len(have)
 
 	# New positions, one per group; title must be free.
 	taken = set(positions)
@@ -241,6 +225,39 @@ def build_plan(frappe, company, as_at, skip=()):
 				break
 			seen.add(at)
 			at = parents[at]
+	# Manager seats (owner, 25 Dec 2026): a seat another position reports to - today, or because a
+	# position this run makes reports to it - takes people up to its places and never beyond. Where
+	# the people waiting for it are more than its free places, none of them is seated by the run and
+	# all go to HR by hand with the places to raise. Judged the same way for both kinds of seat.
+	manager_seats = {p.reports_to_position for p in positions.values() if p.reports_to_position in positions}
+	manager_seats |= {t for t in parents.values() if t in positions}
+	for pos in sorted(planned):
+		if pos in manager_seats and filled.get(pos, 0.0) + planned[pos] > float(positions[pos].seats or 0) + 0.01:
+			for name in sorted(n for n, w in where.items() if w == ("existing", pos)):
+				del where[name]
+				by_hand_seat[name] = pos
+				plan["by_hand"].append({"employee": name, "position": pos, "why": "HR to seat by hand: "
+				    + (("the only fitting seat is " if fitted[name] == 1 else
+				        "{0} seats fit; the one with most room, {1}, is ".format(fitted[name], pos))
+				       + "a manager's seat with fewer free places than people waiting for it.")})
+			del planned[pos]
+
+	waiting = {}
+	for r in plan["by_hand"]:
+		waiting[r["position"]] = waiting.get(r["position"], 0) + 1
+	for r in plan["by_hand"]:
+		places = float(positions[r["position"]].seats or 0)
+		free = places - filled.get(r["position"], 0.0)
+		r.update({"places": places, "free": free, "waiting": waiting[r["position"]],
+		          "raise_by": max(0, math.ceil(waiting[r["position"]] - free - 0.01))})
+
+	for pos, n in sorted(planned.items()):
+		need = filled.get(pos, 0.0) + n
+		have_seats = float(positions[pos].seats or 0)
+		if need > have_seats + 0.01:
+			plan["raises"].append({"position": pos, "from": have_seats, "to": float(math.ceil(need - 0.01)),
+			                       "people": n})
+
 	for key, t in sorted(titles.items(), key=lambda kv: kv[1]):
 		plan["new_positions"].append({
 			"title": t, "designation": key[0], "department": key[1], "branch": key[2],
@@ -347,7 +364,7 @@ def write_sheets(frappe, plan, out_dir):
 		f.write("Seat counts raised: {0} positions, {1} places\n".format(
 			len(plan["raises"]), int(sum(r["to"] - r["from"] for r in plan["raises"]))))
 		f.write("Left alone, needs a look: {0}\n".format(len(plan["look"])))
-		f.write("HR to seat by hand (manager and dotted-line seats): {0}\n".format(len(plan["by_hand"])))
+		f.write("HR to seat by hand (a dotted-line seat, or a manager's seat with too few free places): {0}\n".format(len(plan["by_hand"])))
 		f.write("Plan fingerprint: {0}\n".format(plan["hash"]))
 		f.write("These sheets hold real names. Proposed, awaiting the owner's decision: delete them "
 		        "30 days after the run.\n")

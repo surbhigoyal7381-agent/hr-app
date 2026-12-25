@@ -106,8 +106,9 @@ Use invented people only. `<site>` is the test site. Signed in as HR Manager unl
    **Designation**, **Branch**, **Seats** `1`. Save. Add a second one, `Zed Junior`, with another
    designation and **Reports To** = `Zed Lead`. Save.
 2. Desk: `<site>/app/employee/new`. Add `Orla Testperson` with `Zed Lead`'s designation and
-   branch, joining date in the past. She is put in `Zed Lead` by herself (the seat has a
-   position under it, so if she is not, that is correct: seat her by hand from **Positions**).
+   branch, joining date in the past. Save. She is **not** seated by herself, because a position
+   reports to that seat. Portal: **Management > Positions**, click `Zed Lead`, click
+   **+ Put somebody in it**, choose Orla, click **Put them in**.
 3. Add `Pim Testperson` and `Tova Testperson` the same way. They stay in no seat.
 4. Operator, on the server: run the script with a new `--out-dir`, read sheets 4, 5 and 7, then
    run it again with `--apply`.
@@ -119,7 +120,7 @@ You should see: all three people under "Who is in it", and no "open".
 You should see: the three people on that seat, and `Zed Junior` below it.
 It is a Fail if a person is missing or `Zed Junior` hangs somewhere else.
 
-**R3-M2. What a newly seated manager can see.** Portal, signed in as Tova. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+**R3-M2. What a newly seated manager can see.** Portal, signed in as Tova (needs a login for her: ask the System Manager). Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
 1. `<site>/hrms-employee`. Left menu, click **Organisation**.
 You should see: the chart. If the company lets all managers see the whole chart (ask the System
 Manager whether it is on), the whole company; if not, a part around her own seat.

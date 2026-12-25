@@ -226,6 +226,7 @@ def tell_employee(req):
 	if not user or frappe.db.exists("Notification Log", {"document_type": ROW_DOCTYPE, "document_name": req["name"]}):
 		return False
 	from frappe.utils import get_time
+
 	from alvoraa_portal import punch_fix
 	when = get_time(req["alvoraa_missing_time"]).strftime("%I:%M %p").lstrip("0")
 	if req.get("reason") in punch_fix.AWAY_REASONS:
@@ -266,7 +267,7 @@ def _repair_told(company, today):
 		except Exception as e:
 			frappe.db.rollback(save_point="held_told")
 			frappe.log_error(title="Held notice repair failed", reference_doctype="Attendance Request", reference_name=r.name,
-			                 message="The notice could not be written (%s)." % type(e).__name__)
+			                 message="The notice could not be written ({0}).".format(type(e).__name__))
 	return made
 
 

@@ -565,7 +565,7 @@ class ScriptQARoundThree(ScriptBase):
 		second = tempfile.mkdtemp(prefix="alv793-qa2-")
 		try:
 			self.out = second
-			self.people(1, stem="Zq208Late")
+			self.people(2, stem="Zq208Late")
 			self.run_it()
 			self.out = first
 			self.go(undo=True)
@@ -575,7 +575,7 @@ class ScriptQARoundThree(ScriptBase):
 			shutil.rmtree(second, ignore_errors=True)
 			self.out = first
 		self.assertEqual(self.over_capacity(), [])
-		self.assertEqual(len(self.in_seat(seat)), 1)
+		self.assertEqual(len(self.in_seat(seat)), 2)
 
 	def test_today_undo_reopens_a_leaver_into_a_place_hr_has_since_filled(self):
 		"""Recorded, not wanted: two people in one place, and the undo does not say so."""

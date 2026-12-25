@@ -123,6 +123,14 @@ class TestTheSeatScript(Seat208):
 	def seats(self):
 		return sorted((r.name, r.seats) for r in frappe.get_all("Alvoraa Position", fields=["name", "seats"]))
 
+	def another_folder_dry_run(self):
+		"""A dry run in a new folder: one folder takes one run, and a dry run over an applied run is refused."""
+		import shutil
+
+		self.second = tempfile.mkdtemp(prefix="alv793-second-")
+		self.addCleanup(shutil.rmtree, self.second, True)
+		return self.script.run("test_site", COMPANY, self.second, as_at=AS_AT, _in_test_site=True)
+
 	def go(self, **kw):
 		return self.script.run("test_site", COMPANY, self.out, as_at=AS_AT, _in_test_site=True, **kw)
 
@@ -197,7 +205,7 @@ class TestTheSeatScript(Seat208):
 	def test_a_second_dry_run_finds_nothing_to_do(self):
 		self.go()
 		self.go(apply=True)
-		plan = self.go()
+		plan = self.another_folder_dry_run()
 		self.assertEqual((plan["leavers"], plan["deletes"], plan["new_positions"], plan["seating"]), ([], [], [], []))
 
 	def test_undo_puts_every_row_back(self):
@@ -304,8 +312,10 @@ class TestTheSeatScript(Seat208):
 		kept = open(os.path.join(self.out, "undo.json")).read()
 		self.person("Late208", self.cashier, self.sales, self.north)          # something for a second run to do
 		frappe.db.commit()
-		plan = self.go()
+		plan = self.another_folder_dry_run()
 		self.assertTrue(plan["seating"], "control: a second run would have work to do")
+		import shutil
+		shutil.copy(os.path.join(self.second, "plan.json"), os.path.join(self.out, "plan.json"))
 		before = (self.rows(), self.seats())
 		with self.assertRaises(SystemExit) as why:
 			self.go(apply=True)

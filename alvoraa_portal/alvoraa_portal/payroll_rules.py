@@ -87,10 +87,12 @@ exactly as before. Surbhi, 2026-11-11: nothing company-specific in code.
 
   late_quarter_after_minutes  From the shift start, in whole minutes. Past
                  grace and up to this many minutes late: 1 red. Later: the
-                 larger of 1 quarter and the band's quarters, and no red. A late
-                 red and a band red on one day are one red, not two - except the
-                 two-red rule above, which still stands (DTC, 2026-11-11). 0: no
-                 late rule, the band alone decides. (DTC: 30.)
+                 larger of 1 quarter and the band's quarters, and the lateness adds
+                 no red. The band's own red stays only if the band itself took
+                 quarters (ALV-815, 2026-12-25). A late red and a band red on
+                 one day are one red, not two - except the two-red rule above,
+                 which still stands (DTC, 2026-11-11). 0: no late rule, the
+                 band alone decides. (DTC: 30.)
 
   The last two can be overridden per employee category (0 = the rule set's).
   Greens and the late window still read the real first and last punch.
@@ -296,14 +298,17 @@ def charge_for(late: str, band_quarters: int, band_red: bool) -> tuple:
 
 	  "" (in grace, or rule off)  the band decides alone
 	  "red"      the band's quarters and 1 red; a band red is that same red
-	  "quarter"  the larger of 1 quarter and the band's quarters, no red.
+	  "quarter"  the larger of 1 quarter and the band's quarters.
 	                "Larger", not "added": DTC took 2 quarters, not 3, from a
-	                99-minute-late day whose band said 2.
+	                99-minute-late day whose band said 2. The band's red stays
+	                only if the band itself took quarters (ALV-815): where the
+	                quarter is for the lateness alone, a red on top would charge
+	                the lateness twice.
 
 	The two-red rule needs the early departure as well, so the engine adds it.
 	"""
 	if late == "quarter":
-		return max(1, band_quarters), 0
+		return max(1, band_quarters), 1 if band_red and band_quarters > 0 else 0
 	if late == "red":
 		return band_quarters, 1
 	return band_quarters, 1 if band_red else 0
@@ -950,7 +955,7 @@ def evaluate_day(
 		elif late == "quarter":
 			v.reasons.append(
 				"Arrived {0:.0f} minutes after shift start, more than {1}: at least a "
-				"quarter of a day, and no red.".format(
+				"quarter of a day. Being late adds no red of its own.".format(
 					first_in - shift_start, late_quarter_after_minutes))
 		elif v.late_arrival:
 			v.reasons.append(
@@ -1019,7 +1024,7 @@ def evaluate_day(
 			"More than {0} minutes late: 1 quarter, as the band charged less."
 			.format(late_quarter_after_minutes))
 	# Security review M2: the words must never show a red that was not charged.
-	if late == "quarter" and slab_red:
+	if late == "quarter" and slab_red and not int(row.quarters_off or 0):
 		v.reasons.append("No red: the late quarter replaces the band's red.")
 	elif late == "red" and slab_red and not (
 			v.early_departure and not int(row.quarters_off or 0)):
@@ -1033,7 +1038,8 @@ def evaluate_day(
 	# double penalty GBL-09 forbids. The comparison is against the slab
 	# quarters BEFORE doubling, because doubling changes the size of a
 	# deduction, not whether one happened. Kept as it was (DTC, 2026-11-11).
-	# A day charged the ALV-326 late quarter carries no red at all.
+	# A day charged the ALV-326 late quarter never gets a second red here. It keeps
+	# the band's one red only where the band took quarters (ALV-815, charge_for).
 	if slab_red and v.late_arrival and v.early_departure and late != "quarter":
 		if int(row.quarters_off or 0) == 0:
 			v.reds = 2

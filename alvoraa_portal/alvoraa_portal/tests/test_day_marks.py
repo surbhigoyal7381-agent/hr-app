@@ -13,7 +13,8 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import today
 
-from alvoraa_portal.day_marks import marks_today
+from alvoraa_portal.day_marks import _ladder, marks_today
+from alvoraa_portal.payroll_rules import evaluate_day
 from alvoraa_portal.tests.utils import ensure_gender, ensure_warehouse_type
 
 COMPANY = "Day Marks Test Co"
@@ -513,7 +514,48 @@ class WhatALateArrivalIsToldALV326(MarksCase):
 		self.assertNotIn(0, at, "a quarter is already gone")
 		self.assertEqual(at[1]["leave_after"], "17:40")
 		self.assertEqual(at[2]["leave_after"], "15:10")
-		self.assertTrue(all(s["red_from"] is None for s in at.values()))
+		# ALV-815: 65-68% takes its own quarter, so its red stays.
+		self.assertEqual((at[1]["red_from"], at[1]["red_to"]), ("17:40", "17:57"))
+
+	def test_alv815_the_card_shows_a_red_exactly_where_the_payslip_gives_one(self):
+		"""Both arrivals are past the 30 minute line. For each rung, leave at the
+		start of its red window, and at its own start time, and ask the engine."""
+		rs = frappe.get_doc("Alvoraa Payroll Rule Set", {"company": COMPANY})
+
+		def engine_reds(arrived, left):
+			h, m = map(int, left.split(":"))
+			return evaluate_day(
+				shift_start=630, shift_end=1230, first_in=arrived, last_out=h * 60 + m,
+				punch_count=2, marked_absent=False, grace_minutes=6, slabs=rs.slabs,
+				shift_hours_only=True, late_quarter_after_minutes=30).reds
+
+		# Two made-up people: Ravi in at 11:01, Meena in at 13:55.
+		for clock, arrived in (("11:01:00", 661), ("13:55:00", 835)):
+			steps = self.marks(self.at(clock))["ladder"]["steps"]
+			self.assertTrue(any(s["red_from"] for s in steps), clock)
+			for s in steps:
+				if s["red_from"]:
+					self.assertEqual(engine_reds(arrived, s["red_from"]), 1, (clock, s))
+				else:
+					self.assertEqual(engine_reds(arrived, s["leave_after"]), 0, (clock, s))
+
+		# Ravi stayed to the end: 94.8%, the no-quarter band. No red on either side.
+		self.assertEqual(engine_reds(661, "20:30"), 0)
+		top = self.marks(self.at("11:01:00"))["ladder"]["steps"][0]
+		self.assertEqual((top["quarters"], top["red_from"], top["red_to"]), (1, "17:31", "17:48"), top)
+		# Meena stayed to 20:30: 65.8%, a quarter band with a red.
+		self.assertEqual(engine_reds(835, "20:30"), 1)
+		top = self.marks(self.at("13:55:00"))["ladder"]["steps"][0]
+		self.assertEqual((top["quarters"], top["red_from"]), (1, "20:25"), top)
+
+	def test_alv815_the_card_shows_no_red_on_a_band_with_no_quarters(self):
+		"""With DTC's table the 65-68% window hides this case: both bands cost a
+		quarter after a late arrival, so they share a step. This table keeps only
+		the no-quarter red band, so a wrong red on it has nowhere to hide."""
+		table = {"slabs": [frappe._dict(percent_from=a, percent_to=b, quarters_off=q, raises_red=r)
+		                   for a, b, q, r in ((0, 90, 2, 0), (90, 98.9, 0, 1), (98.9, 100, 0, 0))]}
+		steps = _ladder(table, 630, 1230, 661, False, late="quarter")["steps"]
+		self.assertEqual([(s["quarters"], s["red_from"]) for s in steps], [(1, None), (2, None)])
 
 	def test_alv326_no_rung_is_later_than_the_shift_end(self):
 		for arrival in ("10:28:00", "10:50:00", "11:10:00", "14:00:00"):

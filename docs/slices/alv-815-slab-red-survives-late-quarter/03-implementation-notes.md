@@ -21,7 +21,7 @@ Same shift, 10:30 AM to 8:30 PM.
 
 ## Decision on past days
 
-No effective date, no new field, no migrate. The change applies to every day, November included,
+No effective date, no new field, no data patch. The change applies to every day, November included,
 wherever a day is judged live (salary report, daily workings report). Surbhi, 25 Dec: November
 salaries were not produced by this system. The coordinator counted 0 Salary Slips on live DTC
 (not re-checked by me). This replaces the recommendation in section 4 of the impact analysis.
@@ -45,13 +45,6 @@ All paths under `alvoraa_portal/alvoraa_portal/`. Ladder rung: change existing c
 
 The asset version needs no edit: it is the modified time of `assets.json` (`get_build_version`),
 so a build at deploy changes it.
-
-## Not changed, and now out of date
-
-The help text of the `late_quarter_after_minutes` field on Alvoraa Payroll Rule Set
-(`alvoraa_payroll_rule_set.json`, line 128) still says "Later: at least a quarter of a day and no
-red." Changing it needs a migrate, which was ruled out for this change. Suggested text: "Later: at
-least a quarter of a day. Being late adds no red of its own." For Surbhi to decide.
 
 ## Non-functional, against the code written
 
@@ -98,3 +91,34 @@ Not run: the full app suite, and no screen was traced in a browser.
 
 The last break was not caught at first. With the 12-row table, 90-98.9% and 65-68% share one card
 step and the lower window hides the upper one. A test with a three-row table was added.
+
+## Review fixes, 25 Dec (approved by Surbhi)
+
+| Finding | What changed | Why |
+|---|---|---|
+| Help text was false | `alvoraa_payroll_rule_set.json`, field **Late Minutes Before A Quarter**: rewritten, `modified` bumped | HR reads it to answer staff. The deploy runs migrate, which picks it up (same pattern as `99cfc7eb`). This replaces the earlier "left for Surbhi" note |
+| No reason for the new red | `payroll_rules.py`: "1 red: it is for the missing time the slab charged for, not for arriving late." Not added for staff who earn no marks. The two-red block is untouched | The person must be able to read what the red is for |
+| Special day not pinned | Test: doubled day gives 2 quarters, 1 red | Doubling must never multiply the red |
+| Hidden upper red window | Said in the `_ladder` docstring; long line rewrapped. Not built | No tenant has such a table (per the review; not re-checked) |
+| Card test did not check where a window ends | One line: the engine must give the red at `red_to` | Catches a window that runs too long. It does not check the minute after, so a window that ends too early can still pass that test |
+
+Re-run on a fresh stack of my own (same image and versions), all passing: `test_shift_hours_alv326` 35, `test_payroll_rules` 87,
+`test_day_marks` 52 (3 skipped: they need a company with no rule set) + 2, `test_attendance_waiver_188` 59 + 3,
+`_188_qa` 38, `_188_r5` 6, `_188_screen` 28, `test_payroll_reprocess` 12, `test_payroll_flags` 16,
+`test_overtime_091` 28, `_091_db` 23, `test_leave_063_engine` 23, `test_grace_independent_alv502` 10,
+`test_grace_one_rule_alv502` 18, `test_longest_break_alv768` 17 + 6, `_qa` 23. App integrity: 1375 checks OK.
+Not run: the full suite, waive-off `r2` to `r4`, the night shift and org label modules, the DOM tests (no JavaScript
+changed this round), and no screen in a browser.
+
+Break proofs, each restored afterwards:
+
+| Line broken | Failure seen |
+|---|---|
+| new sentence emptied | `'1 red: it is for the missing time...' not found` |
+| `and earns_marks` removed | sentence `unexpectedly found` (no-marks day) |
+| `elif` made `if` | sentence `unexpectedly found` (11:01, no-quarter band) |
+| doubling also multiplies reds | `(2, 2) != (2, 1)` |
+| `red_to` one minute late | `0 != 1 : ('11:01:00', ... 'red_to': '17:49')` (other card tests fail too) |
+
+Migrate check: the old JSON was loaded into a site, then the new file imported without force (the step migrate
+uses). It was imported and the description changed. A whole `bench migrate` was not run.

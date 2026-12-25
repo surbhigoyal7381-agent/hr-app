@@ -5,48 +5,87 @@ artifact: 04b-test-report
 author: hrms-test-automation-engineer
 date: 2026-12-26
 tier: 1 (deletes records)
-tested: branch alv-791-nightly-job, code head c7ea4251 (on slice 208 head 7a6d84a5 and origin/dev 410be5ea); tests added in 3f53f722
+tested: branch alv-791-nightly-job, head e7f55e61 (code 2578ef96, base 7a6d84a5). Round 2; round 1 was on c7ea4251
 where: my own local stack alv791n-*, site alv791n.localhost, migrated on this head. No dev, no production.
 ---
 
 # ALV-791: test report for the nightly seat job
 
-## Verdict: **Pass with known defects** (all local tests pass; 3 small defects, none blocks `dev`)
+## Verdict: **Pass with known defects** (round 2, after the fix round)
+
+QA-791-1, 2 and 3 are **closed**. One new small one, QA-791-4 (P4). No test fails.
 
 **Read before the switch goes on anywhere:** the job also ends a Left person's **cover** seat
 (Acting, Interim, Additional Charge). My test shows this. The one-time DTC sheets call such links
 "not touched" (review `05b`, M1). The owner should see that list first. I did not read DTC data.
 
+**Older, not from this slice, but serious:** the one expected failure in the run is
+`test_slice100_remarks_a_manager_or_a_peer_cannot_read_hrs_rejection_note` (ALV-611, marked
+Critical in the test: a manager can read HR's note). It was added in commit `a7b0a5109`, before
+this slice.
+
 ## Defects
 
-| Id | Level | What happens | Steps | Test |
-|---|---|---|---|---|
-| QA-791-1 | P3 | The switch saved as `" 1"` (with a space) reads back as on, but the job does nothing | As System Manager, call `set_people_setting` with value `" 1"`. Then run the job. A Left person keeps the seat | `test_today_a_padded_1_is_saved_and_reads_as_on_but_the_job_stays_off` |
-| QA-791-2 | P4 | The switch cannot be set to the **number** 0; it is refused. The text `"0"` works | Call `set_people_setting` with value `0` (no quotes) | `test_today_a_whole_number_0_cannot_switch_it_off` |
-| QA-791-3 | P4 | A refused person is told the wrong thing: "Only a System Manager can change who may see the org chart..." | As HR Manager, try to set the switch | Seen in the output of a break run; no test asserts the words |
+| Id | Level | State | What happens, and how it was checked |
+|---|---|---|---|
+| QA-791-1 | P3 | **Closed** | `" 1"` is now stored as `1`. Real HTTP POST, and the test with the strip removed fails |
+| QA-791-2 | P4 | **Closed** | The number `0` is stored as `0` on both routes. Real HTTP POST, and the test fails on the old line |
+| QA-791-3 | P4 | **Closed** | HR Manager gets 403 "Only a System Manager can switch the nightly emptying of leavers' seats on or off. Ask your System Manager to make this change." |
+| QA-791-4 | P4 | **Open** | From the shared line in `people_settings.py`. `set_people_setting` with the number `0` or `False` on a text setting (the joiner notice, HR phone, HR email, joiner document types, required joiner documents) now stores the text `"0"`. Before, it stored blank |
 
-Owner: the engineer. QA-791-1 and 2 come from older shared code. Until fixed, always send the text
-`"1"` or `"0"`. The `test_today_*` tests record what happens now; change them when it is fixed.
+**QA-791-4 in detail.** A System Manager would have to send a number or `False` by hand; the portal
+sends text (read in `portal.js`). If it happens, the notice or phone reads `0` and no longer counts
+as empty (inferred from `joiner_invite.py:200`; not run). Fix: apply the `0` rule only to the four
+on/off switches.
+
+**The shared line, checked for all 23 keys** with `0` and `False`, old line against new:
+
+| Keys | Before | Now |
+|---|---|---|
+| 4 switches: photo in emails, joiner form, document reminder, nightly seats | refused | switched **off** |
+| 6 field lists and manager-sees-team; document types for positions | cleared the list | refused, list kept |
+| 5 text or list settings in QA-791-4 | blank | the text `0` |
+| Numbers of days or years, leaver confirm role | refused | refused |
+
+Nothing gets switched **on**. Nothing changes unless somebody sends a number or `False`.
+
+Known and older: the other on/off switches still save a padded `" 1"` as typed (read in code).
 
 ## What I ran
 
 Each module alone: `bench --site alv791n.localhost run-tests --module <module>`, Redis flushed
-between modules. **622 tests ran, all passed, 2 skipped.**
+between modules, on `e7f55e61`. **28 modules, 779 tests, 0 failures, 2 skipped, 1 expected
+failure.** This matches the engineer's figures.
 
-| Modules | Tests | Result |
-|---|---|---|
-| `test_leaver_seat_nightly_791` | 15 | OK |
-| `test_leaver_seat_nightly_791_qa` (new) | 12 | OK |
-| `test_seat_script_alv793_qa` / `test_seat_script_alv793` | 33 / 30 | OK |
-| `test_leaver_seat_208` / `test_leaver_seat_208_qa` / `test_hiring_064` | 36 / 36 / 26 | OK |
-| `test_cover_policy` / `test_org_structure` / `test_company_scope_194` | 25 / 33 / 8 | OK |
-| `test_register_194` / `test_register_fill_194` | 38 / 62 | OK, 2 skipped |
-| `test_portal_security_010` | 45 + 5 | OK |
-| `test_people_settings_078` / `test_org_access_settings_012f1` | 22 / 6 | OK |
-| `test_slice_100_documents` / `test_slice_100_proof` / `test_joiner_079` | 52 + 1 / 18 / 92 | OK |
-| ALV-782: `test_employee_cache_782` / `test_employee_save_speed_724` / `test_mark_left_speed_197` | 14 / 6 / 7 | OK |
+| Modules | Tests |
+|---|---|
+| The two nightly files (19 + 12) | 31 |
+| The 11 org-structure files (2 skipped) | 377 |
+| The 5 settings files | 191 |
+| The 3 ALV-782 files | 27 |
+| Others that use the setting door: `alv627_also_on_positions` 8, `joiner_078` 55, `leaver_report_089` 47, `_089_qa` 10, `slice_100_d25` 4, `_d26` 8, `_round2` 21 (1 expected failure) | 153 |
 
-Both nightly files were run again after the break checks: 15 and 12, OK.
+**My two changed tests.** The engineer turned `test_today_*` into tests of the fixed behaviour.
+That is honest: each asserts the stored value and what the job then does, and each fails on the old
+code.
+
+**Real HTTP** (my site, `bench serve`, signed-in sessions, temporary users removed after):
+
+| Request | Result |
+|---|---|
+| System Manager GET `set_cover_setting` (`/api/method`, `?cmd=`, `/api/v2`) | 403, value unchanged |
+| System Manager GET `set_people_setting` | 403 |
+| System Manager POST without the anti-forgery token | 400 `CSRFTokenError` |
+| HR Manager POST, either route | 403, new words |
+| System Manager POST, either route, `1`, `0`, `" 1"`, `"0"` | 200, stored `1` or `0` |
+
+**Portal saves use POST** (proven by reading, not in a browser): every `set_people_setting` call in
+`portal.js` goes through `gpFetch` with arguments, and `gpSend` sends POST whenever there are
+arguments. No page calls `set_cover_setting` directly. Desk scripts stored in a tenant's database
+were not checked.
+
+**Worker, on the final code:** switch `0`: job ran, seat unchanged, no note. Switch `1`: seat ended,
+1 place open, note "Nightly check: seat ended because this person has left."
 
 **Static checks.** OK: `check_app_integrity.py`, the other Python checks in `ci.yml` that I ran
 (API paths, design system, nginx, demo passwords, preview flag, tag balance, portal assets,
@@ -59,6 +98,16 @@ Not run: Semgrep, gitleaks.
 `ci_test_part.py --list` (site name swapped for mine): both fall in **part 4 of 6**.
 
 ## Can the tests fail?
+
+Round 2: 10 more breaks (GET allowed, strip removed, old `0` line, no history row, anybody may
+change, old refusal words, old note words). All 10 tests passed intact and failed broken.
+
+One failure along the way was **mine**: my break script left a note on a test seat, and the
+engineer's `test_a_link_it_removes_is_noted_on_the_seat...` saw two notes. After that leftover was
+cleared, the file passed twice in a row (19 tests). Seats are named by their title, so this test can
+also fail after an interrupted run on a used site (P4).
+
+Round 1, on the old head:
 
 One rule broken **in memory** at a time; no file was changed (other reviewers share the worktree).
 16 checks: with the code intact all passed; broken, 15 failed for the expected reason.
@@ -110,7 +159,7 @@ slice 208's `free_seats` also protects a link that began after the old last day.
 
 - DTC or any tenant's data, scheduler setting, time zone. A real overnight run.
 - **Nothing was opened in a browser.** The cases below have not been walked. No screenshots.
-- The security review's F1 (a followed link could set the switch); I did not send that request.
+- A real browser click on a settings page.
 - The rest of the portal suite, `alvoraa_goals`, and CI itself.
 
 ## Manual test cases (test site only, invented people only)
@@ -156,8 +205,8 @@ It is a Fail if the seat is empty.
 ### TC-4. Only a System Manager can switch it on. Desk. Day 2. Needs TC-3
 Screen: Desk console. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
 1. Signed in as HR Manager (without System Manager), set the switch to `"1"` as above.
-You should see: a refusal. Today its words are "Only a System Manager can change who may see the org
-chart. Ask your System Manager to make this change." (wrong wording: defect QA-791-3).
+You should see: a refusal with these words: "Only a System Manager can switch the nightly emptying
+of leavers' seats on or off. Ask your System Manager to make this change."
 2. Sign in as System Manager. Set the switch to `"1"`.
 You should see: no error.
 It is a Fail if step 1 succeeds.
@@ -179,7 +228,7 @@ Screen: Alvoraa Position Assignment. Result: [ ] Not run [ ] Pass [ ] Fail [ ] B
 1. `<site>/app/alvoraa-position-assignment`. In the **Employee** filter pick Anil's ID. Open the row.
 2. Look at **To**, then scroll to the activity list at the bottom.
 You should see: **To** = Anil's last day, a change by Administrator, and the note
-"ALV-791 nightly job: ended".
+"Nightly check: seat ended because this person has left."
 
 ### TC-7. A second run changes nothing. Server, then Desk. Needs TC-6
 Screen: the same record. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked

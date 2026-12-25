@@ -227,6 +227,18 @@ Owner, 25 Dec 2026: "yes, the script seats existing people into manager seats". 
 - **Rehearsal, DTC size, invented people, sheets read:** 116 seated, 35 by hand (all one seat, raise by 34), 18 raised. Sheet 4: 116 rows, 8 "Manager's seat? yes", 108 "no". Sheet 5: 18 rows, 2 manager's seats (36 to 39 with 7 people, 1 to 2 with 1 person), 16 not. `summary.txt` says 8. Nobody over capacity; second dry run found nothing; undo exact (0 missing, 0 extra, 0 changed); apply 4.2 s, undo 4.3 s.
 - **Owner, 25 Dec 2026:** "yes, it is fine that they see the whole chart". People seated into a manager's seat can see the whole chart at DTC. The count line on `summary.txt` is how she sees how many that is (8 in the rehearsal).
 
+## Round 5 (tester round 3: R3-1, R3-2, R3-3)
+
+Rebased onto `origin/dev` first. Six commits came in (ALV-815: `day_marks.py`, `payroll_rules.py`, the payroll rule set JSON, 4 lines of `portal.js`, two test files, slice docs; ALV-818: real names taken out of ALV-648 notes). None touches the org-structure files, `hooks.py`, the script or the tests of this slice, so nothing this slice relies on moved.
+
+| Defect | What I chose | Why | Test |
+|---|---|---|---|
+| R3-1 | A leaver's link that starts later goes through the same leaver rule as any other link: it is a never-held link (it starts after their last day), so it is listed on sheet 2 and deleted (not permanently; Deleted Documents keeps it and undo puts it back). It no longer counts as a filled place. A leaver whose last day has not passed still goes on the "needs a look" sheet, as for an ordinary link | The existing rule already deletes a never-held link; listing it without deleting would leave a link nobody wants | `test_a_leavers_link_that_starts_later_is_deleted_like_any_never_held_link`; the tester's old "today" test is now `test_a_leavers_link_that_starts_later_is_deleted_and_takes_no_place` |
+| R3-2 | Undo checks the seat before it reopens an ended link. If the places are already full it leaves that link closed, and the undo output says "NOT put back: <employee> in <seat>" with the reason. The rest is undone. Same model as "undo never lowers a seat below its people" | A seat must never hold more people than it has places | `test_undo_does_not_reopen_a_link_into_a_place_that_was_filled_by_hand`; the tester's old test is now `test_undo_does_not_reopen_a_leaver_into_a_place_hr_has_since_filled` |
+| R3-3 | A dry run in a folder that holds `undo.json` is refused ("this folder already holds an applied run ... use a new --out-dir"), like a second apply | The approved sheets must survive | `test_a_dry_run_in_a_folder_that_holds_an_applied_run_is_refused_and_keeps_the_sheets` |
+
+**Tests changed because of R3-3:** a dry run after an apply in the same folder is now refused, so `test_a_second_dry_run_finds_nothing_to_do` and `test_a_second_apply_into_a_folder_that_holds_an_undo_file_is_refused` take their second dry run in a new folder, and the tester's `test_a_second_run_in_the_same_folder_is_refused_and_the_first_can_still_be_undone` now expects the dry run to be refused too.
+
 ## Open decisions, waiting for the owner (nothing changed)
 
 1. (Decided, see above.) Manager seats are filled by the script (25 Dec); dotted-line seats stay by hand. Whether dotted-line seats should be filled too is a question for the owner.

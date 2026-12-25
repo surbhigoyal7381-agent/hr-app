@@ -455,16 +455,16 @@ class ScriptQARoundThree(ScriptBase):
 		self.assertEqual(self.places(seat), 1)
 		self.assertEqual(frappe.db.count(ASSIGNMENT, {"employee": ("in", who)}), 0)
 
-	def test_today_a_leavers_link_that_starts_later_still_takes_a_place(self):
-		"""Recorded, not wanted: it is on no sheet and it is not deleted, yet it is counted."""
+	def test_a_leavers_link_that_starts_later_is_deleted_and_takes_no_place(self):
+		"""Fixed (R3-1): it is a never-held link, so it is on sheet 2 and deleted, and it fills nothing."""
 		seat = self.seat("Zq208 Ghost Seat", self.role_a)
 		gone = self.person("Zq208Ghost", self.role_a)
 		self.assign(gone, seat, from_date="2027-01-10")
 		frappe.db.set_value("Employee", gone, {"status": "Left", "relieving_date": "2026-12-01"})
 		now = self.person("Zq208Now", self.role_a)
 		plan = self.run_it()
-		self.assertEqual([r for k in ("leavers", "deletes", "look") for r in plan[k] if r["employee"] == gone], [])
-		self.assertEqual((self.places(seat), self.in_seat(seat)), (2, [now]))
+		self.assertEqual([r["employee"] for r in plan["deletes"] if r["employee"] == gone], [gone])
+		self.assertEqual((self.places(seat), self.in_seat(seat)), (1, [now]))
 
 	# ── the whole run ──
 
@@ -545,7 +545,8 @@ class ScriptQARoundThree(ScriptBase):
 		s1, undo = self.state(), self.load("undo.json")
 		self.people(1, stem="Zq208Late")
 		frappe.db.commit()
-		self.go()
+		with self.assertRaises(SystemExit):      # a dry run would overwrite the sheets the first run was approved on
+			self.go()
 		with self.assertRaises(SystemExit):
 			self.go(apply=True)
 		self.assertEqual((self.state(), self.load("undo.json")), (s1, undo))
@@ -587,8 +588,8 @@ class ScriptQARoundThree(ScriptBase):
 		self.assertEqual(self.over_capacity(), [])
 		self.assertEqual(len(self.in_seat(seat)), 2)
 
-	def test_today_undo_reopens_a_leaver_into_a_place_hr_has_since_filled(self):
-		"""Recorded, not wanted: two people in one place, and the undo does not say so."""
+	def test_undo_does_not_reopen_a_leaver_into_a_place_hr_has_since_filled(self):
+		"""Fixed (R3-2): the place stays with the person HR put there; the undo says who was not put back."""
 		seat = self.seat("Zq208 Refill Seat", self.role_a)
 		gone = self.person("Zq208Gone", self.role_a)
 		self.assign(gone, seat)
@@ -598,7 +599,7 @@ class ScriptQARoundThree(ScriptBase):
 		self.assign(new, seat, from_date=AS_AT)
 		frappe.db.commit()
 		self.go(undo=True)
-		self.assertEqual((self.places(seat), sorted(self.in_seat(seat))), (1, sorted([gone, new])))
+		self.assertEqual((self.places(seat), sorted(self.in_seat(seat))), (1, [new]))
 
 	def test_every_file_is_0600_and_the_folder_the_script_makes_is_0700(self):
 		import shutil

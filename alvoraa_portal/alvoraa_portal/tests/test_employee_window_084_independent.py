@@ -19,7 +19,7 @@ from frappe.utils import add_days, formatdate, getdate, nowdate
 from alvoraa_portal import attendance_correction as ac
 from alvoraa_portal import hr_api
 from alvoraa_goals.tests.utils import ensure_company
-from alvoraa_portal.tests.utils import ensure_gender
+from alvoraa_portal.tests.utils import ensure_gender, todayable
 
 KEY = ac.EMPLOYEE_FILING_WINDOW_KEY
 REQ = "Attendance Request"
@@ -44,6 +44,9 @@ class Independent084(FrappeTestCase):
 
 	def setUp(self):
 		frappe.set_user("Administrator")
+		today_rule = todayable()   # the window tests must reach today; the today rule has its own tests (ALV-789, 25 Dec)
+		today_rule.start()
+		self.addCleanup(today_rule.stop)
 		self._commit = patch("frappe.db.commit")  # endpoints commit; keep rollback
 		self._commit.start()
 		# addCleanup, not tearDown: tearDown does not run when setUp fails, and a

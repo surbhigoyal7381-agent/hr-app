@@ -163,6 +163,14 @@ def today_is(date):
 	             side_effect=lambda: start + (datetime.datetime.now() - began))
 
 
+def todayable():
+	"""ALV-789 (owner, 25 Dec 2026): the four away reasons cannot be started for today. The filing-window tests are
+	about which DAYS may be asked for, and today is the day they must reach, so they file as a request that predates
+	that rule: only that one check is off. The rule itself is tested in `test_away_reason_times_alv789`."""
+	from alvoraa_portal import punch_fix
+	return patch.object(punch_fix, "refuse_away_today", lambda *a, **k: None)
+
+
 def predated():
 	"""ALV-770/789: a one-day request for one of the four away reasons (On Duty, Work From Home, Field Work, Training)
 	with no time, on an Absent day with no scan, is refused at filing. A test that is about something else files such

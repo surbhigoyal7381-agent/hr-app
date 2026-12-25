@@ -154,7 +154,7 @@ Her words: "yes, HR seats manager and dotted-line seats by hand". How a seat is 
 - **Manager seat:** another Alvoraa Position has `reports_to_position` pointing at it (any child, whatever its status). The solid-line tree field; nothing guessed.
 - **Dotted-line seat:** an `Alvoraa Reporting Line` has `to_position` pointing at it (any `line_type`, dates not checked; wider is the safe side). This is the seat whose holder owes feedback (`dotted_line.dotted_line_managers` walks `from_position` to `to_position`). A seat that only has a line going OUT of it is ordinary. The tester's old test drew the line that way round.
 - Joiner door (`_place_by_designation`): when exactly one seat fits and it is one of these, the joiner goes to the "In no seat" tray. About 5 lines.
-- Script: such a person is not seated; listed on new sheet `7-hr-to-seat-by-hand.csv` with the reason, and counted in `summary.txt`. Judged on the tree before the run. Positions the run itself makes are not blocked (they are made for these people).
+- Script: such a person is not seated; listed on new sheet `7-hr-to-seat-by-hand.csv` with the reason, and counted in `summary.txt`. Judged on the tree before the run. Positions the run itself makes are not blocked (they are made for these people). **Superseded on 25 Dec for manager seats in the script (see the next section); joiners and dotted-line seats are as written here.**
 - Tests changed: in `test_leaver_seat_208_qa.py` `test_today_a_manager_seat_is_filled_by_itself` became `test_a_manager_seat_waits_for_hr`, and `test_today_a_seat_with_a_dotted_line_is_filled_by_itself` became `test_a_seat_with_a_dotted_line_pointing_at_it_waits_for_hr` (line the right way round), with a control `test_a_seat_with_a_dotted_line_going_out_of_it_is_filled_by_itself`. They recorded the old behaviour; the decision changed, so the tests were wrong now. New: two joiner tests and a control in `test_leaver_seat_208.py`, and by-hand asserts in `test_seat_script_alv793.py` (fixture gains two people, a manager seat with a child, and a seat with a line pointing at it).
 
 ## Round 2 of the independent test (D5 to D8, and the by-hand sheet)
@@ -192,9 +192,31 @@ Each item was checked against the code first, then its test was seen to fail wit
 
 **Left alone on purpose, still open for the owner:** security R2-1 (the script seats existing people, managers included, into seats that become manager seats in the same run: the script logic is unchanged), who sees "Vacant", the department rule, D8, the old over-fill hole in the opening route and the doctype check, ended reporting lines and Closed child positions keeping a seat by hand, and the retention period (30 days is only a proposal).
 
+## Decided 25 Dec 2026: the script seats existing people into manager seats
+
+Owner, 25 Dec 2026: "yes, the script seats existing people into manager seats". Only `scripts/alv793_seat_the_unseated.py` changed. `hiring.py` is untouched: a new joiner who fits only a manager's seat or a dotted-line seat still waits in the tray for HR.
+
+**One worked example.** Asha (made up) is a Clerk in Accounts, North. The only Clerk seat there has 2 places, 1 held, and one other seat reports to it, so it is a manager's seat.
+1. Before: Asha went on sheet 7, and HR had to seat her by hand.
+2. Now: she is seated by the run, because the seat has a free place.
+3. If a second Clerk, Ben, also waits, 2 people want 1 free place. The run never over-fills a seat, so neither is seated. Both go on sheet 7 with "HR must raise the seat by 1".
+
+| Seat the person fits | What the run does |
+|---|---|
+| Ordinary seat | seats them; raises the seat count if needed (unchanged) |
+| Manager's seat with enough free places | seats them (new) |
+| Manager's seat with fewer free places than people waiting | seats none of them; all on sheet 7 with the places to raise (as before) |
+| Seat a reporting line points at (dotted line) | sheet 7 (unchanged; her words named manager seats only) |
+
+**Security R2-1, how it is answered.** R2-1 was: the run could seat a person into a seat that becomes a manager seat later in the same run, so the by-hand rule was judged on the tree as it was. Now both kinds of seat get one rule. A manager seat is one another position reports to today, or one that a position made by this run reports to. For both, the run fills it only up to its places and never raises it. The check runs after the new positions' parents are known (`manager_seats` in `build_plan`). Test: `test_a_seat_that_becomes_a_manager_seat_in_this_run_is_judged_like_one_that_already_is`. The dotted-line rule is still judged on the tree before the run.
+
+**Sheets:** sheet 7 and the summary line now say "a dotted-line seat, or a manager's seat with too few free places". Undo is unchanged and is exact, because it works from the undo file and the run's marks and does not care which seat a link is in.
+
+**Tests changed (named):** `test_today_an_ordinary_twin_with_room_is_passed_over_for_hr` is now two tests: `test_an_ordinary_twin_goes_to_the_roomier_seat_even_when_it_is_a_managers_seat` and `..._when_the_roomier_seat_has_a_line` (the old wording still holds for a dotted-line seat). `test_a_new_position_under_a_by_hand_manager_still_reports_to_the_managers_seat` is now `test_a_new_position_under_a_manager_seated_by_the_run_reports_to_the_managers_seat`. New in `test_seat_script_alv793`: `test_a_manager_seat_with_room_is_filled_by_the_run_and_a_dotted_line_seat_is_not`, `test_a_manager_seat_with_too_few_places_is_never_over_filled_and_is_not_raised`, and the R2-1 test above.
+
 ## Open decisions, waiting for the owner (nothing changed)
 
-1. (Decided, see below.) Manager seats and dotted-line seats.
+1. (Decided, see above.) Manager seats are filled by the script (25 Dec); dotted-line seats stay by hand. Whether dotted-line seats should be filled too is a question for the owner.
 2. Who sees the "Vacant" tag. Older rule: a manager within reach of the seat is sent it; the `vacancy` figure, the Positions page and the headline figures stay HR only.
 3. The department rule for joiners: a joiner with a department is not put in a seat with no department; they wait in the tray.
 4. Old, not changed: the job-opening route and the doctype's over-fill check still count the joining day and today only (see D1).

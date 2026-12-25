@@ -13965,8 +13965,8 @@ function dmMarks(m) {
     var free = r.free_per_month && r.earns_marks !== false
       ? " The first " + r.free_per_month + " a month are free." : "";
     var cost = r.late_charge === "quarter"
-      ? " Arriving after " + r.late_red_until + " costs a quarter of a day and"
-        + " no red. Staying late does not win it back."
+      ? " Arriving after " + r.late_red_until + " costs a quarter of a day, with"
+        + " no red mark for being late. Staying late does not win it back."
       : r.late_charge === "red"
         ? " Arriving by " + r.late_red_until + " costs 1 red." + free
         : free;

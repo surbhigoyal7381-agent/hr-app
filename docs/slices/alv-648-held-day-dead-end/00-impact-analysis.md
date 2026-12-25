@@ -63,7 +63,7 @@ Two routes seen in live data:
   `held_day.release_on_machine_punch` only acts for a **machine** account
   (`field_app_access.files_as_machine`), so a punch HR types never releases the day.
 - **DTC live, 6 and 8 Dec** — a real machine punch just after midnight, which belongs to this
-  shift day by ALV-402's rule (HR-EMP-00352: 06 Dec 10:27:29 and 07 Dec 00:57:05).
+  shift day by ALV-402's rule (Person 1: 06 Dec 10:27:29 and 07 Dec 00:57:05).
   `release_on_machine_punch` reads `get_datetime(doc.time).date()` — the punch's **calendar**
   date — so it tests the 7th, which is not held, and never looks at the 6th, which is.
 
@@ -235,18 +235,18 @@ Run 11 Dec 2026 against the live sites, read-only:
 
 **dtc.alvoraa.co — 8 days, none in a final slip**
 
-| Employee | Name | Day | Punches | Becomes | Hours |
-|---|---|---|---|---|---|
-| HR-EMP-00352 | Lucky Soni | 2026-12-06 | 10:27, 00:57 | Present | 14.49 |
-| HR-EMP-00354 | Mintoo Kumar | 2026-12-06 | 10:24, 00:59 | Present | 14.57 |
-| HR-EMP-00490 | Ashutosh | 2026-12-06 | 11:20, 00:58 | Present | 13.63 |
-| HR-EMP-00616 | Vineet Singh | 2026-12-06 | 10:31, 00:57 | Present | 14.43 |
-| HR-EMP-00464 | Bhupendra | 2026-12-08 | 09:43, 00:47 | Present | 15.06 |
-| HR-EMP-00481 | Aryan | 2026-12-08 | 10:24, 00:47 | Present | 14.38 |
-| HR-EMP-00488 | Ashutosh Verma | 2026-12-08 | 09:37, 00:47 | Present | 15.16 |
-| HR-EMP-00490 | Ashutosh | 2026-12-08 | 10:00, 00:47 | Present | 14.78 |
+| Who | Day | Punches | Becomes | Hours |
+|---|---|---|---|---|
+| Person 1 | 2026-12-06 | 10:27, 00:57 | Present | 14.49 |
+| Person 2 | 2026-12-06 | 10:24, 00:59 | Present | 14.57 |
+| Person 3 | 2026-12-06 | 11:20, 00:58 | Present | 13.63 |
+| Person 4 | 2026-12-06 | 10:31, 00:57 | Present | 14.43 |
+| Person 5 | 2026-12-08 | 09:43, 00:47 | Present | 15.06 |
+| Person 6 | 2026-12-08 | 10:24, 00:47 | Present | 14.38 |
+| Person 7 | 2026-12-08 | 09:37, 00:47 | Present | 15.16 |
+| Person 3 | 2026-12-08 | 10:00, 00:47 | Present | 14.78 |
 
-**ppj.dev.alvoraa.co — 2 days** (Deepak Dhillon, 19 Nov 09:40-23:00 → 13.33 h, and
+**ppj.dev.alvoraa.co — 2 days** (one employee, 19 Nov 09:40-23:00 → 13.33 h, and
 28 Nov 10:21-20:00 → 9.64 h, the day in the screenshot).
 **dev.alvoraa.co, amata.dev — 0 each.**
 

@@ -85,8 +85,8 @@ class WhenTheCacheClearFires197(Base197):
 		super().setUp()
 		self.was_on = frappe.db.get_value("Company", self.kit.company, aw.SWITCH)
 		self.addCleanup(self.clean)
-		setattr(frappe.local, ov.QUEUED, False)
-		self.addCleanup(setattr, frappe.local, ov.QUEUED, False)
+		setattr(frappe.local, ov.QUEUED, None)
+		self.addCleanup(setattr, frappe.local, ov.QUEUED, None)
 		self.p = self.listed("Zed")
 		self.login = frappe.db.get_value("Employee", self.p, "user_id")
 		frappe.db.sql("insert into tabSessions (user, sid, sessiondata, lastupdate, status) "
@@ -124,22 +124,25 @@ class WhenTheCacheClearFires197(Base197):
 	def sessions(self):
 		return frappe.db.sql("select count(*) from tabSessions where user=%s", self.login)[0][0]
 
-	def test_the_sign_out_commit_does_not_fire_the_clear_and_the_real_commit_does(self):
-		with mock.patch.object(frappe, "clear_cache") as spy:
+	def test_the_sign_out_commit_does_not_fire_the_forget_and_the_real_commit_does(self):
+		# ALV-782: the whole-site clear is gone; the after-commit step is now `_forget_portal_pages`.
+		with mock.patch.object(ov, "_forget_portal_pages", wraps=ov._forget_portal_pages) as spy, \
+		     mock.patch.object(frappe, "clear_cache") as whole:
 			self.doc.save(ignore_permissions=True)
 			self.assertEqual(self.sessions(), 0, "control: Frappe signed the person out (its commit happened mid-save)")
-			self.assertEqual(whole_site(spy), [], "a mid-save commit fired the whole-site clear")
+			self.assertEqual(spy.call_count, 0, "a mid-save commit fired the forget")
 			frappe.db.commit()
-			self.assertEqual(len(whole_site(spy)), 1, "the clear did not run once after the commit")
+			self.assertEqual(spy.call_count, 1, "the forget did not run once after the commit")
+			self.assertEqual(whole_site(whole), [], "an Employee save cleared the whole site again")
 
 	def test_the_clear_is_still_queued_when_a_later_step_fails(self):
 		with mock.patch.object(Employee, "reset_employee_emails_cache", side_effect=RuntimeError("boom")), \
-		     mock.patch.object(frappe, "clear_cache") as spy:
+		     mock.patch.object(ov, "_forget_portal_pages", wraps=ov._forget_portal_pages) as spy:
 			with self.assertRaises(RuntimeError):
 				self.doc.save(ignore_permissions=True)
-			self.assertTrue(getattr(frappe.local, ov.QUEUED), "the failed save left no clear queued")
+			self.assertTrue(getattr(frappe.local, ov.QUEUED), "the failed save left nothing queued")
 			frappe.db.commit()
-			self.assertEqual(len(whole_site(spy)), 1)
+			self.assertEqual(spy.call_count, 1)
 
 	def test_a_live_session_press_costs_about_what_the_same_press_without_a_session_costs(self):
 		"""No clock: statements. Both people have a login; only one is signed in. Before the fix the sign-out's
@@ -162,7 +165,7 @@ class WhenTheCacheClearFires197(Base197):
 	def settle(self):
 		"""Drop the clear a measured save queued, so the next measured save starts with a warm cache."""
 		frappe.db.after_commit.reset()
-		ov._forget_it_was_queued()
+		ov._drop_the_list()
 
 	def count_statements(self, doc):
 		real, n = frappe.db.sql, [0]

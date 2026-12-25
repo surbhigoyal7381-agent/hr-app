@@ -1,4 +1,7 @@
-"""ALV-724: the whole-site cache clear on an Employee save waits until after the commit.
+"""ALV-724: nothing empties the cache while an Employee save is running.
+
+ALV-782 then removed the whole-site clear altogether; what is forgotten instead is tested
+in `test_employee_cache_782.py`.
 
 The override lives in `alvoraa_portal/overrides/employee.py` and the measurements are in
 `docs/slices/ALV-724-employee-save-speed/00-impact-analysis.md`.
@@ -64,7 +67,7 @@ class TestTheCopyIsStillTrue724(Wave4Base):
 		             "update_user_status", "reset_employee_emails_cache"):
 			self.assertIn(step, ours)
 		self.assertNotIn("frappe.clear_cache()", ours)
-		self.assertIn("queue_the_site_cache_clear()", ours)
+		self.assertIn("queue_portal_forget(self)", ours)
 
 	def test_the_employee_doctype_really_uses_our_class(self):
 		"""A hooks entry nobody loads is not a fix."""
@@ -72,12 +75,12 @@ class TestTheCopyIsStillTrue724(Wave4Base):
 		                      ov.AlvoraEmployee)
 
 
-class TestWhenTheCacheIsCleared724(Wave4Base):
+class TestWhenTheCacheIsForgotten724(Wave4Base):
 	def setUp(self):
 		super().setUp()
 		self.employee = fx.employee_without_a_login()
-		setattr(frappe.local, ov.QUEUED, False)
-		self.addCleanup(setattr, frappe.local, ov.QUEUED, False)
+		setattr(frappe.local, ov.QUEUED, None)
+		self.addCleanup(setattr, frappe.local, ov.QUEUED, None)
 
 	def _save(self, times=1):
 		for n in range(times):
@@ -85,42 +88,32 @@ class TestWhenTheCacheIsCleared724(Wave4Base):
 			doc.db_set("employee_name", doc.employee_name)   # a real save, no field fight
 			doc.save(ignore_permissions=True)
 
-	def test_the_save_does_not_clear_the_whole_cache_while_it_runs(self):
-		"""The point of the ticket: nothing empties the cache mid-save any more."""
-		with mock.patch.object(frappe, "clear_cache") as spy:
-			self._save()
-			whole_site = [c for c in spy.call_args_list if not c.args and not c.kwargs]
-			self.assertEqual(whole_site, [],
-			                 "something still cleared the whole site cache during the save")
+	def _whole_site(self, spy):
+		return [c for c in spy.call_args_list if not c.args and not c.kwargs]
 
-	def test_but_it_is_queued_and_runs_after_the_commit(self):
+	def test_neither_the_save_nor_the_commit_clears_the_whole_cache(self):
 		with mock.patch.object(frappe, "clear_cache") as spy:
 			self._save()
-			self.assertTrue(getattr(frappe.local, ov.QUEUED), "the clear was never queued")
+			self.assertTrue(getattr(frappe.local, ov.QUEUED), "nothing was queued")
 			frappe.db.commit()
-			whole_site = [c for c in spy.call_args_list if not c.args and not c.kwargs]
-			self.assertEqual(len(whole_site), 1,
-			                 "the whole-site clear did not run exactly once after the commit")
+			self.assertEqual(self._whole_site(spy), [])
+			self.assertIsNone(getattr(frappe.local, ov.QUEUED), "the list was not used up")
 
-	def test_many_saves_in_one_request_clear_the_cache_once(self):
-		"""A payroll run saves hundreds of employees. `CallbackManager.add` does not
-		deduplicate, so without the flag this would be one site-wide clear per employee."""
-		with mock.patch.object(frappe, "clear_cache") as spy:
-			self._save(times=4)
-			frappe.db.commit()
-			whole_site = [c for c in spy.call_args_list if not c.args and not c.kwargs]
-			self.assertEqual(len(whole_site), 1)
+	def test_many_saves_in_one_request_queue_one_callback(self):
+		"""`CallbackManager.add` does not deduplicate, so without the check this would be
+		one callback per employee."""
+		frappe.db.commit()
+		self._save(times=4)
+		queued = [f for f in frappe.db.after_commit._functions if f is ov._forget_portal_pages]
+		self.assertEqual(len(queued), 1)
+		frappe.db.commit()
 
-	def test_a_rollback_drops_the_clear_and_lets_the_next_save_queue_again(self):
-		"""Nothing was written, so nothing needs clearing - but the flag must not stay
-		stuck, or a later save in the same request would silently skip its clear."""
-		with mock.patch.object(frappe, "clear_cache") as spy:
-			self._save()
-			frappe.db.rollback()
-			whole_site = [c for c in spy.call_args_list if not c.args and not c.kwargs]
-			self.assertEqual(whole_site, [], "a rolled-back save still cleared the cache")
-			self.assertFalse(getattr(frappe.local, ov.QUEUED, False),
-			                 "the flag stayed set, so the next save would skip its clear")
-			self._save()
-			self.assertTrue(getattr(frappe.local, ov.QUEUED),
-			                "the save after a rollback did not queue its own clear")
+	def test_a_rollback_drops_the_list_and_lets_the_next_save_queue_again(self):
+		"""Nothing was written, so nothing needs forgetting - but the list must not stay,
+		or a later save in the same request would never queue its callback."""
+		self._save()
+		frappe.db.rollback()
+		self.assertIsNone(getattr(frappe.local, ov.QUEUED, None))
+		self._save()
+		self.assertIn(ov._forget_portal_pages, frappe.db.after_commit._functions)
+		frappe.db.commit()

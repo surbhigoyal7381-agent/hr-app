@@ -1,3 +1,90 @@
+# Round 3 (25 Dec 2026), head dec023cc
+
+**Read:** worktree `/Users/mac/hr-app/.claude/worktrees/alv-793-leaver-empty-seat`, head `dec023cc` (confirmed), `git diff 8a8c6000..dec023cc`: the script, its two test files and `03`. `hiring.py`, `register.py` and `api.py` are not in that diff. I ran no tests, started no container and read no container. One untracked file (`05p-pm-final-review.md`) is someone else's; I only scanned it for personal data.
+
+**Verdict: SHIP WITH ONE SMALL FIX (P3). No blocker.** R2-1 is closed: the owner decided it, and the script applies one rule to both kinds of manager seat. **Being seated in a manager's seat gives one thing and one thing only: the org chart.** It gives the whole chart if "managers see all" is on, and a wider window around the seat otherwise. It gives no approvals and no view of anyone's leave, attendance or pay. The owner cannot see on the sheets who gains that chart view. That is the one fix (R3-1).
+
+## The outcome, in one example (made-up people)
+
+**The example:** Quenby Ravel is a Clerk with no seat. The only Clerk seat at her branch has 2 places, 1 held, and another seat reports to it.
+
+1. **Before (round 2):** Quenby went on sheet 7. HR seated her by hand.
+2. **Now:** the run seats her, because the seat has a free place.
+3. If 4 more Clerks also wait, the seat is short by 4. The run seats none of the 5. All go on sheet 7 with "HR must raise the seat by 4".
+4. Once seated, Quenby holds a manager's seat. If her company has "managers see all" on, she can browse the whole org chart (names, photos, job titles). She cannot approve anything. She cannot see her "team's" leave, attendance or pay. Those follow the manager field on each Employee record and HR's own scope, not seats.
+
+| Who | Round 2 | Now |
+|---|---|---|
+| Quenby (seated into a manager's seat) | waits for HR | seated by the run; gains the chart view only |
+| A joiner who fits only a manager's or dotted-line seat | waits for HR | the same (`hiring.py` unchanged) |
+| Someone who fits a dotted-line seat, in the script | sheet 7 | sheet 7 (unchanged) |
+| The people in the seats under hers | - | nothing changes for them |
+
+## The five questions
+
+**1. Is R2-1 closed, with the same rule for both kinds of manager seat? Yes. Proven by reading.**
+- `script:234-235`: a manager's seat is one that another existing position reports to, **or** one that a position made by this run reports to.
+- The check runs after the new positions' parents are worked out (`:216-230`).
+- One rule for both, judged once per seat for the whole run (`:236-245`): short by 3 or fewer, the seat is raised and everyone waiting is seated; short by more than 3, nobody is seated and all go to sheet 7. The limit is `MANAGER_SEAT_TOP_UP = 3` (`:49`).
+- A **new** position the run makes is sized to the people it is made for (`:267`, `seats = len(group)`), so it is never short. It is filled whether or not other new positions report to it. That fits the same rule (short by 0).
+- Owner's words (25 Dec 2026, relayed): "yes, the script seats existing people into manager seats" and "yes, add places when short by 3 or fewer". **R2-1 is closed as accepted, owner-decided behaviour.**
+
+**2. Does a manager's seat hand out manager powers? Only the org-chart view. Proven by reading, except where marked.**
+- **What it gives:** `api.reach()` counts a person as "manages people" when their seat has seats under it (`api.py:962-968`). With "managers see all" on, that means the whole chart (`api.py:930-931`). Otherwise they get the normal window around their seat (`api.py:980-1027`). Whether DTC has "managers see all" on: **not checked**.
+- **Approvals: none.** The script makes Permanent links with no `delegate_authority` (`script:455-459`; the doctype default is empty, read in `alvoraa_position_assignment.json`). Only cover links move approvals (`alvoraa_position_assignment.py:61-64`, `:275`).
+- **Reports' data: none.**
+  - HR scope (`register._scope`, `register.py:40-65`) comes from roles, user permissions and the person's own company.
+  - The team walk in `register.py:212-235` follows `Employee.reports_to`.
+  - Plans readers come from roles (`plans.py:60-95`).
+  - grep of `alvoraa_portal`, `alvoraa_goals` and `hrms/alvoraa_hr_core` (not tests): nothing reads seat links or `reports_to_position` for access. The only non-org-structure hit is `portal.js`, which draws the chart.
+- **Dotted-line feedback duty:** still by hand in the script (`script:88-91`) and in the joiner door.
+
+**3. Can the top-up run away? No. Proven by reading.**
+- A raise is exactly the number of people waiting (`need = filled + people`). A manager's seat is never raised by more than 3 in one run. Ordinary seats are raised to fit with no cap, but that was already approved (decision 4) and is unchanged.
+- **One run per folder is enforced:** apply is refused when the folder already holds an undo file (`script:591-593`).
+- A second run in a new folder only finds people who are still unseated. The engineer's test says a second dry run finds nothing (named in `03`; not run by me).
+- No count of DTC seats short by 1 to 3 has been made. It needs a dry run on a copy. **Not checked.**
+
+**4. Undo, history and file modes for the new raises: same path as every raise. Proven by reading.**
+- A manager-seat raise goes on `plan["raises"]` like any other. So:
+  - the old count is kept in the undo file (`script:403`, `:411`);
+  - a tagged note "seat count raised" is written (`:432`);
+  - undo puts the count back (`:516`).
+- Round-2 items, now fixed:
+  - R2-2: undo marks the notes "Undone:" instead of deleting them (`:537-539`).
+  - R2-3: notes have their own prefix.
+  - R2-5: the old umask is restored (`:566`, `:616`).
+- A seat-count change still writes no Version row (`db.set_value`). The note and the undo file are the record, which I accept.
+- Files: still umask 077 and chmod 0600/0700 (`:566-616`). Sheet 7 is made the same way.
+
+**5. Real people's data in the diff: none found. Proven by my scan.** I checked the added lines of `8a8c6000..dec023cc` plus `05p` (288 lines) against the 24 Dec extract:
+- 0 employee or link ids, 0 full names;
+- 0 `HR-EMP-` ids, 0 phone numbers, 0 emails.
+- 2 capitalised words are also real first names, with no matching branch or designation nearby. The example in `03` uses "Asha" and "Ben". They are made up, but Asha is a common Indian first name. P4: use a clearly invented one.
+
+## Findings, round 3
+
+**Blocker:** none.
+
+**R3-1 (P3, should fix): the owner cannot see who will gain the chart view.**
+- Where: sheet 4 (`4-people-to-seat.csv`) has no column saying the seat is a manager's seat.
+- Scenario: the owner approves 151 rows. A few people land in manager seats. If "managers see all" is on, they can browse the whole chart from the next day, and nobody saw that on the sheet.
+- Smallest fix: one column on sheet 4, "Manager's seat: yes" (from `manager_seats`), and one count line in `summary.txt`. No logic change.
+
+**P4:** the example names in `03`; the two dotted-line rules (joiner door and script) still judge reporting lines with any date. That is the safe side.
+
+## Risks for the owner to accept
+
+| Risk | Accepted |
+|---|---|
+| The script seats people into manager seats. They may gain the whole org chart if "managers see all" is on | owner, 25 Dec 2026 ("yes, the script seats existing people into manager seats") |
+| A manager's seat short by 3 or fewer places is raised by up to 3 places without HR | owner, 25 Dec 2026 ("yes, add places when short by 3 or fewer") |
+| Deleting the sheets, plan and extract 30 days after the run | **still open: owner to decide** (round 2, section 6) |
+
+**Not checked:** tests (none run by me this round); whether DTC has "managers see all" on; how many DTC seats are short by 1 to 3 places (needs a dry run on a copy).
+
+---
+
 ---
 slice: 208-leaver-empty-seat
 ticket: ALV-793

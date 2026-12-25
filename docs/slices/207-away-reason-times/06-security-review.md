@@ -1,5 +1,93 @@
 # Slice 207 (ALV-789): security and privacy review
 
+# Round 3, 25 Dec 2026, head `cc75a566` (changes since `2505c2a2`)
+
+## Verdict: SHIP. No blocker, but N1 and N2 are each only partly closed
+
+Reading only: no test, bench or container was run. This is a code verdict, not permission to push. It assumes the tester's Python run on this head is green.
+**proven** = I read the lines, here or in Frappe `v16.35.0` (the version CI pins). **inferred** = follows from them. Nothing below was tried on a running site.
+
+### The main gap in one example (made-up person)
+
+Meera's company has the ordinary proof switch on and the held-day proof switch off.
+
+1. On the portal she sends On Duty, 9:40 AM to 6:15 PM, with no file. It is refused: "needs proof". Correct.
+2. She sends the same thing by a hand-made API call, but types the reason as `On Duty ` with a space at the end.
+3. Our checks look for exactly `On Duty`, do not find it, and let the request through without asking for proof.
+4. Frappe then trims the space and saves `On Duty`. HR sees a normal request, with no "proof required" mark.
+
+| Who | Effect |
+|---|---|
+| An employee using the portal | None. The portal refuses the odd spelling |
+| An employee who can write API calls | Can skip the proof, written-reason and changed-reason rules |
+| HR | Still decides, but is not told that proof was due |
+
+## Findings, ranked
+
+**N3. Minor, P3. A space after the reason walks round the away rules. Proven by reading; not run.**
+- Our `validate` compares the raw reason (`punch_fix.py:525`, `:528-532`, `:534`). Frappe trims it later: `document.py:486` (insert) and `:594` (save) run our hook, `:487` and `:597` run `_validate`, and `base_document.py:1116` trims there.
+- Proof: the stamp is set even earlier, on the raw reason (`attendance_proof.py:67`, `:70`), and approval reads only the stamp (`:139`).
+- N1: a "Forgot to Punch In" request with times can still become On Duty in one edit, because neither reason matches the list.
+- Today: a no-time `On Duty ` for today passes only if the person already has a punch today. With no punch, the ordinary no-time rule refuses it.
+- Portal calls are safe: the reason must match the offered list exactly (`attendance_correction.py:1406`, `:3086`).
+- Limit on the harm: the same two times can already go in without proof as a missed punch (R5).
+- **Fix:** trim `doc.reason` in the first `before_insert` hook and at the top of `punch_fix.validate`. Test with `On Duty ` on a new request and on an edit.
+
+**N4. Minor, P3. The today rule and the no-time rule are not asked again on an edit. Inferred.** Desk or API only.
+- Send On Duty with no times for another day, then move the date to today. `refuse_away_today` runs only on a new request (`punch_fix.py:524-525`).
+- Send "Other" with no times for today (possible once there is a punch), then change it to On Duty. The reason lock covers only requests that have times.
+- Clear the times on a "Forgot to Punch" draft, then change it to On Duty. Or send a no-time half day, then untick half day. Either leaves a no-time request on a no-scan day.
+- Result: the kind of no-time request that was accepted before this slice. HR sees no times and decides.
+- **Fix:** ask both rules again when an edit changes the date, the reason or the half day.
+
+**N2, what is left. Minor, P3. A failed notice can still store personal data. Proven by reading.**
+- The new message is clean (`attendance_correction.py:3173`). But Frappe adds the whole web request to the same row, in `metadata` (`error.py:81`, `:159`). It hides only names such as password, token and key (`logger.py:121-128`). So the employee, both times and the written reason are still stored.
+- The new test reads only `method` and `error`, so it cannot see this (`test_away_reason_times_alv789.py:571-576`).
+- The next-morning repair still logs a title only, so it stores local values (`held_reminders.py:268`).
+- Only the System Manager role can read these rows, and it happens only on a failure. `metadata` is Frappe's behaviour for every logged error in the app, so that part is a wider ticket, not this slice's.
+- **Fix here:** give `held_reminders.py:268` the same short message.
+
+**F4. Still open, the owner's decision:** HR can change the times on a request a manager filed and then approve it alone. HR can no longer change the reason on one that has times.
+
+## The five questions
+
+**1. Are N1 and N2 closed?** Partly, both. The exact N1 steps I gave are now refused (proven, `punch_fix.py:527-532`); N3 and N4 are other ways to the same place. For N2 the traceback is gone from the filing path; `metadata` and the repair line remain.
+
+**2. Can the today rule be got round?**
+
+| Way | Answer |
+|---|---|
+| New request by portal, Desk, REST or import | Refused (proven), except the spelling in N3 on REST |
+| Manager, single or several people | Refused (proven, `attendance_correction.py:3078`; `held_team.py:310` and `:507` use that door) |
+| HR filing for someone on the Desk | Refused (proven, `punch_fix.py:525`) |
+| Range that starts, ends or passes through today | Refused (proven, `punch_fix.py:1213`) |
+| Another day, then change the date or reason | **Possible: N4** (inferred) |
+| A future day by Desk or REST | Allowed, and still waiting when that day comes (inferred). The notes say so; the owner has not been asked |
+| A false date from the phone or browser | No effect. The server compares with its own `nowdate()` (proven) |
+
+The page's `today` is sent by the server (proven, `attendance_correction.py:591`, `:937`). The team form does not hide the four reasons; the server refuses them.
+
+**3. Does the rule open anything?** No (proven). In both portal doors it runs after the identity check, and for a manager after the direct-report check. On the Desk and REST it runs after Frappe's create-permission check (`document.py:477`). The sentence is fixed and depends only on the reason and dates the caller sent. It says nothing about a person or their day.
+
+**4. Is `todayable()` test-only?** Yes (proven). It is defined in `tests/utils.py:166` and used by two test files. No product Python imports the tests folder. It is not whitelisted, so the web cannot call it, and it does nothing until a test starts it.
+
+**5. Marks that changed**
+
+| Id | Round 2 | Now | Why |
+|---|---|---|---|
+| SEC-4 | Partial | Partial | Today is closed for the four reasons on a new request. N3, N4 and HR's later hour of today on a missed punch remain |
+| SEC-8 | Partial | Partial | My N1 route is closed; N3 is a new way round |
+| SEC-9 | Partial | Partial | N3, and a missed-punch time sent by Desk or API can still have no written reason |
+| PRIV-2 | Partial | Partial | Traceback fixed on filing; `metadata` and the repair line remain |
+
+SEC-2 stays Partial (F4). **Count unchanged: 9 met, 5 partial, 0 not met.** Residual risks R1 to R5 below are unchanged and still have no name or date against them.
+
+**Not checked:** N3 and N4 on a bench, a real Error Log row, any Python test on this head, the page in a browser.
+
+---
+
+# Round 2 (kept as written; Round 3 above wins where they differ)
+
 Round 2, 25 Dec 2026, on the final code. Risk tier 1 (it decides who can put hours on a person's day).
 Round 1 (24 Dec, head `ba4c8f16`) said "ship with fixes"; its text is in git at `ec8ae2fd`.
 

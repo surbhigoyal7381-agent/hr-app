@@ -532,3 +532,51 @@ class TestTheSeatScript(Seat208):
 		raised = {r["Position"]: r["Manager's seat?"] for r in read("5-seat-counts-to-raise.csv")}
 		self.assertEqual((raised[self.pmgr], raised[self.pc]), ("yes", "no"))
 
+	# ── tester round 3 (R3-1, R3-2, R3-3) ──
+
+	def test_a_leavers_link_that_starts_later_is_deleted_like_any_never_held_link(self):
+		"""R3-1. Anil left on 20 Dec. A link for him that begins next year was counted as a filled place
+		and shown on no sheet. It is a never-held link, so it goes on sheet 2 and is deleted."""
+		link = self.assign(self.anil, self.pt1, from_date="2027-03-01").name
+		frappe.db.commit()
+		plan = self.go()
+		self.assertIn(link, [r["link"] for r in plan["deletes"]])
+		sheet = open(os.path.join(self.out, "2-links-to-delete.csv"), encoding="utf-8-sig").read()
+		self.assertIn(self.pt1, sheet)
+		self.go(apply=True)
+		self.assertFalse(frappe.db.exists(ASSIGNMENT, link))
+		self.go(undo=True)
+		self.assertTrue(frappe.db.exists(ASSIGNMENT, link))
+
+	def test_undo_does_not_reopen_a_link_into_a_place_that_was_filled_by_hand(self):
+		"""R3-2. The run ended Anil's link in a 2-place seat. HR then seated somebody in the free place.
+		Undo must not put Anil back: the seat would hold 3 of 2. Everything else is still undone."""
+		import contextlib
+		import io
+
+		anil_link = frappe.db.get_value(ASSIGNMENT, {"employee": self.anil, "position": self.pm})
+		self.go()
+		self.go(apply=True)
+		hand = self.person("HandFill208", self.manager, self.sales, self.north)
+		self.assign(hand, self.pm)
+		frappe.db.commit()
+		said = io.StringIO()
+		with contextlib.redirect_stdout(said):
+			out = self.go(undo=True)
+		self.assertEqual(str(frappe.db.get_value(ASSIGNMENT, anil_link, "to_date")), "2026-12-20")
+		self.assertEqual(out["not_put_back"], [(self.anil, self.pm)])
+		self.assertIn("NOT put back", said.getvalue())
+		self.assertIn(self.anil, said.getvalue())
+		self.assertEqual(frappe.db.get_value(ASSIGNMENT, {"employee": self.idle}, "to_date"), None)    # the rest was undone
+
+	def test_a_dry_run_in_a_folder_that_holds_an_applied_run_is_refused_and_keeps_the_sheets(self):
+		"""R3-3. The approved sheets must survive: a dry run after the apply would overwrite them."""
+		self.go()
+		self.go(apply=True)
+		names = ("1-leavers-to-free.csv", "4-people-to-seat.csv", "7-hr-to-seat-by-hand.csv", "summary.txt")
+		kept = {n: open(os.path.join(self.out, n), "rb").read() for n in names}
+		with self.assertRaises(SystemExit) as why:
+			self.go()
+		self.assertIn("applied run", str(why.exception))
+		self.assertEqual({n: open(os.path.join(self.out, n), "rb").read() for n in names}, kept)
+

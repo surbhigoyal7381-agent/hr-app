@@ -95,7 +95,7 @@ def build_plan(frappe, company, as_at, skip=()):
 
 	# 1. Leavers' links.
 	ending = set()
-	for a in links:
+	for a in links + starts_later:      # a leaver's link that starts later is a never-held link: deleted
 		e = staff.get(a.employee)
 		if not e or e.status == "Active" or a.employee in skip:
 			continue
@@ -119,9 +119,10 @@ def build_plan(frappe, company, as_at, skip=()):
 
 	# Who is seated after step 1, and how full each position is.
 	live = [a for a in links if a.name not in ending]
-	seated = {a.employee for a in live} | {a.employee for a in starts_later}     # a joiner already has a seat to come
+	coming = [a for a in starts_later if a.name not in ending]
+	seated = {a.employee for a in live} | {a.employee for a in coming}     # a joiner already has a seat to come
 	filled = {}
-	for a in live + starts_later:
+	for a in live + coming:
 		filled[a.position] = filled.get(a.position, 0.0) + float(a.weight) / 100.0
 	primary_seat = {}
 	for a in sorted(live, key=lambda r: (not r.is_primary, r.name)):
@@ -520,7 +521,7 @@ def undo_run(frappe, out_dir, company):
 		for t in gone:
 			frappe.delete_doc("Alvoraa Position", t, force=True, ignore_permissions=True)
 		left = [t for t in left if t not in gone]
-	kept = []
+	kept, not_put_back = [], []
 	for pos, seats in undo["seats_before"].items():
 		if not frappe.db.exists("Alvoraa Position", pos):
 			continue
@@ -536,6 +537,15 @@ def undo_run(frappe, out_dir, company):
 	for r in undo["ended"]:
 		if str(frappe.db.get_value("Alvoraa Position Assignment", r["link"], "to_date")) == r["to_date"]:
 			doc = frappe.get_doc("Alvoraa Position Assignment", r["link"])
+			# HR may have filled the place by hand since the run. Never put a seat over its places.
+			if r["to_date_before"] is None or r["to_date_before"] >= str(frappe.utils.nowdate()):
+				places = float(frappe.db.get_value("Alvoraa Position", doc.position, "seats") or 0)
+				held = sum(frappe.get_all("Alvoraa Position Assignment",
+				                          filters={"position": doc.position, "to_date": ("is", "not set")},
+				                          pluck="weight") or [0]) / 100.0
+				if held + float(doc.weight) / 100.0 > places + 0.01:
+					not_put_back.append((doc.employee, doc.position))
+					continue
 			doc.db_set("to_date", r["to_date_before"])
 			doc.save_version()
 	for row in undo["deleted"]:
@@ -550,7 +560,11 @@ def undo_run(frappe, out_dir, company):
 	for pos in kept:
 		print("NOT undone: the seat count of {0} stays as it is. People were seated in it since the run, "
 		      "and fewer places than people is not allowed. Lower it by hand once they have moved.".format(pos))
-	return {"seat_counts_kept": kept}
+	for employee, pos in not_put_back:
+		print("NOT put back: {0} in {1}. Every place in that seat has been filled since the run, and a "
+		      "seat may not hold more people than it has places. Reopen the link by hand once a place "
+		      "is free.".format(employee, pos))
+	return {"seat_counts_kept": kept, "not_put_back": not_put_back}
 
 
 # ── the command ──────────────────────────────────────────────────────────────
@@ -588,6 +602,9 @@ def run(site, company, out_dir, apply=False, undo=False, skip_file=None, as_at=N
 		                               len(plan["new_positions"]), len(plan["seating"]), len(plan["raises"]),
 		                               len(plan["look"])))
 		plan_path = os.path.join(out_dir, PLAN_FILE)
+		if not apply and os.path.exists(os.path.join(out_dir, UNDO_FILE)):
+			sys.exit("Refused: this folder already holds an applied run, and a dry run would overwrite the "
+			         "sheets that run was approved on. Use a new --out-dir.")
 		if not apply:
 			write_sheets(frappe, plan, out_dir)
 			with open(plan_path, "w") as f:

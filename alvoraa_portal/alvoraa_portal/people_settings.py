@@ -354,7 +354,9 @@ def set_people_setting(key=None, value=None, warning_version=None, audience_show
 			frappe.throw(_("A document type marked HR only cannot be shown to managers or asked "
 			               "of joiners. Take it out of the list and save again."),
 			             frappe.ValidationError)
-	return org_settings.set_cover_setting(key, value or "", warning_version, audience_shown)
+	# The number 0 means "off", not "nothing sent".
+	value = "0" if value == 0 else value or ""
+	return org_settings.set_cover_setting(key, value, warning_version, audience_shown)
 
 
 def chosen_private(key):

@@ -1081,7 +1081,7 @@ def free_seats(employee, last_day=None):
 # ── the nightly check (ALV-791) ──────────────────────────────────────────────
 
 NIGHTLY_KEY = "alvoraa_leaver_seat_nightly_on"
-NIGHTLY_NOTE = "ALV-791 nightly job: "
+NIGHTLY_NOTE = "Nightly check: "
 NIGHTLY_FAILED = "Nightly seat check: seats not ended"
 
 
@@ -1131,10 +1131,11 @@ def _free_one_nightly(employee):
 		for name, was in before.items():
 			if name not in after:
 				frappe.get_doc(POSITION, was.position).add_comment("Info", NIGHTLY_NOTE +
-					f"removed seat link {name}, which began after the last day. "
-					"A copy is in Deleted Documents.")
+					f"removed seat link {name} because this person has left and it began after "
+					"their last day. A copy is in Deleted Documents.")
 			elif after[name].to_date != was.to_date:
-				frappe.get_doc(ASSIGNMENT, name).add_comment("Info", NIGHTLY_NOTE + "ended")
+				frappe.get_doc(ASSIGNMENT, name).add_comment("Info", NIGHTLY_NOTE +
+					"seat ended because this person has left.")
 	except Exception as e:
 		frappe.db.rollback(save_point=point)
 		# The id only. The error text can carry a name.

@@ -63,7 +63,7 @@ class Nightly791(Seat208):
 			filters={
 				"reference_doctype": doctype,
 				"reference_name": name,
-				"content": ("like", "ALV-791 nightly job: %"),
+				"content": ("like", "Nightly check: %"),
 			},
 			fields=["content", "owner", "creation"],
 		)
@@ -95,10 +95,16 @@ class TestTheSwitch(Nightly791):
 		self.assertIn(KEY, org_settings.ACCESS_GRANTING)
 		self.assertEqual(org_settings.RULE_FOR_KEY[KEY], "791-SEC-1")
 		self.assertTrue(org_settings.LABELS[KEY][0] and org_settings.LABELS[KEY][1])
+		self.assertIn(
+			"If someone is coming back, make them Active before giving them a seat.",
+			org_settings.LABELS[KEY][1],
+		)
 		user = self.hr_user("scope194.nightly791@example.com")
 		frappe.get_doc("User", user).add_roles("HR Manager")
 		frappe.set_user(user)
+		frappe.clear_messages()
 		self.assertRaises(frappe.PermissionError, people_settings.set_people_setting, KEY, "0")
+		self.assertIn("switch the nightly emptying of leavers' seats", str(frappe.message_log))
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_default(KEY), "1")
 
@@ -109,6 +115,74 @@ class TestTheSwitch(Nightly791):
 		for good in ("0", "1"):
 			people_settings.set_people_setting(KEY, good)
 			self.assertEqual(frappe.db.get_default(KEY), good)
+
+	def test_a_get_is_refused_and_a_post_is_taken(self):
+		"""Security F1: a followed link must not flip a switch. Same shape as ALV-513's test."""
+		from frappe.handler import is_valid_http_method
+
+		save = org_settings.set_cover_setting
+		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[save], ["POST"])
+		request = getattr(frappe.local, "request", None)
+
+		class _Req:
+			method = "GET"
+
+		frappe.local.request = _Req()
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				is_valid_http_method(save)
+			_Req.method = "POST"
+			is_valid_http_method(save)
+		finally:
+			frappe.local.request = request
+
+	def test_what_is_saved_is_what_the_job_reads(self):
+		"""QA-791-1 and 2: " 1" used to read back as on with the job off; the number 0 was refused."""
+		for route in (people_settings.set_people_setting, org_settings.set_cover_setting):
+			for sent, stored in ((" 1", "1"), (0, "0"), (1, "1"), ("0 ", "0"), ("1", "1")):
+				route(KEY, sent)
+				self.assertEqual(frappe.db.get_default(KEY), stored, (route.__name__, sent))
+			for bad in (True, 1.5, 2, None):
+				self.assertRaises(Exception, route, KEY, bad)
+				self.assertEqual(frappe.db.get_default(KEY), "1", (route.__name__, bad))
+
+	def test_a_change_writes_who_and_when(self):
+		self.switch("0")
+		user = self.hr_user("scope194.history791@example.com")
+		frappe.get_doc("User", user).add_roles("System Manager")
+
+		def rows():
+			found = frappe.get_all(
+				"Version",
+				filters={"ref_doctype": "DefaultValue", "docname": KEY},
+				fields=["name", "owner", "creation", "data"],
+			)
+			return {r.name: r for r in found}
+
+		before = rows()
+		frappe.set_user(user)
+		people_settings.set_people_setting(KEY, "1")
+		frappe.set_user("Administrator")
+		new = [r for name, r in rows().items() if name not in before]
+		self.assertEqual(len(new), 1)
+		self.assertEqual(new[0].owner, user)
+		self.assertTrue(new[0].creation)
+		self.assertEqual(frappe.parse_json(new[0].data)["changed"], [[KEY, "0", "1"]])
+
+	def test_an_hr_user_and_a_plain_employee_are_refused(self):
+		self.switch("0")
+		hr = self.hr_user("scope194.hruser791@example.com")
+		plain = self.hr_user("scope194.plain791@example.com")
+		frappe.get_doc("User", plain).remove_roles("HR User", "HR Manager", "System Manager")
+		self.assertNotIn("HR User", frappe.get_roles(plain))
+		self.assertIn("Employee", frappe.get_roles(plain))
+		for user in (hr, plain):
+			frappe.set_user(user)
+			for route in (people_settings.set_people_setting, org_settings.set_cover_setting):
+				with self.assertRaises(frappe.PermissionError):
+					route(KEY, "1")
+			frappe.set_user("Administrator")
+			self.assertEqual(frappe.db.get_default(KEY), "0", user)
 
 
 class TestWhoItFrees(Nightly791):
@@ -190,7 +264,8 @@ class TestTheMarkItLeaves(Nightly791):
 		self.assertTrue([v for v in version if "to_date" in v.data and v.owner == "Administrator"], version)
 		note = self.notes(ASSIGNMENT, link.name)
 		self.assertEqual(
-			[(n.content, n.owner) for n in note], [("ALV-791 nightly job: ended", "Administrator")]
+			[(n.content, n.owner) for n in note],
+			[("Nightly check: seat ended because this person has left.", "Administrator")],
 		)
 		self.assertTrue(note[0].creation)
 
@@ -203,8 +278,8 @@ class TestTheMarkItLeaves(Nightly791):
 		self.assertEqual(
 			[n.content for n in notes],
 			[
-				f"ALV-791 nightly job: removed seat link {link.name}, which began after the last day. "
-				"A copy is in Deleted Documents."
+				f"Nightly check: removed seat link {link.name} because this person has left and it began "
+				"after their last day. A copy is in Deleted Documents."
 			],
 		)
 

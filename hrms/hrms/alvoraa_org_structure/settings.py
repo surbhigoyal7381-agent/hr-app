@@ -436,7 +436,7 @@ LABELS = {
 	"alvoraa_document_chase_on": ("Remind employees every day about documents they still owe",
 		"0 is off, 1 is on. When on, each person who owes a document gets one reminder a day, naming the document type only. Starts off."),
 	"alvoraa_leaver_seat_nightly_on": ("Empty the seats of people who have left, every night",
-		"0 is off, 1 is on. When on, a person marked Left is taken out of their seats once their last day has passed (or if none is recorded), and the seats show as empty. A person who is still Active is never touched. Starts off."),
+		"0 is off, 1 is on. When on, a person marked Left is taken out of their seats once their last day has passed (or if none is recorded), and the seats show as empty. A person who is still Active is never touched. Starts off. If someone is coming back, make them Active before giving them a seat."),
 	"alvoraa_joiner_notice_text": ("What you tell a joiner before the first question",
 		"Your own words: why you are asking, what you do with it, who to contact. A joiner cannot be asked anything until this is set."),
 	"alvoraa_hr_contact_phone": ("A phone number a joiner can reach you on",
@@ -476,7 +476,7 @@ def get_cover_settings():
 	} for k in DEFAULTS]
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])  # ALV-513: a write; no GET link may change a setting
 def set_cover_setting(key, value, warning_version=None, audience_shown=None):
 	"""Change one. Refuses a key it does not know, so a typo in the front end
 	cannot quietly create a setting nothing ever reads.
@@ -525,6 +525,8 @@ def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 		refuse(
 			_("Only an HR Manager or a System Manager can change who sees these details. "
 			  "Ask your HR Manager to make this change.") if key in VISIBILITY_KEYS else
+			_("Only a System Manager can switch the nightly emptying of leavers' seats on or off. "
+			  "Ask your System Manager to make this change.") if key == "alvoraa_leaver_seat_nightly_on" else
 			_("Only a System Manager can change who may see the org chart. "
 			  "Ask your System Manager to make this change."),
 			rule,
@@ -654,9 +656,12 @@ def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 	if key == "alvoraa_document_chase_on" and cstr(value).strip() not in ("0", "1"):
 		refuse(_("Give 0 or 1 for whether the daily document reminder is switched on."),
 		       rule, endpoint, "DefaultValue", key)
-	if key == "alvoraa_leaver_seat_nightly_on" and cstr(value).strip() not in ("0", "1"):
-		refuse(_("Give 0 or 1 for whether leavers' seats are emptied every night."),
-		       rule, endpoint, "DefaultValue", key)
+	if key == "alvoraa_leaver_seat_nightly_on":
+		# Stored exactly as "0" or "1": the job runs only on "1", so what is saved must be what it reads.
+		value = cstr(value).strip()
+		if value not in ("0", "1"):
+			refuse(_("Give 0 or 1 for whether leavers' seats are emptied every night."),
+			       rule, endpoint, "DefaultValue", key)
 
 	# The switch itself. 0 or 1, nothing else - a typo must not read as "on"
 	# for the only page in this product a person without a login can write to.

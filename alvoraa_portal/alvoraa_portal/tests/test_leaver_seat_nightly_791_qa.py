@@ -3,8 +3,6 @@
 The engineer's file proves the rules one link at a time. These cover what it does not: more than
 one seat, approvals borrowed by a cover, the real scheduler path, who may switch it on or run it,
 and whether the chart reads the seat empty afterwards.
-
-`test_today_*` records what happens now; it is a note for a decision, not a promise.
 """
 
 import frappe
@@ -143,18 +141,20 @@ class TestTheStoredSwitchValue(Nightly791):
 		self.run_job()
 		self.assertEqual(self.to_date(self.link), add_days(nowdate(), -PAST))
 
-	def test_today_a_padded_1_is_saved_and_reads_as_on_but_the_job_stays_off(self):
-		"""Defect QA-791-1 (P3). The check strips the value, the save does not."""
+	def test_a_padded_1_is_saved_as_1_and_the_job_runs(self):
+		"""Was defect QA-791-1: the save now strips, so what reads as on is on."""
 		self.switch("0")
 		people_settings.set_people_setting(KEY, " 1")
-		self.assertEqual(org_settings.get(KEY), 1)  # any screen reading it says "on"
+		self.assertEqual(frappe.db.get_default(KEY), "1")
+		self.run_job()
+		self.assertEqual(self.to_date(self.link), add_days(nowdate(), -PAST))
+
+	def test_a_whole_number_0_switches_it_off(self):
+		"""Was defect QA-791-2."""
+		people_settings.set_people_setting(KEY, 0)
+		self.assertEqual(frappe.db.get_default(KEY), "0")
 		self.run_job()
 		self.assertIsNone(self.to_date(self.link))
-
-	def test_today_a_whole_number_0_cannot_switch_it_off(self):
-		"""Defect QA-791-2 (P4). `value or ""` turns 0 into a blank, which is refused."""
-		self.assertRaises(Exception, people_settings.set_people_setting, KEY, 0)
-		self.assertEqual(frappe.db.get_default(KEY), "1")
 
 
 class TestWhoMaySwitchItOnOrRunIt(Nightly791):

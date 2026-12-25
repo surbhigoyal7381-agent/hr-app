@@ -1,6 +1,177 @@
 # Slice 207 (ALV-789): test report - times on On Duty, Work From Home, Field Work and Training
 
 
+# ROUND 4 (25 Dec 2026) - test of the same-day rule, the small fixes and the whitespace fixes
+
+Tested by the test engineer, not the author. Head tested: **316a2b48**; my round-4 test commits sit on top (final SHA at the end of this section). Local only. Nothing pushed, nothing deployed.
+Stack: `a789-bench`, `a770-db`, `a770-redis`; site **`a789fresh`** (a fresh site, built the way `ci.yml` builds `test_site`). The app folders are bind-mounted from this worktree. **I used `docker restart a789-bench` three times (to clear a stale view of a changed file) and no `docker cp`.** `hrms` is mounted from another worktree (`.claude/worktrees/188-prove/hrms`); this slice changes no `hrms` file; not checked that the trees are equal. One test stream at a time; `hrlocal-*` and other sessions' containers not touched.
+
+## Verdict (round 4): PASS
+
+The same-day rule holds at every door I could reach (portal own, manager one day, manager range, several people, Desk, REST, two kinds of edit), the page leaves the four reasons out at once, and the whitespace and reason-change fixes work. Every new test fails when its fix is switched off. No defect above P4. Nothing was run in a real browser or on a phone.
+
+## What the same-day rule does, as I proved it
+
+On Duty, Work From Home, Field Work and Training cannot be sent for a day that includes today. The sentence is "These reasons can be sent from tomorrow, with both times."
+
+| Door | Test (my file `test_away_today_alv789_qa4.py`) | Result |
+|---|---|---|
+| Portal, own, one day today, with and without times, 4 reasons | T1 | refused with the exact sentence; nothing created |
+| Portal, own range ending today (and a range ending yesterday gets no such sentence) | T2 | pass |
+| Desk and REST insert for today, as employee / HR / Administrator; a range on Desk | T3 | exact sentence |
+| Manager, one day, and a range ending today | T13 | exact sentence |
+| Several people (`send_bulk`) | T14 | row says "Not sent. These reasons can be sent from tomorrow, with both times."; 0 filed |
+| Edit moves an HR-filed timed request onto today; reason changed to On Duty on a today request | T7 | exact sentence; an edit that moves nothing still saves |
+| Page: today's row (own and manager), manager range ending today, and back to a normal day | section 12 of `portal_away_times_789_qa_test.js` | the four reasons are left out of the list at once; the line is shown; sends nothing |
+
+Controls (what must NOT change): a missed-punch fix for today is filed, and "Other" for today never gets the sentence (T4, T15); a night shift that began yesterday still takes 22:05 and 05:55 and the same worker is refused for today (T5); an old waiting request dated today still saves on another edit and is approved (T6); a manager's range ending yesterday is not refused (T15); a half-day tick on an old no-time away request still saves (T7d, recorded, by design).
+
+**Small fixes.** The reason of a request with times cannot be changed ("The reason cannot be changed on a request that has times. Take it back and send a new one."): T8, three targets.
+
+**Security N3 (spaces round the reason).** Six spellings: "On Duty ", " On Duty", "On Duty\t", "On Duty" + no-break space, no-break space + "On Duty", tab + "On Duty" + newline.
+- Desk and REST: the exact today sentence for every spelling (T9). On another day the spaced spelling behaves exactly like the clean one, and with times it is stored trimmed as "On Duty" with both times (T10). On an edit, trimmed too (T12).
+- **Recorded, not a bug:** at the two portal endpoints (own and manager) a spaced reason does not match the list of four, so it does not get the today sentence. It gets an older refusal ("...is not one of the reasons on offer", or "Say whether the missing punch was in or out") and nothing is filed. The route is closed, only the words differ. The page never sends a spaced reason (a drop-down).
+- A no-break space inside the word is not a reason at all (T11, control).
+
+## Break tests, round 4 (in-process, no repo edit; each new test seen to fail)
+
+| Break | Failed, by name |
+|---|---|
+| B1 rule off everywhere | T13, T14, T1, T2, T3, T9 |
+| B2 "today" not covered (`<` for `<=`) | T13, T1, T3 |
+| B3 range end ignored | T13, T2, T3 |
+| B4 Desk/REST new-document line removed | T3, T9 |
+| B5 portal and manager doors off, document hook left | T13, T14, T1 (the exact sentence is not reached at the doors, so the door layer is covered) |
+| B5b doors and hook off | T13, T14, T1, T2, T3 |
+| B6 edit rule removed | T7 |
+| B7 trim off in the hook only | T12 |
+| B7b trim off in the hook and the first hook | T12, T9 |
+| B8 reason-change refusal removed | T8 |
+| J1 page: own-row filter off | 4 checks fail |
+| J2 page: range ending today ignored | 1 check |
+| J3 page: sentence not shown | 2 checks |
+
+**Not proven by a break:** T10 (does not fail under B7b: another layer also answers for the clean spelling), and T11 (a control by design).
+
+## Does `todayable()` hide anything? (task B)
+
+`todayable()` (in `tests/utils.py`) switches the today rule off in `CorrectionCase.setUp` (170 tests in `test_attendance_correction`) and in `test_employee_window_084_independent` (18 tests). I ran both with it turned off: **12 tests fail** (9 of 170 and 3 of 18):
+
+`test_a_range_that_starts_too_early_is_refused_whole`, `test_the_joining_day_is_allowed_on_its_own_and_only_that`, `test_a_manager_can_raise_one_for_a_report`, `test_it_records_who_vouched_for_the_day`, `test_a_future_end_is_not_limited`, `test_moving_a_draft_back_is_refused_and_the_old_dates_stay`, `test_zero_means_today_only` (two failures), `test_and_the_button_works`, and in the other class `test_AC15_to_17_joining_day_alone_is_allowed_however_old_and_nothing_else`, `test_a_zero_is_not_blank_today_only`, `test_joining_day_inside_the_window_needs_no_exception_and_a_range_is_fine`.
+
+They use On Duty for a day or range that includes today. With the rule on they would be refused with the today sentence before the filing-window sentence is reached. So these 12 no longer prove "the filing-window and joining-day rules are applied to the four reasons for a range that includes today". Does another test prove it? **Partly.** My T1 to T14 and the engineer's own today tests prove the today rule itself. The window logic does not read the reason (inference from reading the code, not proven by a test). So this is a small gap in the combination, not in either rule. The engineer's test that a filing limit of 0 stops the four reasons for an employee was read; I did not run it separately outside the chain. Nothing is hidden about the rule itself. Severity P4.
+
+## Static checks (ran them on the host)
+
+`check_min_app_version.py --self-test` OK; `check_min_app_version.py` OK (floor 0.1.0, 0 store releases); `check_app_integrity.py` 1375 checks OK (the doctype-shadowing check skipped: no bench path); `check_api_paths.py --max 0` OK; `check_design_system.py` OK; `check_portal_handlers.js` OK; `check_portal_trays.js --static` 0 problems; `check_brand_spelling.py` OK.
+**Ruff** (0.6.9, not blocking in CI): the whole repo already has 2,101 errors. On files this slice changed, the slice adds 1 in `attendance_correction.py` (UP031, percent-format in the new log message), 2 in `held_reminders.py` (UP031, and I001 import order in `tell_employee`), and a few in the engineer's new test file (3). Style only. P4.
+
+## Neighbour runs on the final head (task C)
+
+**Ran it**, on `a789fresh`, one stream, `bench --site a789fresh run-tests --module alvoraa_portal.tests.<module>` per module (45 modules; both batch summaries added up, `test_attendance_correction` printed two: 170 in all; `test_held_day_085` with `GITHUB_WORKSPACE=/tmp/ws`):
+
+- **45 modules, 1,387 tests, 0 failures, 0 errors, every module ended `OK`.** (Round 3 had 43 modules and 1,342; the difference is my new module of 16 and the new tests in the engineer's files, plus two modules I added to the list.) The first five: `test_away_today_alv789_qa4` 16, `test_away_reason_times_alv789_qa` 49, `test_away_reason_times_alv789` 39, `test_attendance_request_shift_346` 5, `test_attendance_correction` 170. The full per-module list is in `/tmp/chain5.log` inside `a789-bench` (not kept in the repo).
+- **Whole DOM runner** (`node scripts/run_dom_tests.js`, host Node and jsdom): **84 run, 0 not run, 0 failed.** My own DOM file `portal_away_times_789_qa_test.js` alone: 58 checks, 0 failed.
+- **Static checks and ruff:** see above. All the static checks pass.
+- The 50-row draft trap (F-C): drafts were cleaned before the run (0 left); `test_attendance_proof_103_b` and `test_punch_fix_087` passed.
+- The pinned test clock puts "today" on 20 Nov 2026 on this site, which is a holiday in the fixture; my Desk/REST helper sets Include Holidays so the test reaches the today rule instead of the holiday refusal.
+
+## Defects and findings, ranked
+
+No P0, P1, P2 or P3.
+
+- **P4 (record): the words at the two portal endpoints for a spaced reason.** "On Duty " sent straight to `raise_correction` / `raise_for_report` is refused, but with an older sentence rather than the today sentence, because the endpoint compares the raw word. Nothing is filed. Desk and REST trim and give the exact sentence. The page never sends a spaced word. Owner: engineer, only if the words matter.
+- **P4: `todayable()` hides a combination** (12 tests, above): the four reasons plus a range that includes today, against the filing-window and joining-day sentences. The today rule itself is proved separately.
+- **P4: ruff** adds 1 + 2 style errors in the slice's source files (UP031, I001). CI step is not blocking.
+- **P4 (inference, not tested): browser clock and site clock** near midnight on two forms.
+- **Open items carried from rounds 1 to 3, unchanged:** F4, R9, R10, R11 (see Round 3 and earlier; none was touched this round and I did not re-test them beyond the neighbour runs above).
+
+## Not checked in round 4
+
+- **A real browser and a phone.** All page checks are in jsdom (host Node). The browser clock and the site clock are not the same clock: `arTodayCheck` and the several-people form use the browser's date, the server uses the site's date. Near midnight they can differ for a few hours; the server still refuses, so the person sees the server sentence. Inference from reading, not tested. P4.
+- **The new-look sheet (`next-time.js`, preview only).** I did not write my own test; the engineer's `next_time_pay_test.js` runs inside the DOM runner (counted below if it ran).
+- The nbsp and spaced-reason words at the two portal endpoints (above) are recorded, not changed.
+
+## Manual test cases for a person (round 4: the same-day rule)
+
+**Setup for every case.** Use made-up people only. You need: an employee who can sign in to the portal (call her Asha Test), her manager (Ravi Test), and an HR user. All dates below are "today" on the site, meaning the date the site shows on the portal Home page. Do each case in order. Cases M1 to M3 need nothing from earlier cases. M5 needs a request sent in M4's step 6.
+
+**How to reach the portal Attendance day panel (used in M1, M2, M3).** Open `https://dev.alvoraa.co/hrms-employee` and sign in. In the left menu click **Attendance**. The month list shows each day as a row. Click today's row. A panel opens with **What went wrong?** and a drop-down.
+
+**M1. Employee: the four reasons are not offered for today.** Portal (ESS), screen: Attendance, today's row.
+1. Sign in as Asha Test (Employee). Reach the day panel above, on today's row.
+2. Open the drop-down **What went wrong?** ("Choose a reason...").
+You should see: **On Duty, Work From Home, Field Work and Training are not in the list.** The line "These reasons can be sent from tomorrow, with both times." is shown under the form. Other reasons (for example the missed-punch reasons that the row already offers) are still in the list.
+It is a Fail if: any of the four is in the list for today, or the line is missing.
+Why it matters: the owner decided on 25 Dec that nobody should fill in the whole form and be refused at the end.
+Result: Not run / Pass / Fail / Blocked
+
+**M2. Employee: an earlier day still offers the four reasons.** Portal (ESS), screen: Attendance, a row for a day in the past that is Absent.
+1. Same sign-in. In the Attendance month list click an earlier Absent day.
+2. Open **What went wrong?**.
+You should see: the four reasons are in the list, and the line "These reasons can be sent from tomorrow, with both times." is NOT shown.
+It is a Fail if: the line shows on a past day, or the four are missing.
+Result: Not run / Pass / Fail / Blocked
+
+**M3. Manager: the day panel for a report, for today.** Portal (ESS), screen: Attendance, "Whole team".
+1. Sign in as Ravi Test (the manager). Left menu, **Attendance**. Click **Search by name or ID**, then **Whole team**. Pick Asha Test and open today's row.
+2. Open the reason drop-down.
+You should see: the four reasons are not offered and the line is shown.
+3. If the form has a last-day box, set the last day to today and look again; then set it to yesterday-only ranges (first day two days ago, last day yesterday).
+You should see: with last day = today the four are left out and the line shows; with last day = yesterday they are offered and the line is hidden.
+It is a Fail if: a range that ends today still offers the four.
+Result: Not run / Pass / Fail / Blocked
+
+**M4. Side-menu Attendance Request page.** Portal (ESS), screen: Attendance Request.
+1. Open `https://dev.alvoraa.co/hrms-employee`, sign in as Asha Test. Left menu, click **Attendance Request** (it is shown only when your company has it turned on; if you cannot find it, ask the System Manager).
+2. In **From Date** and **To Date** pick today's date.
+3. Open the **Reason \*** drop-down.
+You should see: the line "These reasons can be sent from tomorrow, with both times." under the drop-down, and **On Duty, Work From Home, Field Work and Training are greyed out / missing from the list** (Outdoor Work, Other stay).
+4. Change **To Date** to a date earlier than today (and From Date to the same) and look again.
+You should see: the line is hidden.
+5. Choose **Other**, with today's date, and click the send button.
+You should see: it is accepted as before (other reasons for today still work).
+6. Pick From Date = To Date = yesterday, **Reason** = **On Duty**, type an explanation, send.
+You should see: it goes, or it asks for the times as your company's rules say. It does not give the today sentence.
+It is a Fail if: any of the four is accepted for a range that includes today.
+Result: Not run / Pass / Fail / Blocked
+
+**M5. Several people: a manager sends the four reasons for a range ending today.** Portal (ESS), screen: Attendance, Whole team, "Ask HR to fix the same days for several people". Needs a manager with at least two reports.
+1. Sign in as Ravi Test. Left menu, **Attendance**, **Whole team**, click **Fix for several people**.
+2. Tick two people. Set the days so that the range includes today.
+3. Open the reason drop-down.
+You should see: the four reasons are left out and the line "These reasons can be sent from tomorrow, with both times." shows. The send button is the page's own ("Send to HR" or "Ask HR to fix N days").
+4. Set the range to end yesterday.
+You should see: the four are back; the line is hidden.
+It is a Fail if: the four are still offered for a range that ends today.
+Result: Not run / Pass / Fail / Blocked
+
+**M6. Desk: HR files On Duty for today.** Desk, screen: Attendance Request (new).
+1. Open `https://dev.alvoraa.co/app/attendance-request/new`, signed in as HR Manager.
+2. Employee: pick Asha Test. From Date and To Date: today's date. Reason: **On Duty**. Tick **Include Holidays** only if today is a holiday for her. Click **Save**.
+You should see: a red message "These reasons can be sent from tomorrow, with both times." and nothing is saved.
+3. Change **Reason** to **Other** and Save. You should see: it saves.
+4. Back in a new form, From Date and To Date = yesterday, **Reason** = "On Duty " typed with a space at the end. Save.
+You should see: the reason is stored as **On Duty** (no space) after saving, and it follows the usual no-time rule for On Duty.
+It is a Fail if: step 2 saves, or step 4 stores the space.
+Why it matters: Desk has no drop-down, so the server must refuse it, not only the page.
+Result: Not run / Pass / Fail / Blocked
+
+**M7. Edit moves a request onto today (Desk).** Desk, screen: Attendance Request list. Needs an HR-filed timed request for a past day, still in Draft (make one first with HR: Reason **On Duty**, a past day, with both times).
+1. `https://dev.alvoraa.co/app/attendance-request`, open that draft as HR Manager.
+2. Change From Date and To Date to today. Save.
+You should see: "These reasons can be sent from tomorrow, with both times." and the old dates stay.
+3. Back at the past dates, change **Reason** to something else and Save.
+You should see: "The reason cannot be changed on a request that has times. Take it back and send a new one."
+It is a Fail if: either change saves.
+Result: Not run / Pass / Fail / Blocked
+
+**M8. New-look sheet (preview only).** ESS preview, screen: the new-look time sheet. Ask the System Manager how the preview is turned on; I did not check how to reach it. On today's day, the four reasons should be left out and the sheet should show "These reasons can be sent from tomorrow, with both times." Result: Not run / Pass / Fail / Blocked
+
+**M9. Older features the change touches (quick pass).** Portal (ESS). (a) A missed-punch request for today on a one-scan day still goes (ordinary reasons). (b) A night-shift worker's On Duty for a day that began yesterday still takes both times. (c) A request already waiting that is dated today is still approved by HR. Result: Not run / Pass / Fail / Blocked each.
+
+---
+
 # ROUND 3 (25 Dec 2026) - test of the review fix round (two new owner decisions)
 
 Tested by the test engineer, not the author. Head tested: **2505c2a2** (rebased on origin/dev f8ad2925); my earlier commits are rebased under it. Local only. Nothing pushed, nothing deployed.

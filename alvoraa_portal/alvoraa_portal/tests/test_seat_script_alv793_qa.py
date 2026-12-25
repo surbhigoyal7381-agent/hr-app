@@ -278,3 +278,327 @@ class ScriptQARoundTwo(ScriptBase):
 		made = {p["title"]: p for p in plan["new_positions"]}
 		parents = {p["parent"] for p in made.values()}
 		self.assertIn(boss, [r["employee"] for r in plan["seating"] if r["position"] in parents])
+
+
+class ScriptQARoundThree(ScriptBase):
+	"""Owner, 25 Dec 2026: the script seats people into manager seats, and adds places when a
+	manager seat is short by 3 or fewer. Everything is counted from the database, not the sheets."""
+
+	def person(self, *a, **kw):
+		"""An unseated person: the joiner hook may have seated them on insert, so take that link away."""
+		name = super().person(*a, **kw)
+		for link in frappe.get_all(ASSIGNMENT, filters={"employee": name}, pluck="name"):
+			frappe.delete_doc(ASSIGNMENT, link, force=True, ignore_permissions=True, delete_permanently=True)
+		return name
+
+	def manager_seat(self, title="Zq208 Lead Seat", seats=1, child=True):
+		seat = self.seat(title, self.role_a, seats=seats)
+		if child:
+			self.pos(title + " Child", parent=seat, company=self.company)
+		return seat
+
+	def people(self, n, designation=None, stem="Zq208Wait"):
+		return [self.person("%s%02d" % (stem, i), designation or self.role_a) for i in range(n)]
+
+	def line_to(self, target):
+		other = self.seat("Zq208 Line From", self.role_b)
+		doc = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": other,
+		                      "to_position": target, "line_type": "Functional"}).insert(ignore_permissions=True)
+		self._cleanup.append(("Alvoraa Reporting Line", doc.name))
+
+	def in_seat(self, position, day=AS_AT):
+		return sorted(r.employee for r in frappe.get_all(
+			ASSIGNMENT, filters={"position": position},
+			fields=["employee", "from_date", "to_date"], limit_page_length=0)
+			if str(r.from_date) <= day and (not r.to_date or str(r.to_date) >= day))
+
+	def places(self, position):
+		return frappe.db.get_value(POSITION, position, "seats")
+
+	def over_capacity(self):
+		"""Every seat, on the run day and on every later day somebody starts in it."""
+		out = []
+		rows = frappe.get_all(ASSIGNMENT, fields=["position", "weight", "from_date", "to_date"],
+		                      limit_page_length=0)
+		for pos in {r.position for r in rows}:
+			mine = [r for r in rows if r.position == pos]
+			for day in {AS_AT} | {str(r.from_date) for r in mine if str(r.from_date) > AS_AT}:
+				held = sum(r.weight for r in mine if str(r.from_date) <= day
+				           and (not r.to_date or str(r.to_date) >= day)) / 100.0
+				if held > self.places(pos) + 0.01:
+					out.append((pos, day, held, self.places(pos)))
+		return out
+
+	def run_it(self):
+		frappe.db.commit()
+		self.go()
+		return self.go(apply=True)["plan"]
+
+	def rows_of(self, sheet):
+		import csv
+
+		with open(os.path.join(self.out, sheet), encoding="utf-8-sig") as f:
+			return list(csv.DictReader(f))
+
+	def made_links(self):
+		return frappe.get_all(ASSIGNMENT, filters={"reason": ("like", "Seated from the reporting structure%")},
+		                      fields=["employee", "position", "weight"], limit_page_length=0)
+
+	# ── the boundary: 3 places, 1 held, so 2 free. short = waiting - 2 ──
+
+	def boundary(self, waiting):
+		seat = self.manager_seat(seats=3)
+		self.assign(self.person("Zq208Sitting", self.role_a), seat)
+		who = self.people(waiting)
+		plan = self.run_it()
+		return seat, who, plan
+
+	def test_short_by_2_is_raised_by_2_and_everybody_is_seated(self):
+		seat, who, plan = self.boundary(4)
+		self.assertEqual(self.places(seat), 5)
+		self.assertEqual(len(set(who) & set(self.in_seat(seat))), 4)
+		self.assertEqual(plan["by_hand"], [])
+		self.assertEqual(self.over_capacity(), [])
+
+	def test_short_by_3_is_raised_by_3_and_everybody_is_seated(self):
+		seat, who, plan = self.boundary(5)
+		self.assertEqual(self.places(seat), 6)
+		self.assertEqual(len(set(who) & set(self.in_seat(seat))), 5)
+		self.assertEqual(plan["by_hand"], [])
+
+	def test_short_by_4_seats_nobody_and_raises_nothing(self):
+		seat, who, plan = self.boundary(6)
+		self.assertEqual(self.places(seat), 3)
+		self.assertEqual(set(who) & set(self.in_seat(seat)), set())
+		self.assertEqual(frappe.db.count(ASSIGNMENT, {"employee": ("in", who)}), 0)
+		rows = self.rows_of("7-hr-to-seat-by-hand.csv")
+		self.assertEqual({r["Employee ID"] for r in rows}, set(who))
+		self.assertEqual({r["HR must raise the seat by"] for r in rows}, {"4"})
+
+	def test_short_by_34_is_judged_once_for_the_seat_and_never_takes_the_first_3(self):
+		seat = self.manager_seat()
+		self.assign(self.person("Zq208Sitting", self.role_a), seat)
+		who = self.people(34)
+		self.run_it()
+		self.assertEqual((self.places(seat), len(self.in_seat(seat))), (1, 1))
+		self.assertEqual(frappe.db.count(ASSIGNMENT, {"employee": ("in", who)}), 0)
+
+	def test_a_seat_that_only_becomes_a_manager_seat_through_its_sitters_new_team(self):
+		seat = self.seat("Zq208 Quiet Seat", self.role_a)
+		sitter = self.person("Zq208Sitting", self.role_a)
+		self.assign(sitter, seat)
+		who = self.people(4)
+		self.person("Zq208Member", self.role_b, boss=sitter)
+		plan = self.run_it()
+		self.assertEqual([p["parent"] for p in plan["new_positions"]], [seat])
+		self.assertEqual((self.places(seat), self.in_seat(seat)), (1, [sitter]))
+		self.assertEqual({r["employee"] for r in plan["by_hand"]}, set(who))
+
+	def test_a_dotted_line_wins_over_the_manager_rule(self):
+		seat = self.manager_seat(seats=5)
+		self.line_to(seat)
+		who = self.people(2)
+		plan = self.run_it()
+		self.assertEqual((self.places(seat), self.in_seat(seat)), (5, []))
+		self.assertEqual({r["employee"] for r in plan["by_hand"]}, set(who))
+
+	# ── part shares ──
+
+	def part_shares(self, waiting):
+		seat = self.manager_seat()
+		self.assign(self.person("Zq208Half", self.role_a), seat, weight=50)
+		self.assign(self.person("Zq208Quarter", self.role_a), seat, weight=25)
+		who = self.people(waiting)
+		self.run_it()
+		return seat, who
+
+	def test_part_shares_short_by_3_after_rounding_up_is_raised_to_fit(self):
+		seat, who = self.part_shares(3)        # 0.75 held in 1 place, 3 waiting: short 2.75
+		self.assertEqual(self.places(seat), 4)
+		self.assertEqual(len(set(who) & set(self.in_seat(seat))), 3)
+		self.assertEqual(self.over_capacity(), [])
+
+	def test_part_shares_short_by_just_over_3_seats_nobody(self):
+		seat, who = self.part_shares(4)        # short 3.75
+		self.assertEqual(self.places(seat), 1)
+		self.assertEqual(set(who) & set(self.in_seat(seat)), set())
+
+	# ── a link that starts later (N1) ──
+
+	def test_a_future_link_counts_as_a_place_and_its_person_gets_no_second_one(self):
+		seat = self.seat("Zq208 Later Seat", self.role_a)
+		later = self.person("Zq208Later", self.role_a, joined="2027-01-10")
+		self.assign(later, seat, from_date="2027-01-10")
+		now = self.person("Zq208Now", self.role_a)
+		self.run_it()
+		self.assertEqual(frappe.db.count(ASSIGNMENT, {"employee": later}), 1)
+		self.assertEqual(self.places(seat), 2)
+		self.assertEqual(self.in_seat(seat), [now])
+		self.assertEqual(self.over_capacity(), [])
+
+	def test_a_future_link_counts_towards_the_manager_shortage(self):
+		seat = self.manager_seat()
+		later = self.person("Zq208Later", self.role_a, joined="2027-01-10")
+		self.assign(later, seat, from_date="2027-01-10")
+		who = self.people(4)                   # 1 place, promised: short by 4
+		self.run_it()
+		self.assertEqual(self.places(seat), 1)
+		self.assertEqual(frappe.db.count(ASSIGNMENT, {"employee": ("in", who)}), 0)
+
+	def test_today_a_leavers_link_that_starts_later_still_takes_a_place(self):
+		"""Recorded, not wanted: it is on no sheet and it is not deleted, yet it is counted."""
+		seat = self.seat("Zq208 Ghost Seat", self.role_a)
+		gone = self.person("Zq208Ghost", self.role_a)
+		self.assign(gone, seat, from_date="2027-01-10")
+		frappe.db.set_value("Employee", gone, {"status": "Left", "relieving_date": "2026-12-01"})
+		now = self.person("Zq208Now", self.role_a)
+		plan = self.run_it()
+		self.assertEqual([r for k in ("leavers", "deletes", "look") for r in plan[k] if r["employee"] == gone], [])
+		self.assertEqual((self.places(seat), self.in_seat(seat)), (2, [now]))
+
+	# ── the whole run ──
+
+	def mixed(self):
+		"""A leaver, a manager seat raised by 2, one short by 4, an ordinary raise, a new position."""
+		lead = self.manager_seat("Zq208 Lead Seat")
+		self.assign(self.person("Zq208Sitting", self.role_a), lead)
+		near = self.people(2, stem="Zq208Near")
+		role_c = self._make("Designation", "designation_name", "Zq208 Guard")
+		far = self.seat("Zq208 Far Seat", role_c)
+		self.pos("Zq208 Far Child", parent=far, company=self.company)
+		far_people = self.people(5, role_c, stem="Zq208Far")    # 1 free, 5 waiting: short 4
+		role_d = self._make("Designation", "designation_name", "Zq208 Packer")
+		plain = self.seat("Zq208 Plain Seat", role_d)
+		gone = self.person("Zq208Gone", role_d)
+		self.assign(gone, plain)
+		frappe.db.set_value("Employee", gone, {"status": "Left", "relieving_date": "2026-12-01"})
+		packers = self.people(6, role_d, stem="Zq208Pack")
+		boss = near[0]
+		self.person("Zq208Porter", self.role_b, boss=boss)
+		return frappe._dict(lead=lead, far=far, plain=plain, near=near, far_people=far_people,
+		                    packers=packers, gone=gone)
+
+	def test_the_sheets_and_the_summary_agree_with_what_was_written(self):
+		f = self.mixed()
+		frappe.db.commit()
+		seats_before = dict(frappe.get_all(POSITION, fields=["name", "seats"], as_list=True))
+		self.go()
+		self.go(apply=True)
+		made = self.made_links()
+		sheet4 = self.rows_of("4-people-to-seat.csv")
+		self.assertEqual(sorted((r["Employee ID"], r["Seat"]) for r in sheet4),
+		                 sorted((r.employee, r.position) for r in made))
+		parents = set(frappe.get_all(POSITION, filters={"reports_to_position": ("is", "set")},
+		                             pluck="reports_to_position"))
+		for r in sheet4:
+			self.assertEqual(r["Manager's seat?"], "yes" if r["Seat"] in parents else "no", r)
+		seats_after = dict(frappe.get_all(POSITION, fields=["name", "seats"], as_list=True))
+		raised = {p: (int(seats_before[p]), int(seats_after[p])) for p in seats_before
+		          if seats_before[p] != seats_after[p]}
+		sheet5 = self.rows_of("5-seat-counts-to-raise.csv")
+		self.assertEqual({r["Position"]: (int(r["Seats now"]), int(r["Seats after"])) for r in sheet5}, raised)
+		self.assertEqual({r["Position"]: r["Manager's seat?"] for r in sheet5},
+		                 {f.lead: "yes", f.plain: "no"})
+		sheet7 = self.rows_of("7-hr-to-seat-by-hand.csv")
+		self.assertEqual({r["Employee ID"] for r in sheet7}, set(f.far_people))
+		self.assertEqual(frappe.db.count(ASSIGNMENT, {"employee": ("in", f.far_people)}), 0)
+		with open(os.path.join(self.out, "summary.txt")) as s:
+			summary = s.read()
+		for line in ("People seated: %d\n" % len(made),
+		             "People this run seats into a manager's seat: %d\n"
+		             % sum(1 for r in made if r.position in parents),
+		             "Seat counts raised: %d positions, %d places\n"
+		             % (len(raised), sum(b - a for a, b in raised.values())),
+		             "New positions: %d\n" % (len(seats_after) - len(seats_before)),
+		             "short by more than 3 places): %d\n" % len(f.far_people)):
+			self.assertIn(line, summary)
+		self.assertEqual(self.over_capacity(), [])
+
+	def test_after_apply_a_second_dry_run_in_a_new_folder_finds_nothing_to_do(self):
+		f = self.mixed()
+		self.run_it()
+		before = self.state()
+		import shutil
+
+		shutil.rmtree(self.out)
+		plan = self.go()
+		self.assertEqual([plan[k] for k in ("leavers", "deletes", "new_positions", "seating", "raises")],
+		                 [[], [], [], [], []])
+		self.assertEqual({r["employee"] for r in plan["by_hand"]}, set(f.far_people))
+		self.assertEqual(self.state(), before)
+
+	def test_a_second_run_in_the_same_folder_is_refused_and_the_first_can_still_be_undone(self):
+		self.mixed()
+		frappe.db.commit()
+		s0 = self.state()
+		self.run_it()
+		s1, undo = self.state(), self.load("undo.json")
+		self.people(1, stem="Zq208Late")
+		frappe.db.commit()
+		self.go()
+		with self.assertRaises(SystemExit):
+			self.go(apply=True)
+		self.assertEqual((self.state(), self.load("undo.json")), (s1, undo))
+		self.go(undo=True)
+		self.assertEqual(self.state(), s0)
+
+	def test_undo_after_a_manager_raise_is_exact_and_the_notes_say_undone(self):
+		f = self.mixed()
+		frappe.db.commit()
+		s0 = self.state()
+		self.run_it()
+		self.assertEqual(self.places(f.lead), 3)
+		run = self.load("undo.json")["run"]
+		marked = frappe.db.count("Comment", {"content": ("like", "ALV-793 seat clean-up run " + run + "%")})
+		self.assertTrue(marked)
+		self.go(undo=True)
+		self.assertEqual(self.state(), s0)
+		self.assertEqual(frappe.db.count("Comment", {"content": ("like", "ALV-793 seat clean-up run " + run + "%")}), 0)
+		self.assertTrue(frappe.db.exists("Comment", {"reference_name": f.lead,
+		                                             "content": ("like", "Undone: ALV-793%" + run + "%")}))
+
+	def test_undoing_an_older_folder_under_a_newer_one_leaves_no_seat_over_full(self):
+		seat = self.manager_seat()
+		self.people(2)
+		self.run_it()
+		first = self.out
+		second = tempfile.mkdtemp(prefix="alv793-qa2-")
+		try:
+			self.out = second
+			self.people(1, stem="Zq208Late")
+			self.run_it()
+			self.out = first
+			self.go(undo=True)
+		finally:
+			import shutil
+
+			shutil.rmtree(second, ignore_errors=True)
+			self.out = first
+		self.assertEqual(self.over_capacity(), [])
+		self.assertEqual(len(self.in_seat(seat)), 1)
+
+	def test_today_undo_reopens_a_leaver_into_a_place_hr_has_since_filled(self):
+		"""Recorded, not wanted: two people in one place, and the undo does not say so."""
+		seat = self.seat("Zq208 Refill Seat", self.role_a)
+		gone = self.person("Zq208Gone", self.role_a)
+		self.assign(gone, seat)
+		frappe.db.set_value("Employee", gone, {"status": "Left", "relieving_date": "2026-12-01"})
+		self.run_it()
+		new = self.person("Zq208HrPut", self.role_b)
+		self.assign(new, seat, from_date=AS_AT)
+		frappe.db.commit()
+		self.go(undo=True)
+		self.assertEqual((self.places(seat), sorted(self.in_seat(seat))), (1, sorted([gone, new])))
+
+	def test_every_file_is_0600_and_the_folder_the_script_makes_is_0700(self):
+		import shutil
+
+		self.mixed()
+		frappe.db.commit()
+		shutil.rmtree(self.out)
+		self.go()
+		self.go(apply=True)
+		self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o700)
+		modes = {n: stat.S_IMODE(os.stat(os.path.join(self.out, n)).st_mode) for n in os.listdir(self.out)}
+		self.assertEqual(len(modes), 10, modes)
+		self.assertEqual(set(modes.values()), {0o600}, modes)

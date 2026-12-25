@@ -536,6 +536,7 @@ class WhatALateArrivalIsToldALV326(MarksCase):
 			for s in steps:
 				if s["red_from"]:
 					self.assertEqual(engine_reds(arrived, s["red_from"]), 1, (clock, s))
+					self.assertEqual(engine_reds(arrived, s["red_to"]), 1, (clock, s))
 				else:
 					self.assertEqual(engine_reds(arrived, s["leave_after"]), 0, (clock, s))
 

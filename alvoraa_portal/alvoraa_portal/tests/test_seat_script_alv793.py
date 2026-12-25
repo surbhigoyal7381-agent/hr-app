@@ -143,19 +143,18 @@ class TestTheSeatScript(Seat208):
 		# a last day still to come is not written; the person goes on the needs-a-look sheet
 		self.assertNotIn(self.future, [r["employee"] for r in plan["leavers"]])
 		self.assertIn(self.future, [r["employee"] for r in plan["look"]])
-		# manager and dotted-line seats: listed for HR, with the reason, and not in the seating list
+		# a dotted-line seat is for HR, with the reason, and not in the seating list. The manager seat is
+		# short by 1 place, so the run raises it and seats both clerks (owner, 25 Dec 2026).
 		hand = {r["employee"]: r for r in plan["by_hand"]}
-		self.assertEqual(set(hand) & {self.hand_a, self.hand_b}, {self.hand_a, self.hand_b})
-		self.assertIn("manager's seat", hand[self.hand_a]["why"])
+		self.assertEqual(set(hand) & {self.hand_a, self.hand_b, self.hand_c}, {self.hand_b})
 		self.assertIn("reporting line", hand[self.hand_b]["why"])
-		self.assertFalse({self.hand_a, self.hand_b, self.hand_c} & {r["employee"] for r in plan["seating"]})
-		sheet = open(os.path.join(self.out, "7-hr-to-seat-by-hand.csv"), encoding="utf-8-sig").read()
-		self.assertIn(self.hand_a, sheet)
-		# the gap: the manager's seat has 1 place and 2 people wait, so HR must raise it by 1 first
-		self.assertEqual((hand[self.hand_a]["free"], hand[self.hand_a]["waiting"], hand[self.hand_a]["raise_by"]),
-		                 (1, 2, 1))
 		self.assertEqual(hand[self.hand_b]["raise_by"], 0)
-		self.assertIn("HR must raise the seat by", sheet)
+		self.assertEqual({r["employee"]: r["position"] for r in plan["seating"]
+		                  if r["employee"] in (self.hand_a, self.hand_c)}, {self.hand_a: self.pmgr, self.hand_c: self.pmgr})
+		self.assertEqual([(r["from"], r["to"]) for r in plan["raises"] if r["position"] == self.pmgr], [(1.0, 2.0)])
+		sheet = open(os.path.join(self.out, "7-hr-to-seat-by-hand.csv"), encoding="utf-8-sig").read()
+		self.assertIn(self.hand_b, sheet)
+		self.assertNotIn(self.hand_a, sheet)
 
 	def test_apply_is_refused_without_a_dry_run_and_when_the_plan_has_moved(self):
 		with self.assertRaises(SystemExit):
@@ -176,7 +175,7 @@ class TestTheSeatScript(Seat208):
 		self.assertEqual(link(self.early), [])
 		self.assertEqual(link(self.future)[0].to_date, None)
 		# owner, 24 Dec 2026: manager and dotted-line seats are for HR; the ordinary seat is still filled
-		self.assertEqual(link(self.hand_a), [])
+		self.assertEqual([r.position for r in link(self.hand_a)], [self.pmgr])        # a manager seat, short by 1
 		self.assertEqual(link(self.hand_b), [])
 		# 3. the unseated
 		self.assertEqual([r.position for r in link(self.u1)], [self.pc])
@@ -387,6 +386,9 @@ class TestTheSeatScript(Seat208):
 	def _by_hand_for(self, plan, seat):
 		return sorted(r["employee"] for r in plan["by_hand"] if r["position"] == seat)
 
+	def _more_waiting(self, n, designation, department):
+		return [self.person("More%d208" % i, designation, department, self.north) for i in range(n)]
+
 	def test_a_manager_seat_with_room_is_filled_by_the_run_and_a_dotted_line_seat_is_not(self):
 		frappe.db.set_value("Alvoraa Position", self.pmgr, "seats", 2)       # room for both clerks
 		plan = self.go()
@@ -399,27 +401,53 @@ class TestTheSeatScript(Seat208):
 		self.assertEqual(sorted(r.position for r in frappe.get_all(ASSIGNMENT, filters={"employee": ("in", [self.hand_a, self.hand_c])}, fields=["position"])),
 		                 [self.pmgr, self.pmgr])
 
-	def test_a_manager_seat_with_too_few_places_is_never_over_filled_and_is_not_raised(self):
-		plan = self.go()      # one free place, two people waiting
-		self.assertEqual(self._by_hand_for(plan, self.pmgr), sorted([self.hand_a, self.hand_c]))
+	def test_a_manager_seat_short_by_the_limit_is_raised_and_all_are_seated_and_undo_is_exact(self):
+		"""Owner, 25 Dec 2026: short by 3 or fewer, the run adds the places. 4 waiting, 1 free: short by 3."""
+		self.assertEqual(self.script.MANAGER_SEAT_TOP_UP, 3)
+		more = self._more_waiting(2, self.clerk, self.accounts)
+		frappe.db.commit()
+		before = (self.rows(), self.seats())
+		plan = self.go()
+		self.assertEqual(sorted(r["employee"] for r in plan["seating"] if r["position"] == self.pmgr),
+		                 sorted([self.hand_a, self.hand_c] + more))
+		self.assertEqual(self._by_hand_for(plan, self.pmgr), [])
+		self.assertEqual([(r["from"], r["to"]) for r in plan["raises"] if r["position"] == self.pmgr], [(1.0, 4.0)])
+		self.go(apply=True)
+		self.assertEqual(dict(self.seats())[self.pmgr], 4.0)
+		self.assertEqual(frappe.db.count(ASSIGNMENT, {"position": self.pmgr}), 4)
+		self.go(undo=True)
+		self.assertEqual((self.rows(), self.seats()), before)
+
+	def test_a_manager_seat_short_by_more_than_the_limit_seats_nobody_and_is_not_raised(self):
+		"""5 waiting, 1 free: short by 4. Nobody goes in, not even the first three."""
+		more = self._more_waiting(3, self.clerk, self.accounts)
+		frappe.db.commit()
+		plan = self.go()
+		self.assertEqual(self._by_hand_for(plan, self.pmgr), sorted([self.hand_a, self.hand_c] + more))
 		self.assertNotIn(self.pmgr, [r["position"] for r in plan["raises"]])
-		self.assertFalse({self.hand_a, self.hand_c} & {r["employee"] for r in plan["seating"]})
-		self.assertEqual({r["raise_by"] for r in plan["by_hand"] if r["position"] == self.pmgr}, {1})
+		self.assertFalse(set(more) & {r["employee"] for r in plan["seating"]})
+		self.assertEqual({r["raise_by"] for r in plan["by_hand"] if r["position"] == self.pmgr}, {4})
+		sheet = open(os.path.join(self.out, "7-hr-to-seat-by-hand.csv"), encoding="utf-8-sig").read()
+		self.assertIn("HR must raise the seat by", sheet)
+		self.assertIn("short by more than 3", sheet)
 
 	def test_a_seat_that_becomes_a_manager_seat_in_this_run_is_judged_like_one_that_already_is(self):
-		"""The guards' boss sits in the cashier seat, so the new guard position will report to it."""
+		"""The guards' boss sits in the cashier seat, so the new guard position will report to it.
+		The cashier seat is full; four cashiers wait (short by 4), so none is seated."""
 		for g in (self.u3, self.u4):
 			frappe.db.set_value("Employee", g, "reports_to", self.c1)
+		more = self._more_waiting(3, self.cashier, self.sales)
 		frappe.db.commit()
 		try:
 			plan = self.go()
 			guards = [p for p in plan["new_positions"] if p["designation"] == self.guard]
 			self.assertEqual(guards[0]["parent"], self.pc, "control: the cashier seat becomes a manager seat")
-			self.assertIn(self.u1, self._by_hand_for(plan, self.pc))
+			self.assertEqual(self._by_hand_for(plan, self.pc), sorted([self.u1] + more))
 			self.assertNotIn(self.pc, [r["position"] for r in plan["raises"]])
-			frappe.db.set_value("Alvoraa Position", self.pc, "seats", 3)           # now there is room
+			frappe.db.set_value("Alvoraa Position", self.pc, "seats", 6)           # now there is room
 			plan = self.go()
-			self.assertEqual([r["position"] for r in plan["seating"] if r["employee"] == self.u1], [self.pc])
+			self.assertEqual(sorted(r["employee"] for r in plan["seating"] if r["position"] == self.pc),
+			                 sorted([self.u1] + more))
 		finally:       # the base class cannot delete a boss before the people who report to him
 			for g in (self.u3, self.u4):
 				frappe.db.set_value("Employee", g, "reports_to", None)

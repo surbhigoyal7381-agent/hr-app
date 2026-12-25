@@ -46,6 +46,7 @@ import re
 import sys
 
 CHUNK = 50
+MANAGER_SEAT_TOP_UP = 3      # a manager seat short by this many places or fewer is raised by the run (owner, 25 Dec 2026)
 PLAN_FILE = "plan.json"
 UNDO_FILE = "undo.json"
 TAG = "Seated from the reporting structure (ALV-793 run "     # the reason on a seat link the run makes
@@ -226,20 +227,22 @@ def build_plan(frappe, company, as_at, skip=()):
 			seen.add(at)
 			at = parents[at]
 	# Manager seats (owner, 25 Dec 2026): a seat another position reports to - today, or because a
-	# position this run makes reports to it - takes people up to its places and never beyond. Where
-	# the people waiting for it are more than its free places, none of them is seated by the run and
-	# all go to HR by hand with the places to raise. Judged the same way for both kinds of seat.
+	# position this run makes reports to it - is judged once for the whole run: the people waiting for
+	# it minus its free places is how far it is short. Short by MANAGER_SEAT_TOP_UP or fewer: the run
+	# raises the seat and seats them all (it goes on the raises sheet like any seat). Short by more:
+	# none of them is seated and all go to HR by hand with the places to raise. Same for both kinds.
 	manager_seats = {p.reports_to_position for p in positions.values() if p.reports_to_position in positions}
 	manager_seats |= {t for t in parents.values() if t in positions}
 	for pos in sorted(planned):
-		if pos in manager_seats and filled.get(pos, 0.0) + planned[pos] > float(positions[pos].seats or 0) + 0.01:
+		short = math.ceil(filled.get(pos, 0.0) + planned[pos] - float(positions[pos].seats or 0) - 0.01)
+		if pos in manager_seats and short > MANAGER_SEAT_TOP_UP:
 			for name in sorted(n for n, w in where.items() if w == ("existing", pos)):
 				del where[name]
 				by_hand_seat[name] = pos
 				plan["by_hand"].append({"employee": name, "position": pos, "why": "HR to seat by hand: "
 				    + (("the only fitting seat is " if fitted[name] == 1 else
 				        "{0} seats fit; the one with most room, {1}, is ".format(fitted[name], pos))
-				       + "a manager's seat with fewer free places than people waiting for it.")})
+				       + "a manager's seat that is short by more than {0} places.".format(MANAGER_SEAT_TOP_UP))})
 			del planned[pos]
 
 	waiting = {}
@@ -364,7 +367,7 @@ def write_sheets(frappe, plan, out_dir):
 		f.write("Seat counts raised: {0} positions, {1} places\n".format(
 			len(plan["raises"]), int(sum(r["to"] - r["from"] for r in plan["raises"]))))
 		f.write("Left alone, needs a look: {0}\n".format(len(plan["look"])))
-		f.write("HR to seat by hand (a dotted-line seat, or a manager's seat with too few free places): {0}\n".format(len(plan["by_hand"])))
+		f.write("HR to seat by hand (a dotted-line seat, or a manager's seat short by more than {1} places): {0}\n".format(len(plan["by_hand"]), MANAGER_SEAT_TOP_UP))
 		f.write("Plan fingerprint: {0}\n".format(plan["hash"]))
 		f.write("These sheets hold real names. Proposed, awaiting the owner's decision: delete them "
 		        "30 days after the run.\n")

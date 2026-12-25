@@ -141,6 +141,17 @@ Cost: the notice adds 6 database calls on a manager's timed filing (the tester m
 
 F3, where it stands: closed for one-step edits (taking times off, ticking a half day, changing the reason). What remains: HR can clear the times of a manager-filed request on the Desk, because the "who may change a request" refusal skips requests a manager filed (that is F4, owner's decision), and the employee may still turn their own timed request into an ordinary no-time one with the SAME reason (an old, deliberate allowance, 085 F4); on a no-scan day the no-time refusal then applies.
 
+### Owner decision, 25 Dec 2026: no away request for today
+
+Her words: "in that case don't allow for the same day, instead of showing the message after she filled everything."
+- The four reasons (On Duty, Work From Home, Field Work, Training) cannot be started for today, on any door. Today is not marked yet and has no times to type; tomorrow it is.
+- The sentence, on the page and from the server: "Today is not marked yet. Send this tomorrow, with both times."
+- Page: on today's row the four reasons are left out of the list (the same way the no-scan list already leaves out the others), and the line shows at once. The server tells the page which day is today (`today` on each day row, the site's clock, not the browser's). A manager's several-day range that ends today also leaves the four out and shows the line.
+- Server: `punch_fix.refuse_away_today`, called first in `raise_correction` and `raise_for_report` (before the proof question, so nobody attaches a file for nothing) and again in `validate` for a NEW request, which covers the Desk, REST and import. A range that includes today is refused too. HR in the Desk follows the same rule. A request that already exists is never asked again, so an old waiting one for today still saves and is approved.
+- What it takes away: before this, a no-time On Duty / Work From Home request for an unmarked today was accepted. It is now refused. A person who is working from home today has to tell HR tomorrow.
+- Not changed: future dates. The portal refuses them already ("has not happened yet"). The Desk and REST do not refuse a future date, so HR can still file Work From Home for tomorrow or Training next week there. A range that STARTS in the past and ENDS in the future is refused by the new rule, because it includes today. The owner has not been asked about future dates.
+- Tests: `test_the_four_reasons_cannot_be_started_for_today_on_the_portal_desk_and_rest_doors`, `test_a_manager_cannot_start_the_four_reasons_for_today_for_a_report_one_day_or_several`, `test_today_controls_other_reasons_are_untouched_and_yesterdays_night_shift_day_still_takes_times`, `test_a_request_dated_today_that_is_already_waiting_still_saves_and_is_approved`; DOM "TODAY" checks (employee, manager, range, and controls).
+
 ### Still open, waiting for the owner (not changed)
 
 - F4: HR editing the times of a manager-filed request and then approving it.

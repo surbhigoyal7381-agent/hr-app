@@ -268,14 +268,14 @@ class AwayTimes(base.PunchFixCase):
 				try:
 					self.refused(lambda: frappe.get_doc({
 						"doctype": REQUEST, "employee": self.emp, "from_date": today, "to_date": today, "reason": reason,
-						"explanation": "Desk entry", "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True),
+						"explanation": "Desk entry", "include_holidays": 1, "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True),
 						self.TODAY_SENTENCE)
 				finally:
 					frappe.set_user("Administrator")
 		# a range that includes today is the same request
 		self.refused(lambda: frappe.get_doc({
 			"doctype": REQUEST, "employee": self.emp, "from_date": frappe.utils.add_days(today, -2), "to_date": today,
-			"reason": "Work From Home", "explanation": "Desk range", "alvoraa_review_status": "Waiting"}
+			"reason": "Work From Home", "explanation": "Desk range", "include_holidays": 1, "alvoraa_review_status": "Waiting"}
 		).insert(ignore_permissions=True), self.TODAY_SENTENCE)
 		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "to_date": today}), "nothing was created")
 
@@ -298,11 +298,13 @@ class AwayTimes(base.PunchFixCase):
 
 	def test_a_request_dated_today_that_is_already_waiting_still_saves_and_is_approved(self):
 		today = frappe.utils.nowdate()
+		frappe.set_user(self.hr)   # HR files it, Administrator decides: the raiser never decides their own
 		with mock.patch.object(punch_fix, "refuse_away_today", lambda *a, **k: None):
 			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": today, "to_date": today,
-			                      "reason": "Work From Home", "explanation": "Filed before the rule",
+			                      "reason": "Work From Home", "explanation": "Filed before the rule", "include_holidays": 1,
 			                      "alvoraa_review_status": "Waiting"})
 			doc.insert(ignore_permissions=True)
+		frappe.set_user("Administrator")
 		doc = frappe.get_doc(REQUEST, doc.name)
 		doc.explanation = "Filed before the rule, home all day"
 		doc.save(ignore_permissions=True)   # an edit never asks the today rule again

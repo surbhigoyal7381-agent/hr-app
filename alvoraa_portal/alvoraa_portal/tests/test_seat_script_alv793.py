@@ -411,12 +411,15 @@ class TestTheSeatScript(Seat208):
 		for g in (self.u3, self.u4):
 			frappe.db.set_value("Employee", g, "reports_to", self.c1)
 		frappe.db.commit()
-		plan = self.go()
-		guards = [p for p in plan["new_positions"] if p["designation"] == self.guard]
-		self.assertEqual(guards[0]["parent"], self.pc, "control: the cashier seat becomes a manager seat")
-		self.assertIn(self.u1, self._by_hand_for(plan, self.pc))
-		self.assertNotIn(self.pc, [r["position"] for r in plan["raises"]])
-		frappe.db.set_value("Alvoraa Position", self.pc, "seats", 3)           # now there is room
-		plan = self.go()
-		self.assertEqual([r["position"] for r in plan["seating"] if r["employee"] == self.u1], [self.pc])
-
+		try:
+			plan = self.go()
+			guards = [p for p in plan["new_positions"] if p["designation"] == self.guard]
+			self.assertEqual(guards[0]["parent"], self.pc, "control: the cashier seat becomes a manager seat")
+			self.assertIn(self.u1, self._by_hand_for(plan, self.pc))
+			self.assertNotIn(self.pc, [r["position"] for r in plan["raises"]])
+			frappe.db.set_value("Alvoraa Position", self.pc, "seats", 3)           # now there is room
+			plan = self.go()
+			self.assertEqual([r["position"] for r in plan["seating"] if r["employee"] == self.u1], [self.pc])
+		finally:       # the base class cannot delete a boss before the people who report to him
+			for g in (self.u3, self.u4):
+				frappe.db.set_value("Employee", g, "reports_to", None)

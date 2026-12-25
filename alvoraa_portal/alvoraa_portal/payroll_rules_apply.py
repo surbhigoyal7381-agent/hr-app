@@ -265,10 +265,15 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 	# every unconfigured shift would silently mean zero grace - a red mark for
 	# arriving one minute late, for everybody on that shift.
 	shifts = {}
+	# ALV-823: how far each side of a shift a punch may be added, in the same
+	# minutes. The guard on a held-day confirmed time.
+	punch_windows = {}
 	for s in frappe.get_all("Shift Type",
 	                        fields=["name", "start_time", "end_time",
 	                                "enable_late_entry_marking",
-	                                "late_entry_grace_period"]):
+	                                "late_entry_grace_period",
+	                                "begin_check_in_before_shift_start_time",
+	                                "allow_check_out_after_shift_end_time"]):
 		# ALV-679. A night shift ends on the NEXT day, so its end runs past 1440 -
 		# the clock `punch_minutes` already puts the punches on. `shift_span` is
 		# that rule, and it lives beside `punch_minutes` because the two have to
@@ -287,6 +292,9 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 		span = shift_span(_minutes(s.start_time), _minutes(s.end_time))
 		if span is not None:
 			shifts[s.name] = (span[0], span[1], shift_grace_of(s))
+			punch_windows[s.name] = (
+				span[0] - int(s.begin_check_in_before_shift_start_time or 0),
+				span[1] + int(s.allow_check_out_after_shift_end_time or 0))
 
 	return {
 		"rule_set": rule_set,
@@ -295,6 +303,9 @@ def prepare(rule_set, from_date=None, to_date=None, employee=None):
 		"slabs": list(rule_set.slabs),
 		"special_days": special,
 		"shifts": shifts,
+		"punch_windows": punch_windows,
+		# ALV-823. Off unless the rule set ticks it (also off on a site not yet migrated).
+		"typed_times_count": bool(rule_set.get("judge_typed_times_like_punches")),
 		"grace": int(rule_set.grace_minutes or 0),
 		"multiplier": int(rule_set.special_day_multiplier or 1),
 		"window_from": _minutes(rule_set.late_window_from),
@@ -862,6 +873,7 @@ def judge(attendance, ctx):
 	# CONFIRMED record counts - a time typed in and not yet confirmed is a
 	# proposal, and the day stays held until somebody stands behind it.
 	confirmed_out = None
+	confirmed_out_can_earn = True
 	# ALV-679. `is not None`, not truthiness: the database hands a Time back as a
 	# `timedelta`, and midnight is `timedelta(0)`, which is FALSE. Tested plainly
 	# truthy since 15 Oct 2026 (5684d114cc), so a day HR confirmed as leaving at
@@ -894,15 +906,24 @@ def judge(attendance, ctx):
 		# the day is charged a full day's quarters at 0%, where before it stayed
 		# visibly held - so reading it plainly would be worse than reading it late.
 		#
-		# Safe because a CONFIRMED time can never pay: `evaluate_day` sets
-		# `typed_out` in both of its confirmed-time branches, and both the green
+		# While the rule set's tick is off a confirmed time never pays: `evaluate_day`
+		# sets `typed_out` in both of its confirmed-time branches, and both the green
 		# and the overtime branch refuse a typed time. So this can only raise the
-		# percentage, to a cap of 100.
+		# percentage, to a cap of 100. With the tick on (ALV-823) it can pay, and
+		# the guard below is what keeps the two cases above from paying by mistake.
 		#
 		# `confirmed_out` cannot be None here: the branch above only runs when the
 		# field is not None, and `_minutes` returns None for None alone.
+		# ALV-823, the guard. A confirmed time is typed in Desk with no approval and
+		# no date, so it pays only inside the window a correction request is held
+		# to. Midnight on a shift that does not cross midnight never pays: there
+		# 00:00 is what a slip of the hand looks like, and only the line below
+		# turns it into the end of the day.
+		midnight_on_a_day_shift = confirmed_out == 0 and shift[1] < 1440
 		if confirmed_out < shift[0] and (shift[1] >= 1440 or confirmed_out == 0):
 			confirmed_out += 1440
+		lo, hi = ctx["punch_windows"][shift_name]
+		confirmed_out_can_earn = lo <= confirmed_out <= hi and not midnight_on_a_day_shift
 	flags = _employee_flags(attendance.employee, date, ctx,
 	                        shift_grace=shift[2])
 
@@ -933,6 +954,9 @@ def judge(attendance, ctx):
 		# rather than punched. Green and overtime stop; nothing else does.
 		typed_first_in=typed_in,
 		typed_last_out=typed_out,
+		# ALV-823: whether those times may earn, by this company's choice.
+		typed_times_count=ctx["typed_times_count"],
+		confirmed_out_can_earn=confirmed_out_can_earn,
 		**flags)
 	return _apply_waiver(verdict, attendance, ctx, date)
 

@@ -9,6 +9,7 @@
   "company",
   "enabled",
   "show_pay_losses_as_lines",
+  "judge_typed_times_like_punches",
   "column_break_head",
   "grade_field",
   "double_deduction_field",
@@ -74,6 +75,13 @@
    "fieldname": "show_pay_losses_as_lines",
    "fieldtype": "Check",
    "label": "Show pay losses as lines on the salary slip"
+  },
+  {
+   "default": "0",
+   "description": "Ticked: a time added by an approved correction, or typed by HR in Confirmed Out Time, counts like a punch, so it can earn green marks and overtime. Unticked: it can bring a red or a time cut, but no green mark and no overtime. People must still qualify for green marks and overtime. A Confirmed Out Time outside the shift's punch window never earns, and neither does midnight on a shift that does not run past midnight.",
+   "fieldname": "judge_typed_times_like_punches",
+   "fieldtype": "Check",
+   "label": "Judge corrected days like any other day"
   },
   {
    "fieldname": "column_break_head",
@@ -283,7 +291,7 @@
   },
   {
    "default": "0",
-   "description": "Tick to let every employee who earns marks earn the night green (out one hour after their own shift end). The morning green stays as the field above nominates it, and the dated green grants keep deciding the morning green; with this ticked they no longer bar the night green. A time typed by a person never pays a green. Staff in a category that earns no marks, such as Contract, earn no greens of any kind, ticked or not.",
+   "description": "Tick to let every employee who earns marks earn the night green (out one hour after their own shift end). The morning green stays as the field above nominates it, and the dated green grants keep deciding the morning green; with this ticked they no longer bar the night green. A time typed by a person pays no green unless Judge corrected days like any other day is ticked. Staff in a category that earns no marks, such as Contract, earn no greens of any kind, ticked or not.",
    "fieldname": "night_green_for_everyone",
    "fieldtype": "Check",
    "label": "Night Green For All Staff Who Earn Marks"
@@ -331,7 +339,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-25 12:00:00.000000",
+ "modified": "2026-12-25 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Payroll Rule Set",

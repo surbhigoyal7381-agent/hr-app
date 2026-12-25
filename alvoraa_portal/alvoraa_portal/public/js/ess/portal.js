@@ -8138,7 +8138,9 @@ function acForm(x) {
   acAT = acAtNew(x);
   var rt = acState.data && acState.data.is_self !== false ? acState.data.route : null,
       lv = acState.again === x.date && x.request ? x.request.level : null;
-  var opts = (acState.reasons || []).map(function (r) {
+  /* ALV-789 (owner, 25 Dec): today is not marked yet, so the four away reasons are left out of the list (as the no-scan list
+     leaves out the others) and one line says when to send them. The server refuses them for today as well. */
+  var opts = (acState.reasons || []).filter(function (r) { return !(x.today && AC_AWAY4.indexOf(r.value) >= 0); }).map(function (r) {
     return '<option value="' + gpEsc(r.value) + '">' + gpEsc(r.value) + "</option>";
   }).join("");
   /* Slice 191: only when the server told us the manager's name (it always does now); without it the older sentence stays. */
@@ -8153,6 +8155,7 @@ function acForm(x) {
     + (acState.data && acState.data.is_self === false ? bkLastBox("ac", x.date) : "")
     + '<p class="ac-help" id="ac-reason-help">Pick the one that matches. '
     + "It decides what the day becomes if HR agrees.</p>"
+    + '<p class="ac-help" id="ac-today" role="status"' + (x.today ? "" : " hidden") + ">" + gpEsc(drT("Today is not marked yet. Send this tomorrow, with both times.")) + "</p>"
     /* ALV-789: the two times, for the four away reasons on a one-day no-scan Absent day (acAtRender fills it). */
     + '<div id="ac-times"></div>'
     /* ALV-432: filing for somebody else needs a written reason (ALV-418,
@@ -22151,6 +22154,8 @@ function bkDay(iso) { return new Date(iso + "T00:00:00").toLocaleDateString("en-
 /* "12 Nov 2026", as prototype v8 draws a date for the employee. */
 function bkNice(iso) { var p = isoParts(iso); return p ? p[2] + " " + drT(MON3[p[1] - 1]) + " " + p[0] : ""; }
 function bkSpan(a, b) { return Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 864e5) + 1; }
+/* ALV-789: the site's today, read from the month's own rows (never the browser's clock); "" when this month does not hold it. */
+function acTodayIso() { var t = ((acState.data || {}).days || []).filter(function (d) { return d.today; })[0]; return t ? t.date : ""; }
 function bkMax(first) { var m = bkAdd(first, 6), t = bkIso(new Date()); return m < t ? m : t; }
 function bkEl(id) { return document.getElementById(id); }
 /* The words for a last day that cannot be used, or "" when it can. */
@@ -22176,10 +22181,12 @@ window.bkLast = function (p, first) {
   var last = (bkEl(p + "-last") || {}).value || first, n = last >= first ? bkSpan(first, last) : 1, err = bkDateError(first, last);
   var e = bkEl(p + "-last-err"); if (e) { e.textContent = err; e.hidden = !err; }
   var sel = bkEl(p + "-reason"), sev = bkEl(p + "-sev"), go = bkEl(p + "-send");
+  var td = p === "ac" ? acTodayIso() : "", touchesToday = !!td && first <= td && (err ? first : last) >= td, tl = bkEl("ac-today");
+  if (tl) tl.hidden = !touchesToday;
   if (sel) {
     var keep = sel.value, many = n > 1 && !err;
     sel.innerHTML = '<option value="">' + gpEsc(drT("Choose a reason...")) + "</option>" + (acState.reasons || [])
-      .filter(function (o) { return !many || BK_SIX.indexOf(o.value) >= 0; })
+      .filter(function (o) { return (!many || BK_SIX.indexOf(o.value) >= 0) && !(touchesToday && AC_AWAY4.indexOf(o.value) >= 0); })
       .map(function (o) { return '<option value="' + gpEsc(o.value) + '">' + gpEsc(o.value) + "</option>"; }).join("");
     sel.value = many && BK_SIX.indexOf(keep) < 0 ? "" : keep;   /* cleared, not kept */
   }

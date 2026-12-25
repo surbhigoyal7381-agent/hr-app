@@ -284,6 +284,25 @@ const FIX = "Sent to HR.";
   check(!/Say why/.test(txt(byId(host, "ac-refusal"))) && toasts().slice(toastsN2).some(x => /reach|connection|Could not/i.test(x)),
         "N2: the old line is gone and the lost-connection message shows (line: " + JSON.stringify(txt(byId(host, "ac-refusal"))) + ", toasts: " + JSON.stringify(toasts().slice(toastsN2)) + ")");
 
+  // Owner, 25 Dec 2026: none of the four reasons can be started for today. The page stops it up front.
+  const AWAY4 = ["Work From Home", "On Duty", "Field Work", "Training"], TODAY_LINE = "Today is not marked yet. Send this tomorrow, with both times.";
+  const offered = h => [...byId(h, "ac-reason").options].map(o => o.value);
+  for (const self of [true, false]) {
+    const who = self ? "employee" : "manager";
+    host = open(self, Object.assign({}, DAY, { today: true }));
+    check(AWAY4.every(r => !offered(host).includes(r)) && offered(host).includes("Other"),
+          "TODAY (" + who + "): the four reasons are not offered and the others still are (offered: " + offered(host).join(", ") + ")");
+    check(txt(byId(host, "ac-today")) === TODAY_LINE && !byId(host, "ac-today").hidden, "TODAY (" + who + "): the line is visible straight away, before anything is filled");
+    host = open(self, DAY);
+    check(AWAY4.every(r => offered(host).includes(r)) && byId(host, "ac-today").hidden, "TODAY control (" + who + "): another day offers the four and hides the line");
+  }
+  // a manager's several days that end today
+  host = open(false, DAY, { days: [Object.assign({}, DAY, { date: "2026-12-12" }), Object.assign({}, DAY, { date: "2026-12-13", today: true })] });
+  byId(host, "ac-last").value = "2026-12-13"; window.bkLast("ac", "2026-12-11");
+  check(AWAY4.every(r => !offered(host).includes(r)) && !byId(host, "ac-today").hidden, "TODAY (range): a range that ends today leaves the four out and shows the line");
+  byId(host, "ac-last").value = "2026-12-12"; window.bkLast("ac", "2026-12-11");
+  check(AWAY4.every(r => offered(host).includes(r)) && byId(host, "ac-today").hidden, "TODAY (range) control: a range that ends before today offers them again");
+
   console.log("### away times DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

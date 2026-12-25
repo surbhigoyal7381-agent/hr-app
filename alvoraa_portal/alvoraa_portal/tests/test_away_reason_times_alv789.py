@@ -245,6 +245,70 @@ class AwayTimes(base.PunchFixCase):
 			frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value(REQUEST, name, "explanation"), "Visiting a client, Noida")
 
+	# ── owner, 25 Dec 2026: none of the four reasons can be started for today ─────────────────
+	TODAY_SENTENCE = "Today is not marked yet. Send this tomorrow, with both times."
+
+	def test_the_four_reasons_cannot_be_started_for_today_on_the_portal_desk_and_rest_doors(self):
+		today = frappe.utils.nowdate()
+		for fix, held in ((1, 1),):   # proof asked: the today sentence still comes first, so nobody attaches a file for nothing
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, fix, update_modified=False)
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, held, update_modified=False)
+		for reason in AWAY:
+			for times in (("09:40", "18:15"), None):
+				frappe.set_user(self.emp_user)
+				try:
+					self.refused(lambda: ac.raise_correction(
+						today, reason=reason, explanation="Client visit",
+						missing_time=times[0] if times else None, missing_time_2=times[1] if times else None), self.TODAY_SENTENCE)
+				finally:
+					frappe.set_user("Administrator")
+			# Desk and REST: the document itself, as HR, as the employee and as Administrator
+			for who in (self.hr, self.emp_user, "Administrator"):
+				frappe.set_user(who)
+				try:
+					self.refused(lambda: frappe.get_doc({
+						"doctype": REQUEST, "employee": self.emp, "from_date": today, "to_date": today, "reason": reason,
+						"explanation": "Desk entry", "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True),
+						self.TODAY_SENTENCE)
+				finally:
+					frappe.set_user("Administrator")
+		# a range that includes today is the same request
+		self.refused(lambda: frappe.get_doc({
+			"doctype": REQUEST, "employee": self.emp, "from_date": frappe.utils.add_days(today, -2), "to_date": today,
+			"reason": "Work From Home", "explanation": "Desk range", "alvoraa_review_status": "Waiting"}
+		).insert(ignore_permissions=True), self.TODAY_SENTENCE)
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "to_date": today}), "nothing was created")
+
+	def test_today_controls_other_reasons_are_untouched_and_yesterdays_night_shift_day_still_takes_times(self):
+		today = frappe.utils.nowdate()
+		# another reason for today is refused, if at all, in its own older words, never with the today sentence
+		frappe.set_user(self.emp_user)
+		try:
+			with self.assertRaises((frappe.ValidationError, frappe.PermissionError)) as cm:
+				ac.raise_correction(today, reason="Other", explanation="Mispunch")
+		finally:
+			frappe.set_user("Administrator")
+		self.assertNotIn(self.TODAY_SENTENCE, str(cm.exception))
+		# the shift day that began yesterday is yesterday: once marked it takes both times
+		self.day = self.h.day = frappe.utils.add_days(today, -1)
+		self.clear_day()
+		self.absent_day()
+		out = self.raise_with_times("On Duty")
+		self.assertTrue(frappe.db.exists(REQUEST, out["name"]))
+
+	def test_a_request_dated_today_that_is_already_waiting_still_saves_and_is_approved(self):
+		today = frappe.utils.nowdate()
+		with mock.patch.object(punch_fix, "refuse_away_today", lambda *a, **k: None):
+			doc = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": today, "to_date": today,
+			                      "reason": "Work From Home", "explanation": "Filed before the rule",
+			                      "alvoraa_review_status": "Waiting"})
+			doc.insert(ignore_permissions=True)
+		doc = frappe.get_doc(REQUEST, doc.name)
+		doc.explanation = "Filed before the rule, home all day"
+		doc.save(ignore_permissions=True)   # an edit never asks the today rule again
+		self.decide(doc.name, by="Administrator")
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "docstatus"), 1)
+
 	# ── times are a must on a one-day no-scan Absent day ─────────────────
 	def test_no_time_away_request_is_refused_on_a_one_day_no_scan_absent_day_at_the_employee_door_in_exact_words(self):
 		self.absent_day()
@@ -449,6 +513,17 @@ class AwayTimesManagerDoor(bf.BulkCase):
 	def notices(self, name):
 		return frappe.get_all("Notification Log", filters={"document_type": "Attendance", "document_name": name},
 		                      fields=["for_user", "subject", "description", "type"])
+
+	def test_a_manager_cannot_start_the_four_reasons_for_today_for_a_report_one_day_or_several(self):
+		today = frappe.utils.nowdate()
+		for reason in ("On Duty", "Work From Home", "Field Work", "Training"):
+			self.refused(lambda: self.as_boss(lambda: ac.raise_for_report(
+				employee=self.emp, from_date=today, reason=reason, explanation="Client visit",
+				missing_time="09:40", missing_time_2="18:15")), "Today is not marked yet. Send this tomorrow, with both times.")
+		self.refused(lambda: self.as_boss(lambda: ac.raise_for_report(
+			employee=self.emp, from_date=frappe.utils.add_days(today, -2), to_date=today, reason="On Duty",
+			explanation="Client visits")), "Today is not marked yet.")
+		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "to_date": today}))
 
 	def test_the_manager_door_never_asks_for_proof_whatever_the_switches_say(self):
 		for fix, held in ((1, 0), (0, 1), (1, 1)):

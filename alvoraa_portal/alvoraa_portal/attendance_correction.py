@@ -934,6 +934,7 @@ def _day(date, att, holidays, leave_days, claimed, me, shift_cache, tolerance, t
 		"date": date,
 		"weekday": _calendar.day_name[d.weekday()],
 		"future": d > today,
+		"today": d == today,   # ALV-789: the site's today, so the page does not guess it from the browser's clock
 		"holiday": holidays.get(date),
 		# True for a weekly off, False for a named public holiday. Kept beside
 		# `holiday` rather than replacing it: `state` stays exactly what it was,
@@ -1387,6 +1388,7 @@ def raise_correction(from_date, to_date=None, reason=None, explanation=None,
 		frappe.throw(_("The last day cannot be before the first day."))
 	if getdate(from_date) > getdate(nowdate()):
 		frappe.throw(_("You cannot raise a correction for a day that has not happened yet."))
+	punch_fix.refuse_away_today(reason, from_date, to_date)   # before the proof question, so nobody attaches a file first
 
 	away = _away_time_fields(reason, missing_time, missing_time_2, from_date, to_date)
 	held = {} if away else _held_request_fields(missing_time, missing_log, from_date, to_date)
@@ -3073,6 +3075,7 @@ def raise_for_report(employee=None, from_date=None, to_date=None, reason=None,
 	if getdate(from_date) > getdate(nowdate()):
 		frappe.throw(_("You cannot raise a correction for a day that has not "
 		               "happened yet."))
+	punch_fix.refuse_away_today(reason, from_date, to_date)
 
 	away = _away_time_fields(reason, missing_time, missing_time_2, from_date, to_date)
 	held = {} if away else _held_request_fields(missing_time, missing_log, from_date, to_date)

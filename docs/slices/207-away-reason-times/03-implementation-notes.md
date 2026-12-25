@@ -145,7 +145,7 @@ F3, where it stands: closed for one-step edits (taking times off, ticking a half
 
 Her words: "in that case don't allow for the same day, instead of showing the message after she filled everything."
 - The four reasons (On Duty, Work From Home, Field Work, Training) cannot be started for today, on any door. Today is not marked yet and has no times to type; tomorrow it is.
-- The sentence, on the page and from the server: "Today is not marked yet. Send this tomorrow, with both times."
+- The sentence, on the page and from the server: "These reasons can be sent from tomorrow, with both times."
 - Page: on today's row the four reasons are left out of the list (the same way the no-scan list already leaves out the others), and the line shows at once. The server tells the page which day is today (`today` on each day row, the site's clock, not the browser's). A manager's several-day range that ends today also leaves the four out and shows the line.
 - Server: `punch_fix.refuse_away_today`, called first in `raise_correction` and `raise_for_report` (before the proof question, so nobody attaches a file for nothing) and again in `validate` for a NEW request, which covers the Desk, REST and import. A range that includes today is refused too. HR in the Desk follows the same rule. A request that already exists is never asked again, so an old waiting one for today still saves and is approved.
 - What it takes away: before this, a no-time On Duty / Work From Home request for an unmarked today was accepted. It is now refused. A person who is working from home today has to tell HR tomorrow.
@@ -181,3 +181,7 @@ Tests: my module 39 (was 34), all OK on this head. Break-tests seen failing: no 
 - R11: "Not right" turns a Work From Home replacement into a missed-punch request, so the day ends Present.
 - R9: the manager's own approval row shows only the first time.
 - R10: night shift before the day sheet loads reads a 9:45 PM arrival as the next day.
+
+### T5, the sentence (25 Dec 2026)
+
+"Today is not marked yet. Send this tomorrow, with both times." was untrue when today was already marked Absent. Everywhere (the four forms, the new-look sheet, the server refusal, the tests) it now reads "These reasons can be sent from tomorrow, with both times." The earlier sections of these notes and the review files name the old sentence as it was at the time.

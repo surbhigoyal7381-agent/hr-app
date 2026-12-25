@@ -1223,7 +1223,7 @@ def refuse_away_today(reason, from_date, to_date=None):
 	a new one is). "Today" is the site's own clock (`nowdate`), so a night shift that began yesterday has yesterday
 	for its day, which stays open once it is marked."""
 	if reason in AWAY_REASONS and from_date and getdate(from_date) <= getdate(nowdate()) <= getdate(to_date or from_date):
-		frappe.throw(_("Today is not marked yet. Send this tomorrow, with both times."))
+		frappe.throw(_("These reasons can be sent from tomorrow, with both times."))
 
 
 def final_status(reason, status):

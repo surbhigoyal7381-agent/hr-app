@@ -429,7 +429,7 @@ async function run() {
     if (todayInRun) {
       is(AWAYS.filter((v) => offered.includes(v)).length, 0, "ALV-789: a run that reaches today offers none of the four away reasons");
       is(offered.includes("Other") && offered.includes("Marked Absent by Mistake"), true, "ALV-789: and keeps the other reasons");
-      is(!!line && /Today is not marked yet\. Send this tomorrow, with both times\./.test(line.textContent), true,
+      is(!!line && /These reasons can be sent from tomorrow, with both times\./.test(line.textContent), true,
          "ALV-789: and says why before anything is filled in");
     } else {
       is(AWAYS.filter((v) => offered.includes(v)).length, 4, "ALV-789: a run that does not reach today keeps all four away reasons");

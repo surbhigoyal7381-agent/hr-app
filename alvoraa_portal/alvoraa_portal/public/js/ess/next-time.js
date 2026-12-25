@@ -77,7 +77,7 @@
       send: __("Send"),
       reason: __("What happened?"),
       explain: __("Tell us in your own words"),
-      notToday: __("Today is not marked yet. Send this tomorrow, with both times."),
+      notToday: __("These reasons can be sent from tomorrow, with both times."),
       reasonNeeded: __("Choose what happened, so whoever reviews this knows what to look for."),
       sent: __("Sent. You will see it in your inbox."),
       punches: __("Your punches"),

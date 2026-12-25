@@ -285,7 +285,7 @@ const FIX = "Sent to HR.";
         "N2: the old line is gone and the lost-connection message shows (line: " + JSON.stringify(txt(byId(host, "ac-refusal"))) + ", toasts: " + JSON.stringify(toasts().slice(toastsN2)) + ")");
 
   // Owner, 25 Dec 2026: none of the four reasons can be started for today. The page stops it up front.
-  const AWAY4 = ["Work From Home", "On Duty", "Field Work", "Training"], TODAY_LINE = "Today is not marked yet. Send this tomorrow, with both times.";
+  const AWAY4 = ["Work From Home", "On Duty", "Field Work", "Training"], TODAY_LINE = "These reasons can be sent from tomorrow, with both times.";
   const offered = h => [...byId(h, "ac-reason").options].map(o => o.value);
   for (const self of [true, false]) {
     const who = self ? "employee" : "manager";

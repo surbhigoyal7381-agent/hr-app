@@ -1026,6 +1026,9 @@ def evaluate_day(
 	# Security review M2: the words must never show a red that was not charged.
 	if late == "quarter" and slab_red and not int(row.quarters_off or 0):
 		v.reasons.append("No red: the late quarter replaces the band's red.")
+	elif late == "quarter" and slab_red and earns_marks:
+		v.reasons.append(
+			"1 red: it is for the missing time the slab charged for, not for arriving late.")
 	elif late == "red" and slab_red and not (
 			v.early_departure and not int(row.quarters_off or 0)):
 		# (Late, early and a no-quarter band is the two-red rule, below.)

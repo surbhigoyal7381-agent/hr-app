@@ -254,7 +254,11 @@ def _ladder(rule_set, start, end, anchor, in_late_window, late="", break_over=0,
 	arrival's red or quarter (when the rule set sets one) is already in every
 	rung. A late-quarter arrival keeps a red window only on a band that takes
 	quarters of its own (ALV-815). A late-red arrival
-	keeps a red window only where the two-red rule adds a second red: the no-quarter red band, left before the shift end.
+	keeps a red window only where the two-red rule adds a second red: the
+	no-quarter red band, left before the shift end. Bands that cost the same
+	share one rung, and the rung keeps only the lowest red window: a table with
+	two red bands that take quarters inside one cost step would hide the upper
+	one.
 	`break_over` moves every rung later. All three are no-ops on a rule set that
 	sets none of the ALV-326 settings. Somebody who earns no marks (`marks`
 	off) is shown no red window at all: the payslip will never give them one.

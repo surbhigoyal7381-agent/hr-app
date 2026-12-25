@@ -125,7 +125,7 @@
   },
   {
    "default": "0",
-   "description": "Past grace and up to this many minutes after shift start: 1 red. Later: at least a quarter of a day and no red. 0 switches the rule off, and the slab table alone decides.",
+   "description": "Past grace and up to this many minutes after shift start: 1 red. Later: at least a quarter of a day. Being late then adds no red of its own. A red from the slab table still counts only where that slab row also takes a quarter or more. 0 switches the rule off, and the slab table alone decides.",
    "fieldname": "late_quarter_after_minutes",
    "fieldtype": "Int",
    "label": "Late Minutes Before A Quarter"
@@ -331,7 +331,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-23 09:00:00.000000",
+ "modified": "2026-12-25 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Alvoraa Portal",
  "name": "Alvoraa Payroll Rule Set",

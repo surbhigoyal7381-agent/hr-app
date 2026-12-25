@@ -289,6 +289,8 @@ class SlabRedOnALateQuarterDayALV815(unittest.TestCase):
 	itself took quarters (ALV-815, decided 25 Dec 2026). The shift is 10:30 to
 	20:30, 600 minutes; both arrivals are more than 30 minutes late."""
 
+	WHY_RED = "1 red: it is for the missing time the slab charged for, not for arriving late."
+
 	def test_alv815_a_band_with_no_quarters_keeps_no_red(self):
 		"""In 11:01, out 20:30: 94.8%. The band takes nothing and has a red."""
 		v = day("10:30-20:30", "11:01 20:30")
@@ -305,7 +307,19 @@ class SlabRedOnALateQuarterDayALV815(unittest.TestCase):
 		self.assertEqual((v.total_quarters, v.reds), (1, 1), " ".join(v.reasons))
 		words = " ".join(v.reasons)
 		self.assertIn("Slab 65-68%: 1 quarter(s) off, 1 red", words)
+		self.assertIn(self.WHY_RED, v.reasons)
 		self.assertNotIn("No red:", words)
+
+		# A doubled special day doubles the quarters, never the red.
+		v = day("10:30-20:30", "13:55 22:10", is_special_day=True,
+		        double_deduction_applies=True)
+		self.assertEqual((v.total_quarters, v.reds), (2, 1), " ".join(v.reasons))
+
+	def test_alv815_the_reason_for_the_red_is_said_only_where_it_is_charged(self):
+		self.assertNotIn(self.WHY_RED, day("10:30-20:30", "11:01 20:30").reasons)
+		v = day("10:30-20:30", "13:55 22:10", earns_marks=False)
+		self.assertEqual(v.reds, 0)
+		self.assertNotIn(self.WHY_RED, v.reasons)
 
 	def test_alv815_the_arrival_red_is_unchanged(self):
 		"""20 late: 1 red, whether the band takes nothing or takes a quarter."""

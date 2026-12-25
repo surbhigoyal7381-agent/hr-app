@@ -84,6 +84,18 @@ class TestMarkingLeftEndsTheSeat(Seat208):
 		self.assertEqual(api._people_in(seat.name, "2026-12-21"), [])
 		self.assertEqual(seat.vacancy(), 1.0)
 
+	def test_after_the_commit_and_the_narrow_cache_clear_the_chart_still_shows_the_seat_empty(self):
+		"""ALV-782 no longer empties the whole site cache on an Employee save. Prove the chart reads
+		nothing from Redis that could hold the leaver: save, commit (their forget runs), read the page."""
+		seat = self.pos("Store Manager Ambala 208", seats=1)
+		anil = self.emp("Anil208")
+		self.assign(anil, seat.name)
+		self.assertEqual([p["employee"] for p in api._people_in(seat.name, "2026-12-21")], [anil])
+		self.leave(anil, "2026-12-20")
+		frappe.db.commit()
+		self.assertEqual(api._people_in(seat.name, "2026-12-21"), [])
+		self.assertEqual(seat.vacancy(), 1.0)
+
 	def test_a_chart_for_a_day_before_the_last_day_still_shows_the_leaver(self):
 		"""Why this is done on write and not by hiding Left people on read."""
 		seat = self.pos("Store Manager Ambala 208", seats=1)

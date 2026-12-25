@@ -236,6 +236,10 @@ DEFAULTS = {
 	# a person switches it on after reading what it does.
 	"alvoraa_document_chase_on": 0,
 
+	# ── ALV-791: the nightly check that empties a leaver's seat ─────────────
+	# Ships OFF: switched on per site, after any one-time seat clean-up is done.
+	"alvoraa_leaver_seat_nightly_on": 0,
+
 	# ── the employer's own notice (counsel 6, ruling 1) ─────────────────────
 	#
 	# The employer is the Data Fiduciary; we are the Processor. So the words a
@@ -309,6 +313,8 @@ ACCESS_GRANTING = frozenset({
 	"alvoraa_joiner_document_days",
 	"alvoraa_employee_document_years",
 	"alvoraa_document_chase_on",
+	# ALV-791: it changes who is drawn on the chart, without anybody pressing anything.
+	"alvoraa_leaver_seat_nightly_on",
 	"alvoraa_joiner_notice_text",
 	# Slice 089. What a direct manager may see of a team member's personal
 	# details, and who confirms a leaver a manager reports. The first decides
@@ -343,6 +349,7 @@ RULE_FOR_KEY = {
 	"alvoraa_joiner_document_days": "079-PRIV-1",
 	"alvoraa_employee_document_years": "100-PRIV-5",
 	"alvoraa_document_chase_on": "100-PRIV-10",
+	"alvoraa_leaver_seat_nightly_on": "791-SEC-1",
 	"alvoraa_joiner_notice_text": "079-PRIV-3",
 	"alvoraa_manager_sees_team_details": "089-SEC-3",
 	"alvoraa_leaver_confirm_role": "089-SEC-8",
@@ -428,6 +435,8 @@ LABELS = {
 		"In years, between 5 and 8. The system only counts who is past this. It deletes nothing."),
 	"alvoraa_document_chase_on": ("Remind employees every day about documents they still owe",
 		"0 is off, 1 is on. When on, each person who owes a document gets one reminder a day, naming the document type only. Starts off."),
+	"alvoraa_leaver_seat_nightly_on": ("Empty the seats of people who have left, every night",
+		"0 is off, 1 is on. When on, a person marked Left is taken out of their seats once their last day has passed (or if none is recorded), and the seats show as empty. A person who is still Active is never touched. Starts off."),
 	"alvoraa_joiner_notice_text": ("What you tell a joiner before the first question",
 		"Your own words: why you are asking, what you do with it, who to contact. A joiner cannot be asked anything until this is set."),
 	"alvoraa_hr_contact_phone": ("A phone number a joiner can reach you on",
@@ -644,6 +653,9 @@ def _set_access_setting(key, value, warning_version=None, audience_shown=None):
 			refuse(_("Give a number of years between 5 and 8."), rule, endpoint, "DefaultValue", key)
 	if key == "alvoraa_document_chase_on" and cstr(value).strip() not in ("0", "1"):
 		refuse(_("Give 0 or 1 for whether the daily document reminder is switched on."),
+		       rule, endpoint, "DefaultValue", key)
+	if key == "alvoraa_leaver_seat_nightly_on" and cstr(value).strip() not in ("0", "1"):
+		refuse(_("Give 0 or 1 for whether leavers' seats are emptied every night."),
 		       rule, endpoint, "DefaultValue", key)
 
 	# The switch itself. 0 or 1, nothing else - a typo must not read as "on"

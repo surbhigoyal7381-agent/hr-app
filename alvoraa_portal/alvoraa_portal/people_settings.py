@@ -337,7 +337,8 @@ def set_people_setting(key=None, value=None, warning_version=None, audience_show
 	               JOINER_FIELDS_KEY, JOINER_REQUIRED_KEY, MY_REQUIRED_KEY,
 	               JOINER_DOCS_KEY, JOINER_TICKED_DOCS_KEY, DOCUMENT_DAYS_KEY,
 	               NOTICE_KEY, HR_PHONE_KEY, HR_EMAIL_KEY, SEES_KEY, CONFIRM_KEY,
-	               "alvoraa_employee_document_years", "alvoraa_document_chase_on"):
+	               "alvoraa_employee_document_years", "alvoraa_document_chase_on",
+	               "alvoraa_leaver_seat_nightly_on"):
 		from hrms.alvoraa_hr_core.access import refuse
 
 		refuse(_("That setting cannot be changed here."), "078-SEC-5",

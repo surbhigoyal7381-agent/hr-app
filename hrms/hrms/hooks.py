@@ -384,6 +384,9 @@ scheduler_events = {
 		"hrms.pms.pms_notifications.send_checkin_nudges",
 		# Slice 065, PRIV-3: erase replacement plans that lapsed or whose person left.
 		"hrms.alvoraa_org_structure.plans.erase_due_plans",
+		# ALV-791: empty the seats of Left people whose last day has passed. Returns at once
+		# until the System Manager switch `alvoraa_leaver_seat_nightly_on` is 1.
+		"hrms.alvoraa_org_structure.register.free_seats_nightly",
 	],
 	"daily_long": [
 		"hrms.hr.doctype.leave_ledger_entry.leave_ledger_entry.process_expired_allocation",

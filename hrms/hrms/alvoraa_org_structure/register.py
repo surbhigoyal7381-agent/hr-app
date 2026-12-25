@@ -1078,6 +1078,68 @@ def free_seats(employee, last_day=None):
 	return {"ended": ended, "deleted": deleted, "waiting_until": None}
 
 
+# ── the nightly check (ALV-791) ──────────────────────────────────────────────
+
+NIGHTLY_KEY = "alvoraa_leaver_seat_nightly_on"
+NIGHTLY_NOTE = "ALV-791 nightly job: "
+NIGHTLY_FAILED = "Nightly seat check: seats not ended"
+
+
+def free_seats_nightly():
+	"""DAILY (hooks.py). Empty the seats of people marked Left whose last day has passed.
+
+	The Employee save writes nothing while the last day is today or later, so this
+	is what comes back for it. Off unless the site switch is "1". Only people whose
+	status is Left (owner, 25 Dec 2026): `free_seats` would end an Active person's
+	seats too.
+
+	Nothing may escape this function: a failed scheduled job keeps its traceback
+	with local variables in the Scheduled Job Log.
+	"""
+	try:
+		if frappe.db.get_default(NIGHTLY_KEY) != "1":
+			return
+		# "Not ended" is what the chart reads as still held: no end date, or one not passed.
+		holders = set(frappe.get_all(ASSIGNMENT, or_filters=[["to_date", "is", "not set"],
+		                                                     ["to_date", ">=", nowdate()]],
+		                             pluck="employee"))
+		if not holders:
+			return
+		for employee in frappe.get_all("Employee", filters={"name": ("in", list(holders)),
+		                                                    "status": "Left"}, pluck="name"):
+			_free_one_nightly(employee)
+	except Exception as e:
+		frappe.log_error(title=NIGHTLY_FAILED,
+		                 message=f"The check stopped before it finished: {type(e).__name__}")
+
+
+def _free_one_nightly(employee):
+	"""One person, all or nothing, so one bad record does not stop the rest."""
+	point = "nightly_seats_" + frappe.generate_hash(length=10)
+	frappe.db.savepoint(point)
+	try:
+		links = lambda: {r.name: r for r in frappe.get_all(
+			ASSIGNMENT, filters={"employee": employee}, fields=["name", "position", "to_date"])}
+		before = links()
+		free_seats(employee)
+		after = links()
+		# SEC-4: the Version row says who and when; this note says which route. A deleted
+		# link has no history of its own left, so its note goes on the seat.
+		for name, was in before.items():
+			if name not in after:
+				frappe.get_doc(POSITION, was.position).add_comment("Info", NIGHTLY_NOTE + (
+					"removed seat link {0}, which began after the last day. "
+					"A copy is in Deleted Documents.").format(name))
+			elif after[name].to_date != was.to_date:
+				frappe.get_doc(ASSIGNMENT, name).add_comment("Info", NIGHTLY_NOTE + "ended")
+	except Exception as e:
+		frappe.db.rollback(save_point=point)
+		# The id only. The error text can carry a name.
+		frappe.log_error(title=NIGHTLY_FAILED, message=f"Employee {employee}: {type(e).__name__}")
+		return
+	frappe.db.release_savepoint(point)
+
+
 # ── advertising a seat ───────────────────────────────────────────────────────
 
 JOB_OPENING = "Job Opening"

@@ -522,6 +522,7 @@ def validate(doc, method=None):
 	if not doc.docstatus and doc.get(SECOND) not in (None, "") and not held_day._has_time(doc):
 		frappe.throw(_("A second time needs a first time. Add the first time too."))
 	if doc.is_new() and not doc.docstatus:
+		refuse_away_today(doc.reason, doc.from_date, doc.to_date)
 		refuse_no_time_on_no_punch_day(doc, "filing")
 	if (before is not None and not doc.docstatus and doc.reason != before.reason and held_day._has_time(before)
 			and (doc.reason in AWAY_REASONS or before.reason in AWAY_REASONS)):
@@ -1202,6 +1203,15 @@ def card(row, ctx=None):
 # day that can take times, at filing, the times are a must. A range, a half day, a day that cannot take times and an
 # approval keep what they always did, so nothing already waiting gets stuck.
 AWAY_REASONS = ("Work From Home", "On Duty", "Field Work", "Training")
+
+
+def refuse_away_today(reason, from_date, to_date=None):
+	"""ALV-789 (owner, 25 Dec 2026): none of the four away reasons can be started for TODAY, on any door. Today is not
+	marked yet and has no times to type; tomorrow it is. A request that already exists is never asked this again (only
+	a new one is). "Today" is the site's own clock (`nowdate`), so a night shift that began yesterday has yesterday
+	for its day, which stays open once it is marked."""
+	if reason in AWAY_REASONS and from_date and getdate(from_date) <= getdate(nowdate()) <= getdate(to_date or from_date):
+		frappe.throw(_("Today is not marked yet. Send this tomorrow, with both times."))
 
 
 def final_status(reason, status):

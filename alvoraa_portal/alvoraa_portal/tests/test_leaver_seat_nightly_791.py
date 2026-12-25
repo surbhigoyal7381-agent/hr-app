@@ -248,7 +248,7 @@ class TestOneBadRecord(Nightly791):
 		self.assertFalse([e for e in new if "boom" in e or "First791" in e or "Traceback" in e])
 
 	def test_nothing_escapes_when_the_whole_check_fails(self):
-		with mock.patch.object(frappe, "get_all", side_effect=RuntimeError("boom")):
+		with mock.patch.object(register, "nowdate", side_effect=RuntimeError("boom")):
 			self.run_job()
 		self.assertIn(
 			"The check stopped before it finished: RuntimeError",

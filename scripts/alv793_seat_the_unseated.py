@@ -22,7 +22,9 @@ One company at a time. Three things, in this order:
     One folder takes one run. A second apply into a folder that holds undo.json is refused.
 
 Leave out anybody by listing their Employee IDs, one per line, in --skip-file. They are then
-not freed and not seated. The dry run and the apply must be given the same file.
+not freed and not seated by this run. The dry run and the apply must be given the same file.
+The skip file holds only for this run: once the nightly check (ALV-791) is switched on, it
+frees the seat of anybody marked Left, on the skip list or not.
 
 Never run it against production without the owner's yes on the sheets. Run it with the bench's
 own python from the bench folder; never pipe it into `bench console`.
@@ -101,7 +103,8 @@ def build_plan(frappe, company, as_at, skip=()):
 			continue
 		if (a.assignment_type or "Permanent") != "Permanent":
 			plan["look"].append({"employee": a.employee, "why": "Their link is cover, not a permanent seat. "
-			                     "Not touched by this run."})
+			                     "Not touched by this run. Once the nightly check is switched on, it ends this link "
+			                     "if the person is marked Left."})
 			continue
 		end = str(e.relieving_date) if (e.status == "Left" and e.relieving_date) else day_before
 		if end >= as_at:
@@ -322,7 +325,8 @@ def write_sheets(frappe, plan, out_dir):
 		             ""])
 	_csv(os.path.join(out_dir, "1-leavers-to-free.csv"),
 	     ["Group", "Name", "Employee ID", "Last day", "Last check-in (Inactive rows only)", "Seat", "Branch",
-	      "What will happen", "To keep them in the seat, put their Employee ID in the skip file"], rows)
+	      "What will happen", "To keep them in the seat for this run, put their Employee ID in the skip file. "
+	      "Once the nightly check is switched on, it still frees anybody marked Left"], rows)
 
 	_csv(os.path.join(out_dir, "2-links-to-delete.csv"),
 	     ["Name", "Employee ID", "Seat", "Linked from", "Last day", "What will happen"],

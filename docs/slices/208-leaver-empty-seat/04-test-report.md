@@ -4,11 +4,156 @@ ticket: ALV-793
 artifact: 04-test-report
 author: hrms-test-automation-engineer
 date: 2026-12-24
-tested: round 2 on 3645a8b7 (round 1 on 95a2fdc0); product code not changed by me
+tested: round 3 on 870e29fb product code (round 2 on 3645a8b7, round 1 on 95a2fdc0); product code not changed by me
 risk tier: 1
 ---
 
-# 208 - independent test report, round 2
+# Round 3 (25 Dec 2026): the script seats people into manager seats
+
+## Verdict: **Pass** (two small script gaps recorded, neither blocks)
+
+The owner's rules are built as said: people go into manager seats; a seat short by 3 or fewer is
+raised and everybody is seated; short by more than 3, nobody is. New joiners still go to HR's tray.
+D5 to D8 from round 2 are closed. All tests pass.
+
+**Still a release condition: ALV-791 (the nightly job) must reach DTC production first.**
+
+## Defects (none at P1 or P2)
+
+| Id | Level | What happens | Recorded by |
+|---|---|---|---|
+| R3-1 | P3 | A leaver's link that **starts later** is counted as a filled place, but is on no sheet and is not deleted. The seat can be raised for nothing, or a manager seat look short | `test_today_a_leavers_link_that_starts_later_still_takes_a_place` |
+| R3-2 | P3 | Undo reopens a leaver into a place HR has filled by hand since the run. A 1-place seat then holds 2, and undo says only "Undone" | `test_today_undo_reopens_a_leaver_into_a_place_hr_has_since_filled` |
+| R3-3 | P4 | A dry run after apply, in the same folder, writes new sheets over the ones the owner approved (by reading; seen in round 2). Use a new folder | none |
+
+R3-1 needs a later-starting link held by a Left or Inactive person. The DTC extract had no
+later-starting links (the architect's count; not re-counted by me). The two `test_today_*` tests
+record present behaviour. They do not say it is wanted.
+
+## What the rules do (each counted from the database)
+
+| Case | Result |
+|---|---|
+| Manager seat short by 2 / by 3 | raised by 2 / 3, all seated |
+| Short by 4, and by 34 | nobody seated, not raised, sheet 7 says by how much |
+| A seat that only becomes a manager seat because its sitter's team gets a new position | judged the same way |
+| Dotted line pointing at a manager seat | HR by hand, even with free places |
+| Part shares (0.75 held in 1 place) | 3 waiting: raised to 4. 4 waiting: nobody |
+| A link that starts later | takes its place; its person gets no second seat |
+| New team under a manager left to HR | still reports to that seat |
+| Second apply in the same folder | refused; the first run can still be undone |
+| Second dry run after apply (new folder) | nothing to do |
+| Undo after manager-seat raises | rows and seat counts exact; notes start "Undone:" |
+| Older folder undone under a newer one | no seat over full |
+| Sheets 4, 5, 7 and the summary | agree with the rows written, including the "Manager's seat?" column and count |
+| Files and folder | 0600 and 0700 |
+
+`hiring.py` has no change since round 2 (empty diff). In `register.py` only a comment changed.
+The joiner and leaver tests pass.
+
+## What ran
+
+Stack `a793-*`, site `qa208.localhost`, one stream, module by module, my Redis flushed between
+modules. Product code 870e29fb. Head not rebased: 6 commits behind origin/dev.
+
+| Module | Tests |
+|---|---|
+| test_seat_script_alv793_qa (mine; 19 new) | 33 |
+| test_seat_script_alv793 | 27 |
+| test_leaver_seat_208 / test_leaver_seat_208_qa | 35 / 36 |
+| test_hiring_064 | 26 |
+| test_cover_policy / test_org_structure | 25 / 33 |
+| test_register_194 / test_company_scope_194 | 38 / 8 |
+| test_register_fill_194 | 62 (2 skipped) |
+| test_portal_security_010 | 45 + 5 |
+
+**373 tests, 0 failures, 2 skipped.** CI does not run the `hrms` org-structure tests, so this is
+their only run here. `scripts/check_app_integrity.py`: 1380 checks OK (no bench on the Mac, so its
+doctype-shadowing check was skipped).
+
+**Break tests:** all 19 new tests were seen failing with their rule broken in memory (no file
+edited). Two of them (short by 34, second dry run) went red because the doctype refused the write,
+before the test's own assert. One new test was first red for a fixture fault of mine; fixed, then
+re-broken.
+
+**Real-name scan** of `git log -p origin/dev..HEAD` against the DTC and Grace lists: 0 full names,
+0 ids, 0 emails, 0 phone numbers, 0 branch names. 3 words also occur as somebody's first name (one
+is "test"; the others are example names in the docs).
+
+## Rehearsal at DTC size (invented people)
+
+| Measure | Result |
+|---|---|
+| Dry run | 0.1 s, 44 queries, 0 writes, nothing changed |
+| Apply | 4.1 s, 2099 queries |
+| Freed / deleted / positions made | 23 / 3 / 29 |
+| Seated by the run | **116** (8 into manager seats) |
+| To HR by hand | **35**, all one seat: 11 places, 1 free, raise by 34 |
+| Seat counts raised | 18 seats, 57 places (2 are manager seats: 36 to 39, 1 to 2) |
+| Over capacity on any day from today | none |
+| Second dry run | nothing to do |
+| Undo | 3.3 s, no missing, extra or changed field |
+
+The rehearsal data was removed. `test_site` also holds unmarked run notes from two earlier run
+ids that are not mine.
+
+## For a person to check by eye (on a test site; nothing was opened in a browser)
+
+Use invented people only. `<site>` is the test site. Signed in as HR Manager unless said.
+
+**Setup.** Needs somebody who can run the script on the server (the operator).
+1. Desk: `<site>/app/alvoraa-position/new`. **Position Title** `Zed Lead`, pick **Company**,
+   **Designation**, **Branch**, **Seats** `1`. Save. Add a second one, `Zed Junior`, with another
+   designation and **Reports To** = `Zed Lead`. Save.
+2. Desk: `<site>/app/employee/new`. Add `Orla Testperson` with `Zed Lead`'s designation and
+   branch, joining date in the past. She is put in `Zed Lead` by herself (the seat has a
+   position under it, so if she is not, that is correct: seat her by hand from **Positions**).
+3. Add `Pim Testperson` and `Tova Testperson` the same way. They stay in no seat.
+4. Operator, on the server: run the script with a new `--out-dir`, read sheets 4, 5 and 7, then
+   run it again with `--apply`.
+
+**R3-M1. The raised manager seat on the screen.** Portal. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+1. `<site>/hrms-employee`. Left menu, under **Management**, click **Positions**. Click `Zed Lead`.
+You should see: all three people under "Who is in it", and no "open".
+2. Left menu, click **Organisation**. Find `Zed Lead`.
+You should see: the three people on that seat, and `Zed Junior` below it.
+It is a Fail if a person is missing or `Zed Junior` hangs somewhere else.
+
+**R3-M2. What a newly seated manager can see.** Portal, signed in as Tova. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+1. `<site>/hrms-employee`. Left menu, click **Organisation**.
+You should see: the chart. If the company lets all managers see the whole chart (ask the System
+Manager whether it is on), the whole company; if not, a part around her own seat.
+It is a Fail if she can see anybody's leave, attendance or pay because of this seat.
+Why it matters: the owner accepted the chart view, and nothing more.
+
+**R3-M3. An empty seat.** Desk, then portal. Needs R3-M1. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+1. Desk: open Orla, **Status** `Left`, tab **Exit**, **Relieving Date** yesterday. Save.
+2. Portal: **Positions**, click `Zed Lead`.
+You should see: Orla gone, one place open, and the tile **TO FILL** one higher.
+3. Left menu, **Organisation**.
+You should see: no Orla on the chart. (The exact word the chart uses for the open place: not
+checked.)
+
+**R3-M4. The HR tray.** Portal. Result: [ ] Not run [ ] Pass [ ] Fail [ ] Blocked
+1. Before step 4 of the setup, also make `Zed Big` (1 place, its own designation and branch), a
+   `Zed Big Junior` reporting to it, and 5 invented people with `Zed Big`'s designation and branch.
+2. After the run: **Positions**, click the tile **IN NO SEAT**.
+You should see: "In no seat · N people", with those not seated and **Place in seat**. With `Zed
+Big` holding nobody, 5 waiting for 1 place is short by 4, so all 5 are there.
+It is a Fail if some of the 5 were seated and others not.
+
+## Not checked
+
+- No browser, no wall-chart print, no live HTTP request, no Data Import file upload.
+- Whether DTC has "managers see all" on. The real DTC counts: only the owner's dry run gives them.
+- The rest of round 1's wider suite (891 tests), `alvoraa_goals`, and CI itself.
+- The merge with origin/dev. Grace.
+
+---
+
+# Earlier rounds (round 2 verdict and manual cases below; its D5 to D8 are now closed)
+
+## Round 2 report (3645a8b7)
 
 ## Verdict: **Pass with known defects** (the leaver rule and the joiner rule pass; three script defects are open)
 
@@ -74,7 +219,7 @@ Wrong-site and wrong-company undo is still refused (engineer's test, seen failin
    this run get nobody automatically.
 5. **Old over-fill hole, not this slice's.** Confirmed on origin/dev: the job-opening route counts
    the joining day and today, and the seat's own check counts today only. Plain example: HR puts
-   Sunita in a 1-place seat from 20 days ahead, then puts Ravi in it from today. Both are saved.
+   Quilla in a 1-place seat from 20 days ahead, then puts Orwen in it from today. Both are saved.
    From day 20 it holds 2.
 6. A manager (not only HR) is sent the "Vacant" tag (older rule, round 1).
 7. A joiner with a department is not put in a seat with no department (they wait in the tray).

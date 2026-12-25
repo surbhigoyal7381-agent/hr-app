@@ -301,7 +301,7 @@ class ScriptQARoundThree(ScriptBase):
 		return [self.person("%s%02d" % (stem, i), designation or self.role_a) for i in range(n)]
 
 	def line_to(self, target):
-		other = self.seat("Zq208 Line From", self.role_b)
+		other = self.seat("Zq208 Line From", self._make("Designation", "designation_name", "Zq208 Liner"))
 		doc = frappe.get_doc({"doctype": "Alvoraa Reporting Line", "from_position": other,
 		                      "to_position": target, "line_type": "Functional"}).insert(ignore_permissions=True)
 		self._cleanup.append(("Alvoraa Reporting Line", doc.name))
@@ -401,6 +401,16 @@ class ScriptQARoundThree(ScriptBase):
 		plan = self.run_it()
 		self.assertEqual((self.places(seat), self.in_seat(seat)), (5, []))
 		self.assertEqual({r["employee"] for r in plan["by_hand"]}, set(who))
+
+	def test_a_new_team_under_a_manager_left_to_hr_still_reports_to_the_seat_they_fit(self):
+		"""D7 for the case that is still left to HR: a dotted-line seat."""
+		seat = self.manager_seat(child=False, seats=2)
+		self.line_to(seat)
+		boss = self.people(1)[0]
+		self.person("Zq208Member", self.role_b, boss=boss)
+		plan = self.run_it()
+		self.assertIn(boss, [r["employee"] for r in plan["by_hand"]])
+		self.assertEqual([p["parent"] for p in plan["new_positions"]], [seat])
 
 	# ── part shares ──
 

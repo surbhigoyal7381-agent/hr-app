@@ -217,7 +217,9 @@ class TestOneBadRecord(Nightly791):
 		return people
 
 	def logged(self):
-		return [r.error for r in frappe.get_all("Error Log", filters={"method": TITLE}, fields=["error"])]
+		"""The job's Error Log rows, by name. A test looks only at the rows it caused."""
+		rows = frappe.get_all("Error Log", filters={"method": TITLE}, fields=["name", "error"])
+		return {r.name: r.error for r in rows}
 
 	def test_it_rolls_back_that_person_only_and_logs_the_id_only(self):
 		(first, a), (second, b) = self.two_leavers()
@@ -231,7 +233,7 @@ class TestOneBadRecord(Nightly791):
 				raise RuntimeError("First791 boom")
 			return out
 
-		before = len(self.logged())
+		before = set(self.logged())
 		with mock.patch.object(
 			register, "free_seats", side_effect=fails_after_writing_for_the_first_one_reached
 		):
@@ -242,18 +244,16 @@ class TestOneBadRecord(Nightly791):
 		self.assertIsNone(self.to_date(failed))  # rolled back
 		self.assertEqual(self.notes(ASSIGNMENT, failed.name), [])
 		self.assertEqual(self.to_date(fine), add_days(nowdate(), -5))  # the next one still done
-		new = self.logged()
-		self.assertEqual(len(new), before + 1)
-		self.assertIn(f"Employee {bad[0]}: RuntimeError", new)
-		self.assertFalse([e for e in new if "boom" in e or "First791" in e or "Traceback" in e])
+		new = [error for name, error in self.logged().items() if name not in before]
+		self.assertEqual(new, [f"Employee {bad[0]}: RuntimeError"])  # the id and the class, nothing else
 
 	def test_nothing_escapes_when_the_whole_check_fails(self):
-		with mock.patch.object(register, "nowdate", side_effect=RuntimeError("boom")):
+		self.two_leavers()
+		before = set(self.logged())
+		with mock.patch.object(register, "_free_one_nightly", side_effect=RuntimeError("boom")):
 			self.run_job()
-		self.assertIn(
-			"The check stopped before it finished: RuntimeError",
-			frappe.db.get_value("Error Log", {"method": TITLE}, "error", order_by="creation desc"),
-		)
+		new = [error for name, error in self.logged().items() if name not in before]
+		self.assertEqual(new, ["The check stopped before it finished: RuntimeError"])
 
 
 class TestHowItIsRun(Nightly791):

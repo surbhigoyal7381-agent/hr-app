@@ -214,6 +214,36 @@ function pick(h, m, ap, h2, m2, ap2) {
     const n = count("raise_for_report"); window.acSubmit("2026-12-11"); await waitFor("raise_for_report", n);
     check(count("raise_for_report") === n + 1, "proof: a manager's timed request is not stopped by the company's proof figures"); }
 
+  // 12. round 4, owner decision 25 Dec 2026: the four reasons cannot be started for today. What the page OFFERS and what it SENDS.
+  const FOUR = ["Work From Home", "On Duty", "Field Work", "Training"], TODAY_SAYS = "These reasons can be sent from tomorrow, with both times.";
+  const offered = h => [...byId(h, "ac-reason").options].map(o => o.value).filter(Boolean);
+  for (const self of [true, false]) {
+    const who = self ? "own" : "manager";
+    let h = open(self, Object.assign({}, DAY, { today: true }));
+    check(FOUR.every(r => !offered(h).includes(r)) && offered(h).includes("Other"), "T-page " + who + " today: the four are not offered, the rest are (" + offered(h).join(", ") + ")");
+    check(txt(byId(h, "ac-today")) === TODAY_SAYS && !byId(h, "ac-today").hidden, "T-page " + who + " today: the sentence is shown before anything is filled");
+    byId(h, "ac-reason").value = "On Duty";   // forced, as a script or a stale form might
+    check(byId(h, "ac-reason").value === "", "T-page " + who + " today: the select cannot be set to an away reason");
+    byId(h, "ac-explain").value = "x";
+    const k = count(self ? "raise_correction" : "raise_for_report");
+    window.acSubmit("2026-12-11"); await settle(150);
+    check(count(self ? "raise_correction" : "raise_for_report") === k, "T-page " + who + " today: pressing Send with no reason sends nothing");
+    byId(h, "ac-reason").value = "Other"; byId(h, "ac-explain").value = "Mispunch";
+    window.acSubmit("2026-12-11"); await waitFor(self ? "raise_correction" : "raise_for_report", k);
+    const body = sent(self ? "raise_correction" : "raise_for_report")[k];
+    check(body && body.reason === "Other" && !("missing_time" in body) && !("missing_time_2" in body), "T-page " + who + " today: another reason still goes, with no away keys (" + JSON.stringify(body) + ")");
+    h = open(self, DAY);
+    check(FOUR.every(r => offered(h).includes(r)) && byId(h, "ac-today").hidden, "T-page " + who + " another day: all four offered, sentence hidden");
+  }
+  // a manager's range that starts yesterday and ends today, then moves back to yesterday only
+  { const days = [Object.assign({}, DAY, { date: "2026-12-10" }), Object.assign({}, DAY, { date: "2026-12-11", today: true })];
+    const h = open(false, days[0], { days }); window.acState.data.days = days; window.acState.data.employee = "E1";
+    window.acAT = window.acAtNew(days[0]);
+    const last = byId(h, "ac-last"); last.value = "2026-12-11"; window.bkLast("ac", "2026-12-10");
+    check(FOUR.every(r => !offered(h).includes(r)) && !byId(h, "ac-today").hidden, "T-page manager range ending today: the four are left out");
+    last.value = "2026-12-10"; window.bkLast("ac", "2026-12-10");
+    check(FOUR.every(r => offered(h).includes(r)) && byId(h, "ac-today").hidden, "T-page manager range ending yesterday: back again"); }
+
   console.log("### away times QA DOM test: " + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })();

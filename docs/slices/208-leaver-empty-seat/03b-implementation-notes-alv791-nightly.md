@@ -39,6 +39,13 @@ Zoya in HR marks Anil as Left today. His last day is next Friday.
 
 ## Turning it on and off
 
+**Before switching on at any site, and at DTC above all: give the owner the list of every
+Left person who still holds a seat, with cover links and the one-time script's skip-list
+people marked. Wait for her yes.** The one-time script's sheets call those two groups "not
+touched", and the nightly job ends them (her decision, 25 Dec 2026: "Both"). Switching on
+is a change to a tenant, so it needs her explicit word each time. Making the list on a real
+tenant means reading its data, which also needs her word.
+
 System Manager only. Send the value as **text**, `"1"` for on and `"0"` for off.
 
 On the server:

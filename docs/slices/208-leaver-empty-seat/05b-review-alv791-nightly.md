@@ -145,3 +145,83 @@ Nothing. The label and the accepted-key line look optional, but `get_cover_setti
 1. **Before a push to dev:** a test run on this exact head. A security check of this job is also still owed: it deletes records, so it is Tier 1, and `06-security-review.md` still lists it as open.
 2. **Before the switch goes on anywhere:** M1's list, read by her.
 3. **Not checked:** DTC's data, scheduler and time zone; a real overnight run by a worker; the chart in a browser.
+
+---
+
+# Round 2 (26 Dec 2026), head `e7f55e61`
+
+**Verdict: SHIP WITH FIXES. The code fixes are right and no code change is needed. One line is missing from the notes: nothing tells anyone to give her the list before the switch goes on at DTC (R2-1).** Ready to present for a push to `dev` once the branch is rebased and the parallel test run is green. This is not permission to push.
+
+**Read:** worktree `alv-791-nightly-job`, `git diff 676c29b8 HEAD`. **Ran:** `check_app_integrity.py` (1381 checks, OK) and a trial merge with `origin/dev` (no conflict). **Did not run:** any test. The 779-test figure in `03b` is the engineer's, not verified by me. The owner's decisions are as passed on by the coordinating session.
+
+## One example (made-up people)
+
+Meera is a System Manager. She wants the nightly job off tonight.
+
+1. **Before:** she sent the number 0 and was refused. If she had sent `" 1"` earlier, it read as on while the job was off.
+2. **Now:** the number 0 turns it off. `" 1"` is saved as `1`, and the job runs.
+3. If somebody emails her a link that would flip the switch, following it is refused.
+
+| Who | Before | Now |
+|---|---|---|
+| Meera (System Manager) | could be caught by a link; 0 refused | a link is refused; 0 means off |
+| HR Manager | told the switch is about "who may see the org chart" | told it is about emptying leavers' seats |
+| HR reading a seat's history | "ALV-791 nightly job: ended" | "Nightly check: seat ended because this person has left." |
+
+## Are the findings closed?
+
+| Finding | Result | Evidence |
+|---|---|---|
+| M1 first night goes past the sheets | **decided by the owner: no exception. One step still missing, R2-1** | `03b`, owner decision 2 |
+| m1 no button on any screen | **still open for her.** It is not among the four points she accepted | `03b`, "Read first" 2 |
+| m2 number 0, stray space | closed on both routes | `people_settings.py:358`, `settings.py:659-664`; `test_what_is_saved_is_what_the_job_reads` |
+| m3 rare lost history | accepted by the owner | `03b`, decision 3 |
+| m4 ticket number in the note | closed; no name or date in it | `register.py:1084`, `:1134-1138` |
+| m5 stale notes | closed: base, tested code and test table are updated | `03b`. The daily-list order is still mentioned but nothing relies on it |
+| Security F1 a link can flip the switch | closed | `settings.py:479`; the new test checks the allowed methods and Frappe's own refusal of GET |
+| Security F2 returning person | closed as asked: one help sentence. No screen shows that text today, so tell HR directly | `settings.py:439` |
+| Security F4 test gaps | closed | history row (who, old, new); HR User and an Employee without HR roles refused |
+
+## R2-1 (P2, notes only). Nobody is told to give her the list
+
+Her answer "Both" settles what the job does. It does not replace seeing the names. `03b` says only that she reads the one-time sheets first, and those sheets tell her cover links are "Not touched by this run". `07-devops-inputs.md` has no switch-on step either.
+
+**Scenario:** Anil is Left and covering a second store. She reads the sheets, somebody turns the switch on from `03b`, and his cover ends that night. She had agreed to the rule but never saw his name.
+
+**Fix:** one line in `03b`, under "Turning it on and off": "Before switching on at DTC, give the owner the list of Left people who still hold a seat, with cover links and skip-list people marked. Wait for her yes."
+
+## The shared line (`people_settings.py:358`)
+
+23 settings pass through it. The text `"0"`, blank and None behave **exactly as before** for all of them. Only the number 0 changed, together with `false` and `0.0`, which Python treats as equal to 0.
+
+| Settings | Number 0 before | Number 0 now | Surprise? |
+|---|---|---|---|
+| 4 switches: this one, document reminder, joiner form, photos in emails | refused | off | no, this is the point |
+| 6 numbers: not-hired, backstop, warning, document and link days, document years | refused | refused | no change |
+| 6 field lists: Positions, My Profile (and required), joiner (and required), what managers see | **list emptied** | refused | safer |
+| Positions document types | list emptied | refused (needs the warning first, or a System Manager) | safer |
+| 2 joiner document lists | emptied | saves `"0"`, which is not a real document type | no: it still asks for nothing |
+| 3 texts: joiner notice, HR phone, HR email | blanked | saves `"0"` as the text | odd; see below |
+| Who confirms a leaver | refused | refused | no change |
+
+**The odd one:** a notice or phone of `"0"` counts as "set", so it no longer blocks joiner invites. It needs a hand-made call with a bare number. The portal always sends text (I checked each of its calls), and typing `0` on the screen already saved `"0"` before this change.
+
+**In scope?** Strictly, it is wider than this switch. **Keep it, do not narrow it:** no screen reaches the change, it is safer for the lists, and a rule for one key would add code. Name it on the ticket so it is not a surprise.
+
+## POST only (`settings.py:479`)
+
+- **Callers in this repository:** one, `set_people_setting`, which calls it in Python and is not affected. No JavaScript, HTML or other file calls it.
+- **Tests:** the one HTTP test file that uses this address (`test_slice_100_proof.py`) uses POST. The others call it in Python.
+- **Tenant Client Scripts:** `frappe.call` uses POST unless told otherwise (`request.js:110`), so the usual pattern keeps working. Only a script that asks for GET, PUT or DELETE would break. Scripts stored on the tenants: **not checked**.
+
+## What to delete
+
+Nothing has to go. Two small overlaps could, if the test files are touched again: the padded-`1` and number-0 cases are now in both test files, and so is the plain refusal test. Not worth another round.
+
+## Before a push to dev
+
+1. R2-1's line.
+2. Rebase: `origin/dev` now has five ALV-823 commits. No file is shared with this branch.
+3. A green run on the rebased head.
+
+**Not checked:** DTC's data, scheduler, time zone and stored scripts; a real overnight run; the chart in a browser.

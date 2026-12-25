@@ -312,6 +312,120 @@ class AwayTimes(base.PunchFixCase):
 		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, "docstatus"), 1)
 
 	# ── times are a must on a one-day no-scan Absent day ─────────────────
+	# ── security N3 (25 Dec): a space round the reason must not walk round the away rules ─────────
+	SPACED = ("On Duty ", " On Duty", "On Duty\t", "\nOn Duty\n", "On Duty\u00a0")
+
+	def _desk_as_employee(self, reason, day=None, times=("09:30", "17:45"), explanation="Client visit", **kw):
+		day = day or self.day
+		doc = {"doctype": REQUEST, "employee": self.emp, "from_date": day, "to_date": day, "reason": reason,
+		       "explanation": explanation, "include_holidays": 1, "alvoraa_review_status": "Waiting"}
+		if times:
+			doc.update({"alvoraa_missing_time": times[0], punch_fix.SECOND: times[1]})
+		doc.update(kw)
+		frappe.set_user(self.emp_user)
+		try:
+			return frappe.get_doc(doc).insert(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_a_reason_with_spaces_round_it_is_judged_as_the_reason_it_will_be_saved_as(self):
+		from alvoraa_portal import attendance_proof
+		today = frappe.utils.nowdate()
+		for spaced in self.SPACED:
+			label = repr(spaced)
+			# the today rule
+			self.refused(lambda: self._desk_as_employee(spaced, day=today, times=None), self.TODAY_SENTENCE)
+			# the written-reason rule
+			self.clear_day()
+			self.absent_day()
+			self.refused(lambda: self._desk_as_employee(spaced, explanation=""), "A reason is needed on every request.")
+			# the proof stamp, written before Frappe trims the word
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 1, update_modified=False)
+			doc = self._desk_as_employee(spaced)
+			self.assertEqual(doc.reason, "On Duty", label)
+			self.assertEqual(frappe.db.get_value(REQUEST, doc.name, attendance_proof.STAMP), 1, label)
+			frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 0, update_modified=False)
+			self.clear_day()
+			self.absent_day()
+		# control: the plain word is judged the same way
+		frappe.db.set_value("Company", self.h.company, held_day.PROOF_FIX, 1, update_modified=False)
+		doc = self._desk_as_employee("On Duty")
+		self.assertEqual(frappe.db.get_value(REQUEST, doc.name, attendance_proof.STAMP), 1)
+
+	def test_a_reason_with_spaces_on_an_edit_is_judged_as_the_reason_it_will_be_saved_as(self):
+		today = frappe.utils.nowdate()
+		self.absent_day()
+		name = self.old_request(reason="Other", explanation="Mispunch")
+		doc = frappe.get_doc(REQUEST, name)
+		doc.from_date = doc.to_date = today
+		doc.reason = "On Duty "
+		doc.include_holidays = 1   # the stock holiday check runs before ours, and today may be one
+		self.refused(lambda: doc.save(ignore_permissions=True), self.TODAY_SENTENCE)
+		# a spaced word that is already the stored one saves, as the stored word
+		self.clear_day()
+		self.absent_day()
+		timed = self._desk_as_employee("Field Work")
+		frappe.set_user(self.emp_user)
+		try:
+			again = frappe.get_doc(REQUEST, timed.name)
+			again.reason = "Field Work "
+			again.explanation = "Client visit, Noida"
+			again.save(ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(REQUEST, timed.name, "reason"), "Field Work")
+
+	# ── security N4 / architect T6: the today rule and the no-time rule are asked again on an edit ────
+	def test_an_edit_that_moves_the_date_or_the_reason_or_the_half_day_is_asked_the_rules_again(self):
+		today = frappe.utils.nowdate()
+		self.absent_day()
+		# 1. a no-time request for another day, moved onto today
+		name = self.old_request(reason="On Duty", explanation="Client visit")
+		doc = frappe.get_doc(REQUEST, name)
+		doc.from_date = doc.to_date = today
+		doc.include_holidays = 1   # the stock holiday check runs before ours, and today may be one
+		self.refused(lambda: doc.save(ignore_permissions=True), self.TODAY_SENTENCE)
+		self.assertEqual(str(frappe.db.get_value(REQUEST, name, "from_date")), str(self.day))
+		# 2. "Other" for today, changed to On Duty
+		other = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": today, "to_date": today,
+		                        "reason": "Other", "explanation": "Mispunch", "include_holidays": 1,
+		                        "alvoraa_review_status": "Waiting"})
+		with mock.patch.object(punch_fix, "refuse_no_time_on_no_punch_day", lambda d, at: None):
+			other.insert(ignore_permissions=True)
+		doc = frappe.get_doc(REQUEST, other.name)
+		doc.reason = "On Duty"
+		doc.include_holidays = 1
+		self.refused(lambda: doc.save(ignore_permissions=True), self.TODAY_SENTENCE)
+		# 3. a no-time half day, half day unticked, on a no-scan Absent day
+		self.clear_day()
+		self.absent_day()
+		half = frappe.get_doc({"doctype": REQUEST, "employee": self.emp, "from_date": self.day, "to_date": self.day,
+		                       "reason": "On Duty", "explanation": "Client visit", "half_day": 1, "half_day_date": self.day,
+		                       "include_holidays": 1, "alvoraa_review_status": "Waiting"}).insert(ignore_permissions=True)
+		doc = frappe.get_doc(REQUEST, half.name)
+		doc.half_day = 0
+		self.refused(lambda: doc.save(ignore_permissions=True), "This day has no punches")
+		# 4. a timed missed-punch request changed to On Duty with its times cleared is refused too
+		self.clear_day()
+		self.absent_day()
+		timed = self.raise_with_times("On Duty")["name"]
+		frappe.set_user(self.emp_user)
+		try:
+			doc = frappe.get_doc(REQUEST, timed)
+			doc.reason = "Other"
+			doc.alvoraa_missing_time = None
+			doc.set(punch_fix.SECOND, None)
+			self.refused(lambda: doc.save(ignore_permissions=True), "The reason cannot be changed on a request that has times.")
+		finally:
+			frappe.set_user("Administrator")
+		# control: an edit that touches none of the three still saves (the old waiting request, whatever its date)
+		self.clear_day()
+		self.absent_day()
+		old = frappe.get_doc(REQUEST, self.old_request(reason="On Duty", explanation="Client visit"))
+		old.explanation = "Client visit, Noida"
+		old.save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value(REQUEST, old.name, "explanation"), "Client visit, Noida")
+
 	def test_no_time_away_request_is_refused_on_a_one_day_no_scan_absent_day_at_the_employee_door_in_exact_words(self):
 		self.absent_day()
 		for reason in AWAY:
@@ -418,6 +532,27 @@ class AwayTimes(base.PunchFixCase):
 		frappe.db.set_value("Company", self.h.company, held_day.PROOF_HELD, 0, update_modified=False)
 		self.assertFalse(attendance_proof.proof_needed(self.h.company, True))
 		self.assertTrue(attendance_proof.proof_needed(self.h.company, False), "ordinary request: ordinary switch")
+
+	def test_with_a_filing_limit_of_zero_the_four_reasons_cannot_be_sent_by_the_employee_at_all(self):
+		"""Architect T4. The employee limit is the company default `alvoraa_employee_filing_window_days`; 0 means today
+		only. Today is refused by the today rule and yesterday by the limit, so the four reasons have no day left. That
+		is a consequence of the owner's two settings, kept as is until she decides; this test names it."""
+		self.absent_day()
+		frappe.db.set_default(ac.EMPLOYEE_FILING_WINDOW_KEY, "0")
+		try:
+			frappe.set_user(self.emp_user)
+			try:
+				self.refused(lambda: ac.raise_correction(frappe.utils.nowdate(), reason="On Duty", explanation="Client visit"),
+				             self.TODAY_SENTENCE)
+				said = self.refused(lambda: ac.raise_correction(self.day, reason="On Duty", explanation="Client visit",
+				                                                missing_time="09:40", missing_time_2="18:15"))
+				self.assertNotIn(self.TODAY_SENTENCE, said)
+				self.assertIn("older than your organisation lets you raise yourself", said)
+			finally:
+				frappe.set_user("Administrator")
+			self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "reason": "On Duty"}))
+		finally:
+			frappe.db.set_default(ac.EMPLOYEE_FILING_WINDOW_KEY, None)
 
 	def test_an_approved_typed_away_request_cannot_be_cancelled(self):
 		att, _n = self.absent_day()
@@ -568,6 +703,20 @@ class AwayTimesManagerDoor(bf.BulkCase):
 		frappe.db.delete("Error Log", {"reference_doctype": REQUEST})   # request names repeat between runs; old rows are not this test's
 		with mock.patch.object(held_reminders, "tell_employee", side_effect=RuntimeError("Meera 09:40 Client visit")):
 			out = self.raise_for(self.emp)
+		rows = frappe.get_all("Error Log", filters={"reference_doctype": REQUEST, "reference_name": out["name"]},
+		                      fields=["method", "error"])
+		self.assertEqual(len(rows), 1)
+		self.assertIn("RuntimeError", rows[0].error)
+		for private in ("09:40", "Client visit", "Meera", "Arjun"):
+			self.assertNotIn(private, rows[0].error)
+
+	def test_a_failed_morning_repair_leaves_a_log_row_with_no_times_names_or_words(self):
+		"""Security N2 (what was left): the repair's own log line too holds the kind of error and the request name only."""
+		out = self.raise_for(self.emp)
+		frappe.db.delete("Notification Log", {"document_type": "Attendance", "document_name": out["name"]})
+		frappe.db.delete("Error Log", {"reference_doctype": REQUEST, "reference_name": out["name"]})
+		with mock.patch.object(held_reminders, "tell_employee", side_effect=RuntimeError("Meera 09:40 Client visit")):
+			held_reminders._repair_told(self.h.company, frappe.utils.nowdate())
 		rows = frappe.get_all("Error Log", filters={"reference_doctype": REQUEST, "reference_name": out["name"]},
 		                      fields=["method", "error"])
 		self.assertEqual(len(rows), 1)

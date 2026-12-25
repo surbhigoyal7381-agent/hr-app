@@ -71,6 +71,10 @@ def stamp_proof_required(doc, method=None):
 	"""before_insert. 1 only when the employee raises it themselves and their company's switch
 	for this kind of fix is on. A manager's or HR's request, and the employee's replacement of
 	a time they dispute (no screen can attach a file to it), are 0."""
+	# ALV-789 (security N3): first hook of the insert, before any rule reads the reason. Frappe trims it later, and
+	# "On Duty " would otherwise be judged as something that is not an away reason.
+	if isinstance(doc.get("reason"), str):
+		doc.reason = doc.reason.strip()
 	doc.set(STAMP, 0)
 	for field in VERIFIED:
 		doc.set(field, None)

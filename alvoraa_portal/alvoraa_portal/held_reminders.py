@@ -263,9 +263,10 @@ def _repair_told(company, today):
 		frappe.db.savepoint("held_told")
 		try:
 			made += 1 if tell_employee(r) else 0
-		except Exception:
+		except Exception as e:
 			frappe.db.rollback(save_point="held_told")
-			frappe.log_error(title="Held notice repair failed", reference_doctype="Attendance Request", reference_name=r.name)
+			frappe.log_error(title="Held notice repair failed", reference_doctype="Attendance Request", reference_name=r.name,
+			                 message="The notice could not be written (%s)." % type(e).__name__)
 	return made
 
 

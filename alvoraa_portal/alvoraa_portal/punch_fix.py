@@ -493,6 +493,10 @@ def validate(doc, method=None):
 	# migrate has not run yet. One rule in one place, rather than at each endpoint that
 	# accepts one; the next endpoint somebody adds is covered without being told.
 	refuse_if_the_words_would_be_lost(doc.get("explanation"))
+	# ALV-789 (security N3): Frappe trims a Select's value later, so "On Duty " would be saved as "On Duty" after every
+	# rule below had looked at the spelling with the space and let it through.
+	if isinstance(doc.get("reason"), str):
+		doc.reason = doc.reason.strip()
 	if not frappe.db.has_column(REQUEST, "alvoraa_for_held_day"):
 		return
 	before = None if doc.is_new() else doc.get_doc_before_save()
@@ -530,6 +534,14 @@ def validate(doc, method=None):
 		# that carries times would walk round them in two edits. Nothing in the product changes the reason of a
 		# saved request (a correction makes a new one), so it is refused like a changed time.
 		frappe.throw(_("The reason cannot be changed on a request that has times. Take it back and send a new one."))
+	if before is not None and not doc.docstatus and (
+			getdate(doc.from_date) != getdate(before.from_date) or getdate(doc.to_date) != getdate(before.to_date)
+			or doc.reason != before.reason or cint(doc.half_day) != cint(before.half_day)):
+		# ALV-789 (security N4, architect T6): an edit that changes the day, the reason or the half-day tick is
+		# asked the two filing rules again. An edit that touches none of them is not, so an old waiting request
+		# still saves.
+		refuse_away_today(doc.reason, doc.from_date, doc.to_date)
+		refuse_no_time_on_no_punch_day(doc, "filing")
 	if not doc.docstatus and doc.reason in AWAY_REASONS:
 		_keep_away_rules_on_every_door(doc, before)
 	if doc.docstatus or not is_punch_fix(doc):

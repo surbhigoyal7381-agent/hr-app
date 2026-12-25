@@ -473,18 +473,18 @@ class TestTheSeatScript(Seat208):
 		self.assertNotIn(mgr, [r["position"] for r in plan["raises"]])
 
 	def test_a_seat_with_part_shares_counts_them_when_it_works_out_the_shortage(self):
-		"""A seat of 2 places holds a full link and a half link (1.5). One more person is short by 1: the
-		seat goes 2 -> 3, and the person is seated."""
+		"""A seat of 2 places held by two half-time links is half full (1 place). One more person fits
+		without any raise. (Counting each link as a whole place would call the seat short.)"""
 		cook = self._desig("S208 Cook")
 		held = [self.person("CookA208", cook, self.sales, self.north), self.person("CookB208", cook, self.sales, self.north)]
 		waiting = self.person("CookC208", cook, self.sales, self.north)
 		seat = self.seat("Cook Seat 208", cook, self.sales, self.north, 2)
 		self.pos("Cook Child 208", parent=seat, company=COMPANY)
-		self.assign(held[0], seat)
+		self.assign(held[0], seat, weight=50)
 		self.assign(held[1], seat, weight=50)
 		frappe.db.commit()
 		plan = self.go()
-		self.assertEqual([(r["from"], r["to"]) for r in plan["raises"] if r["position"] == seat], [(2.0, 3.0)])
+		self.assertNotIn(seat, [r["position"] for r in plan["raises"]])
 		self.assertEqual([r["position"] for r in plan["seating"] if r["employee"] == waiting], [seat])
 
 	def test_a_seat_that_is_a_managers_and_has_a_dotted_line_is_left_to_hr(self):

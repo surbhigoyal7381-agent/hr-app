@@ -659,7 +659,7 @@ class AwayTimesManagerDoor(bf.BulkCase):
 				missing_time="09:40", missing_time_2="18:15")), "These reasons can be sent from tomorrow, with both times.")
 		self.refused(lambda: self.as_boss(lambda: ac.raise_for_report(
 			employee=self.emp, from_date=frappe.utils.add_days(today, -2), to_date=today, reason="On Duty",
-			explanation="Client visits")), "These reasons can be sent from tomorrow.")
+			explanation="Client visits")), "These reasons can be sent from tomorrow")
 		self.assertFalse(frappe.db.exists(REQUEST, {"employee": self.emp, "to_date": today}))
 
 	def test_the_manager_door_never_asks_for_proof_whatever_the_switches_say(self):

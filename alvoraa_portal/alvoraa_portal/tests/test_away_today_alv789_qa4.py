@@ -308,7 +308,6 @@ class AwayTodayManager(bf.BulkCase):
 		finally:
 			frappe.set_user("Administrator")
 		print("T14 send_bulk answer:", out)
-		rows = out.get("rows") or out.get("answers") or out
 		blob = str(out)
 		self.assertIn(TODAY, blob)
 		self.assertEqual(self.count(self.emp), 0)

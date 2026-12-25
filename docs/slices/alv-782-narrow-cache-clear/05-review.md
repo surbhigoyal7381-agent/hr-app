@@ -193,3 +193,14 @@ Removed from this review:
 - a section on the "Questions" statement count of the save itself (not this slice's change);
 - a speculative note on Desk masked-field caches (no failure scenario);
 - a second worked example.
+
+## Fix round 1 (25 Dec 2026, coordinator)
+
+- **Finding 1 fixed.** `tests/test_mark_left_speed_197.py` now uses the new names (`None`, `ov._drop_the_list()`), and spies on `ov._forget_portal_pages` instead of the whole-site clear. It also asserts the whole-site clear no longer fires on an Employee save. Result: 7 of 7 pass (was 3 errors).
+- **Fail-first, proven:** with `queue_portal_forget` moved to the start of `on_update`, two tests fail ("1 != 0 : a mid-save commit fired the forget" and "2 != 1"). Restored; `git diff` of `employee.py` against the commit is empty.
+- Re-run on ui194: 782 14/14, 724 6/6, 197 7/7, advance_na_095 49/49, advance_access_095 27/27, punch_fix_location_alv475 5/5; integrity 1375 OK.
+- **Errors also present with the old code, so not caused by this change.** Each was re-run on ui194 with origin/dev's `employee.py`:
+  - `advance_qa_095`: "Duplicate entry 'OPTE-Att'" and Comment / Version permission errors. New code: 10 errors. Old code: 14 errors, same kinds.
+  - `erpnext_integration_178`: 1 error, a Fiscal Year overlap. Same with both.
+  These come from leftover data on the local site (inferred).
+- Findings 2 and 3 (P3) and 4 (P4) are left open as follow-ups.

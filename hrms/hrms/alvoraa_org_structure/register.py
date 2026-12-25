@@ -1118,8 +1118,11 @@ def _free_one_nightly(employee):
 	point = "nightly_seats_" + frappe.generate_hash(length=10)
 	frappe.db.savepoint(point)
 	try:
-		links = lambda: {r.name: r for r in frappe.get_all(
-			ASSIGNMENT, filters={"employee": employee}, fields=["name", "position", "to_date"])}
+		def links():
+			rows = frappe.get_all(ASSIGNMENT, filters={"employee": employee},
+			                      fields=["name", "position", "to_date"])
+			return {r.name: r for r in rows}
+
 		before = links()
 		free_seats(employee)
 		after = links()
@@ -1127,9 +1130,9 @@ def _free_one_nightly(employee):
 		# link has no history of its own left, so its note goes on the seat.
 		for name, was in before.items():
 			if name not in after:
-				frappe.get_doc(POSITION, was.position).add_comment("Info", NIGHTLY_NOTE + (
-					"removed seat link {0}, which began after the last day. "
-					"A copy is in Deleted Documents.").format(name))
+				frappe.get_doc(POSITION, was.position).add_comment("Info", NIGHTLY_NOTE +
+					f"removed seat link {name}, which began after the last day. "
+					"A copy is in Deleted Documents.")
 			elif after[name].to_date != was.to_date:
 				frappe.get_doc(ASSIGNMENT, name).add_comment("Info", NIGHTLY_NOTE + "ended")
 	except Exception as e:

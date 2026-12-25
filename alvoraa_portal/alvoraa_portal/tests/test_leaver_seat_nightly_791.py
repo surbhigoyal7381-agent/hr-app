@@ -15,6 +15,7 @@ from frappe.utils import add_days, nowdate
 
 import hrms.alvoraa_org_structure.register as register
 import hrms.alvoraa_org_structure.settings as org_settings
+
 from alvoraa_portal import people_settings
 from alvoraa_portal.tests.test_leaver_seat_208 import ASSIGNMENT, Seat208
 
@@ -41,7 +42,7 @@ class Nightly791(Seat208):
 		frappe.db.set_default(KEY, value)
 
 	def seated(self, name="Anil791", seat=None, **kw):
-		seat = seat or self.pos("Seat {0}".format(name), seats=1)
+		seat = seat or self.pos(f"Seat {name}", seats=1)
 		person = self.emp(name)
 		link = self.assign(person, seat.name, **kw)
 		return person, link
@@ -57,15 +58,23 @@ class Nightly791(Seat208):
 		return str(value) if value else None
 
 	def notes(self, doctype, name):
-		return frappe.get_all("Comment", filters={
-			"reference_doctype": doctype, "reference_name": name,
-			"content": ("like", "ALV-791 nightly job: %")}, fields=["content", "owner", "creation"])
+		return frappe.get_all(
+			"Comment",
+			filters={
+				"reference_doctype": doctype,
+				"reference_name": name,
+				"content": ("like", "ALV-791 nightly job: %"),
+			},
+			fields=["content", "owner", "creation"],
+		)
 
 	def traces(self, link):
-		return (self.to_date(link),
-		        str(frappe.db.get_value(ASSIGNMENT, link.name, "modified")),
-		        frappe.db.count("Version", {"ref_doctype": ASSIGNMENT, "docname": link.name}),
-		        len(self.notes(ASSIGNMENT, link.name)))
+		return (
+			self.to_date(link),
+			str(frappe.db.get_value(ASSIGNMENT, link.name, "modified")),
+			frappe.db.count("Version", {"ref_doctype": ASSIGNMENT, "docname": link.name}),
+			len(self.notes(ASSIGNMENT, link.name)),
+		)
 
 
 class TestTheSwitch(Nightly791):
@@ -77,7 +86,7 @@ class TestTheSwitch(Nightly791):
 			self.switch(value)
 			self.run_job()
 			self.assertEqual(self.traces(link), before, value)
-		frappe.defaults.clear_default(key=KEY, parent="__default")     # never set at all
+		frappe.defaults.clear_default(key=KEY, parent="__default")  # never set at all
 		self.run_job()
 		self.assertEqual(self.traces(link), before)
 
@@ -115,13 +124,13 @@ class TestWhoItFrees(Nightly791):
 	def test_a_future_last_day_waits_and_is_ended_once_the_day_has_passed(self):
 		anil, link = self.seated()
 		last = add_days(nowdate(), 3)
-		self.leave(anil, last)                    # the real press: the hook writes nothing
+		self.leave(anil, last)  # the real press: the hook writes nothing
 		before = self.traces(link)
 		errors = frappe.db.count("Error Log")
 		self.run_job()
 		self.assertEqual(self.traces(link), before)
 		with mock.patch.object(register, "nowdate", return_value=last):
-			self.run_job()                        # the last day itself: still theirs
+			self.run_job()  # the last day itself: still theirs
 		self.assertEqual(self.traces(link), before)
 		self.assertEqual(frappe.db.count("Error Log"), errors)
 		with mock.patch.object(register, "nowdate", return_value=add_days(last, 1)):
@@ -145,8 +154,9 @@ class TestWhoItFrees(Nightly791):
 		self.assertEqual((self.traces(a), self.traces(b)), before)
 
 	def test_a_link_with_a_later_end_date_is_still_open_and_one_already_over_is_not_looked_at(self):
-		acting, open_link = self.seated("Acting791", assignment_type="Acting",
-		                                to_date=add_days(nowdate(), 30))
+		acting, open_link = self.seated(
+			"Acting791", assignment_type="Acting", to_date=add_days(nowdate(), 30)
+		)
 		old, over = self.seated("Old791", to_date=add_days(nowdate(), -20))
 		self.gone(acting, add_days(nowdate(), -5))
 		self.gone(old, add_days(nowdate(), -30))
@@ -174,13 +184,14 @@ class TestTheMarkItLeaves(Nightly791):
 		anil, link = self.seated()
 		self.gone(anil, add_days(nowdate(), -5))
 		self.run_job()
-		version = frappe.get_all("Version", filters={"ref_doctype": ASSIGNMENT, "docname": link.name},
-		                         fields=["data", "owner"])
-		self.assertTrue([v for v in version if "to_date" in v.data and v.owner == "Administrator"],
-		                version)
+		version = frappe.get_all(
+			"Version", filters={"ref_doctype": ASSIGNMENT, "docname": link.name}, fields=["data", "owner"]
+		)
+		self.assertTrue([v for v in version if "to_date" in v.data and v.owner == "Administrator"], version)
 		note = self.notes(ASSIGNMENT, link.name)
-		self.assertEqual([(n.content, n.owner) for n in note],
-		                 [("ALV-791 nightly job: ended", "Administrator")])
+		self.assertEqual(
+			[(n.content, n.owner) for n in note], [("ALV-791 nightly job: ended", "Administrator")]
+		)
 		self.assertTrue(note[0].creation)
 
 	def test_a_link_it_removes_is_noted_on_the_seat_with_no_name_or_date(self):
@@ -189,9 +200,13 @@ class TestTheMarkItLeaves(Nightly791):
 		self.run_job()
 		self.assertFalse(frappe.db.exists(ASSIGNMENT, link.name))
 		notes = self.notes(register.POSITION, link.position)
-		self.assertEqual([n.content for n in notes], [
-			"ALV-791 nightly job: removed seat link {0}, which began after the last day. "
-			"A copy is in Deleted Documents.".format(link.name)])
+		self.assertEqual(
+			[n.content for n in notes],
+			[
+				f"ALV-791 nightly job: removed seat link {link.name}, which began after the last day. "
+				"A copy is in Deleted Documents."
+			],
+		)
 
 
 class TestOneBadRecord(Nightly791):
@@ -202,8 +217,7 @@ class TestOneBadRecord(Nightly791):
 		return people
 
 	def logged(self):
-		return [r.error for r in frappe.get_all("Error Log", filters={"method": TITLE},
-		                                        fields=["error"])]
+		return [r.error for r in frappe.get_all("Error Log", filters={"method": TITLE}, fields=["error"])]
 
 	def test_it_rolls_back_that_person_only_and_logs_the_id_only(self):
 		(first, a), (second, b) = self.two_leavers()
@@ -218,26 +232,28 @@ class TestOneBadRecord(Nightly791):
 			return out
 
 		before = len(self.logged())
-		with mock.patch.object(register, "free_seats",
-		                       side_effect=fails_after_writing_for_the_first_one_reached):
+		with mock.patch.object(
+			register, "free_seats", side_effect=fails_after_writing_for_the_first_one_reached
+		):
 			self.run_job()
 		links = {first: a, second: b}
 		failed = links.pop(bad[0])
 		((_other, fine),) = links.items()
-		self.assertIsNone(self.to_date(failed))                         # rolled back
+		self.assertIsNone(self.to_date(failed))  # rolled back
 		self.assertEqual(self.notes(ASSIGNMENT, failed.name), [])
-		self.assertEqual(self.to_date(fine), add_days(nowdate(), -5))   # the next one still done
+		self.assertEqual(self.to_date(fine), add_days(nowdate(), -5))  # the next one still done
 		new = self.logged()
 		self.assertEqual(len(new), before + 1)
-		self.assertIn("Employee {0}: RuntimeError".format(bad[0]), new)
+		self.assertIn(f"Employee {bad[0]}: RuntimeError", new)
 		self.assertFalse([e for e in new if "boom" in e or "First791" in e or "Traceback" in e])
 
 	def test_nothing_escapes_when_the_whole_check_fails(self):
 		with mock.patch.object(frappe, "get_all", side_effect=RuntimeError("boom")):
 			self.run_job()
-		self.assertIn("The check stopped before it finished: RuntimeError",
-		              frappe.db.get_value("Error Log", {"method": TITLE}, "error",
-		                                  order_by="creation desc"))
+		self.assertIn(
+			"The check stopped before it finished: RuntimeError",
+			frappe.db.get_value("Error Log", {"method": TITLE}, "error", order_by="creation desc"),
+		)
 
 
 class TestHowItIsRun(Nightly791):

@@ -806,6 +806,8 @@ def evaluate_day(
 	overtime_replaces_night_green=False,
 	typed_first_in=False,
 	typed_last_out=False,
+	typed_times_count=False,
+	confirmed_out_can_earn=True,
 ) -> DayVerdict:
 	"""Judge one employee on one day.
 
@@ -825,6 +827,12 @@ def evaluate_day(
 	`typed_first_in` / `typed_last_out` (ALV-492): that end of the day was typed
 	by a person into a missing-punch request and approved, not recorded by a
 	machine. They default to False, which is how every day was judged before.
+
+	`typed_times_count` (ALV-823): the company's rule set says a time entered by
+	a person counts like a punch, so it can earn greens and overtime. Off by
+	default. `confirmed_out_can_earn` is the guard on it: False means the
+	held-day time is outside the shift's punch window, so it still measures the
+	day but pays nothing. It does nothing while the tick is off.
 	"""
 	v = DayVerdict()
 	slabs = slabs or []
@@ -839,6 +847,8 @@ def evaluate_day(
 	# late OUT earned the night green and overtime: Surbhi's 25 Nov rule broken
 	# by the other door. Either way in, the money stops the same way.
 	typed_out = bool(typed_last_out)
+	# True once the day is measured from the held-day confirmed time.
+	used_confirmed = False
 
 	shift_minutes = shift_end - shift_start
 	if shift_minutes <= 0:
@@ -898,7 +908,7 @@ def evaluate_day(
 				"confirms the time.")
 			return v
 		last_out = confirmed_out
-		typed_out = True
+		typed_out = used_confirmed = True
 		punch_count = 2
 		v.reasons.append(
 			"Check-out missing and confirmed afterwards as {0}. "
@@ -922,7 +932,7 @@ def evaluate_day(
 				"until somebody confirms the time.".format(punch_count))
 			return v
 		last_out = confirmed_out
-		typed_out = True
+		typed_out = used_confirmed = True
 		v.reasons.append(
 			"A punch is missing; check-out confirmed afterwards as {0}. "
 			"The day is measured from the first punch to that time."
@@ -1089,6 +1099,29 @@ def evaluate_day(
 	if first_in is None or last_out is None:
 		return v
 
+	# ── ALV-823: a time a person entered may count like a punch ──────────────
+	# Only where the company ticked it. From here on only greens and overtime
+	# are decided, so clearing the two typed flags is the whole rule.
+	refused = False
+	if typed_times_count and (typed_first_in or typed_out):
+		refused = used_confirmed and not confirmed_out_can_earn
+		came, left = typed_first_in, typed_out and not refused
+		typed_first_in, typed_out = False, refused
+		if came and left:
+			v.reasons.append(
+				"The arrival and leaving times were entered by a person, not "
+				"punched. They count like punches.")
+		elif came or left:
+			v.reasons.append(
+				"The {0} time was entered by a person, not punched. It counts "
+				"like a punch.".format("arrival" if came else "leaving"))
+		if refused:
+			v.reasons.append(
+				"No night green and no overtime from the confirmed leaving time "
+				"{0}: it is outside the shift's punch window. If it is a typing "
+				"mistake, HR should correct Confirmed Out Time."
+				.format(_clock(last_out)))
+
 	if morning_green_eligible and first_in <= shift_start - MORNING_GREEN_EARLY_MINUTES:
 		if typed_first_in:
 			# ALV-492. The same rule as the night green below, which this block
@@ -1119,9 +1152,12 @@ def evaluate_day(
 			overtime_band_basis, shift_minutes)
 
 	if night_green_eligible and last_out >= shift_end + NIGHT_GREEN_LATE_MINUTES:
-		if typed_out:
+		if refused:
+			pass   # said above, once
+		elif typed_out:
 			# 091 (Surbhi, 25 Nov 2026): a time a person typed pays neither the night
-			# green nor overtime. Only a real punch supports a payment.
+			# green nor overtime. Only a real punch supports a payment. ALV-823 lets a
+			# company tick that off; then `typed_out` is already False here.
 			v.reasons.append(
 				"No night green: the leaving time was confirmed by a person, not punched.")
 		elif overtime and overtime_replaces_night_green:

@@ -27,14 +27,19 @@ _worked` pins that, so a later change cannot quietly make a typed time worth
 less than a real one without a test going red.
 """
 
+import unittest
+from unittest import mock
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import add_days, getdate, nowdate
 
 from alvoraa_portal import punch_fix
 from alvoraa_portal.payroll_rules import evaluate_day
-from alvoraa_portal.payroll_rules_apply import ADDED_BY_REQUEST, _punches
-from alvoraa_portal.tests.test_payroll_flags import _employee, setUpModule  # noqa: F401
+from alvoraa_portal.payroll_rules_apply import ADDED_BY_REQUEST, _punches, prepare
+from alvoraa_portal.payroll_rules_apply import judge as judge_day
+from alvoraa_portal.tests import test_night_shift_length_alv679 as alv679
+from alvoraa_portal.tests.test_payroll_flags import _employee, _rule_set, setUpModule  # noqa: F401
 from alvoraa_portal.tests.test_payroll_rules import DTC_SLABS
 
 
@@ -260,3 +265,169 @@ class TheEngineReadsWhichPunchWasTyped(FrappeTestCase):
 
 	def test_a_day_with_no_punches_reports_neither_end_typed(self):
 		self.assertEqual(_punches(self.emp, self.day), (None, None, 0, [], False, False))
+
+
+# ── ALV-823: the company ticks "Judge corrected days like any other day" ─────
+
+
+class WithTheTickOnATypedTimeEarns(FrappeTestCase):
+	"""The same times as above, with `typed_times_count`. The tick off is every
+	test above this line, which did not change."""
+
+	def test_alv823_a_typed_out_earns_night_green_and_overtime(self):
+		v = judge(first_in=hm(10, 30), last_out=hm(21, 40), overtime_bands=BANDS,
+		          typed_last_out=True, typed_times_count=True)
+		said = " ".join(v.reasons)
+		self.assertEqual((v.greens, v.overtime_quarters), (1, 1), said)
+		self.assertIn("The leaving time was entered by a person, not punched. It counts like a punch.", said)
+		self.assertNotIn("No night green", said)
+
+	def test_alv823_a_typed_in_earns_the_morning_green(self):
+		v = judge(first_in=hm(8, 0), last_out=hm(20, 30), typed_first_in=True, typed_times_count=True)
+		said = " ".join(v.reasons)
+		self.assertEqual(v.greens, 1, said)
+		self.assertIn("The arrival time was entered by a person, not punched. It counts like a punch.", said)
+
+	def test_alv823_both_typed_earns_two_greens_and_says_so_once(self):
+		v = judge(first_in=hm(8, 0), last_out=hm(21, 40), typed_first_in=True,
+		          typed_last_out=True, typed_times_count=True)
+		self.assertEqual(v.greens, 2)
+		self.assertEqual(sum("entered by a person" in r for r in v.reasons), 1, v.reasons)
+		self.assertIn("They count like punches.", " ".join(v.reasons))
+
+	def test_alv823_the_tick_gives_nobody_eligibility(self):
+		v = judge(first_in=hm(10, 30), last_out=hm(21, 40), overtime_bands=BANDS,
+		          night_green_eligible=False, overtime_eligible=False,
+		          typed_last_out=True, typed_times_count=True)
+		self.assertEqual((v.greens, v.overtime_quarters), (0, 0))
+		self.assertIn("No overtime: this employee is not marked eligible", " ".join(v.reasons))
+
+	def test_alv823_a_held_day_confirmed_time_earns(self):
+		v = judge(first_in=hm(10, 30), last_out=None, punch_count=1, confirmed_out=hm(21, 40),
+		          overtime_bands=BANDS, typed_times_count=True)
+		self.assertEqual((v.greens, v.overtime_quarters), (1, 1), v.reasons)
+
+	def test_alv823_a_refused_confirmed_time_sets_the_day_and_pays_nothing(self):
+		day = dict(first_in=hm(10, 30), last_out=None, punch_count=1,
+		           confirmed_out=hm(21, 40), overtime_bands=BANDS)
+		paid = judge(typed_times_count=True, **day)
+		refused = judge(typed_times_count=True, confirmed_out_can_earn=False, **day)
+		said = " ".join(refused.reasons)
+		self.assertEqual((refused.greens, refused.overtime_quarters), (0, 0), said)
+		self.assertEqual((refused.held, refused.attendance_percent), (False, paid.attendance_percent))
+		self.assertIn("No night green and no overtime from the confirmed leaving time 21:40", said)
+		# Said once, and not also as if the tick were off.
+		self.assertNotIn("No night green: the leaving time", said)
+		self.assertNotIn("counts like a punch", said)
+
+	def test_alv823_with_the_tick_off_the_guard_changes_nothing(self):
+		day = dict(first_in=hm(10, 30), last_out=None, punch_count=1,
+		           confirmed_out=hm(21, 40), overtime_bands=BANDS)
+		self.assertEqual(vars(judge(**day)), vars(judge(confirmed_out_can_earn=False, **day)))
+
+
+LATE = "Store - 10:30 AM - 8:30 PM"
+
+
+def _with_windows(row):
+	"""A Shift Type row with four hours of punch window on each side."""
+	return frappe._dict(row, begin_check_in_before_shift_start_time=240,
+	                    allow_check_out_after_shift_end_time=240)
+
+
+GUARD_SHIFTS = [_with_windows(r) for r in alv679.SHIFT_ROWS] + [_with_windows(frappe._dict(
+	name=LATE, start_time=alv679.hm(10, 30), end_time=alv679.hm(20, 30),
+	enable_late_entry_marking=0, late_entry_grace_period=0))]
+
+
+class TheGuardOnAConfirmedOutTime(unittest.TestCase):
+	"""The real `prepare` and `judge`, one machine punch in and HR's Confirmed
+	Out Time, with the tick on. No site and no rows, as in ALV-679."""
+
+	def confirmed(self, shift, came_in, out, tick=1):
+		with mock.patch.object(alv679, "SHIFT_ROWS", GUARD_SHIFTS):
+			v, _ = alv679.verdict(shift, came_in, None, confirmed_out=out,
+			                      rs={"judge_typed_times_like_punches": tick})
+		return v
+
+	def pays_nothing(self, v):
+		said = " ".join(v.reasons)
+		self.assertEqual((v.greens, v.overtime_quarters), (0, 0), said)
+		self.assertFalse(v.held, said)
+		self.assertIn("it is outside the shift's punch window", said)
+
+	def test_alv823_a_time_inside_the_window_earns(self):
+		v = self.confirmed(LATE, alv679.at(10, 30), "22:00:00")
+		self.assertEqual((v.greens, v.overtime_quarters), (1, 1), v.reasons)
+
+	def test_alv823_the_same_time_earns_nothing_with_the_tick_off(self):
+		v = self.confirmed(LATE, alv679.at(10, 30), "22:00:00", tick=0)
+		self.assertEqual((v.greens, v.overtime_quarters), (0, 0))
+
+	def test_alv823_midnight_on_a_day_shift_never_pays(self):
+		"""00:00 is inside this shift's window (to 00:30), so only its own rule stops it."""
+		self.pays_nothing(self.confirmed(LATE, alv679.at(10, 30), "00:00:00"))
+
+	def test_alv823_a_night_time_typed_just_before_the_start_never_pays(self):
+		"""20:00 on a 20:30 to 07:30 night is read as 20:00 the NEXT evening."""
+		self.pays_nothing(self.confirmed(alv679.NIGHT, alv679.at(20, 30), "20:00:00"))
+
+	def test_alv823_a_time_past_the_window_on_a_day_shift_never_pays(self):
+		"""09:30 to 18:30 with four hours after: the window closes at 22:30."""
+		self.pays_nothing(self.confirmed(alv679.OFFICE, alv679.at(9, 30), "22:31:00"))
+
+	def test_alv823_a_real_late_finish_on_a_night_shift_earns(self):
+		v = self.confirmed(alv679.NIGHT, alv679.at(20, 30), "08:45:00")
+		self.assertEqual((v.greens, v.overtime_quarters), (1, 1), v.reasons)
+
+	def test_alv823_after_midnight_on_a_shift_ending_at_midnight_earns(self):
+		v = self.confirmed(alv679.MIDNIGHT, alv679.at(16), "01:15:00")
+		self.assertEqual((v.greens, v.overtime_quarters), (1, 1), v.reasons)
+
+
+class TheTickOnARealRuleSet(FrappeTestCase):
+	"""One pass with real records: the new field on the rule set, the marked
+	punch, and the two window fields read from a real Shift Type."""
+
+	SHIFT = "ALV823 Window 10:30"
+
+	def setUp(self):
+		if not frappe.db.has_column("Employee Checkin", ADDED_BY_REQUEST):
+			punch_fix.after_migrate()
+			frappe.db.commit()
+		if not frappe.db.exists("Shift Type", self.SHIFT):
+			frappe.get_doc({"doctype": "Shift Type", "__newname": self.SHIFT,
+			                "start_time": "10:30:00", "end_time": "20:30:00",
+			                "begin_check_in_before_shift_start_time": 60,
+			                "allow_check_out_after_shift_end_time": 120}
+			               ).insert(ignore_permissions=True)
+		self.emp = _employee("Permanent")
+		self.day = getdate(add_days(nowdate(), -9))
+
+	def _punch(self, when, added=False):
+		doc = frappe.get_doc({"doctype": "Employee Checkin", "employee": self.emp,
+		                      "time": "{0} {1}".format(self.day, when), "log_type": ""})
+		doc.insert(ignore_permissions=True)
+		if added:
+			frappe.db.set_value("Employee Checkin", doc.name, ADDED_BY_REQUEST,
+			                    "ALV823-FAKE-REQ", update_modified=False)
+
+	def _judge(self, tick, **extra):
+		rs = _rule_set(night_green_for_everyone=1, judge_typed_times_like_punches=tick)
+		att = frappe._dict(employee=self.emp, attendance_date=self.day, status="Present",
+		                   shift=self.SHIFT, **extra)
+		return judge_day(att, prepare(rs, self.day, self.day))
+
+	def test_alv823_an_added_punch_earns_only_when_ticked(self):
+		self._punch("10:30:00")
+		self._punch("21:40:00", added=True)
+		self.assertEqual(self._judge(0).greens, 0)
+		self.assertEqual(self._judge(1).greens, 1)
+
+	def test_alv823_the_window_comes_from_the_shift_type(self):
+		"""The window closes at 22:30: 20:30 plus 120 minutes."""
+		self._punch("10:30:00")
+		for out, greens in (("22:30:00", 1), ("22:31:00", 0)):
+			with self.subTest(out=out):
+				v = self._judge(1, alvoraa_held_confirmed=1, alvoraa_confirmed_out_time=out)
+				self.assertEqual(v.greens, greens, v.reasons)
